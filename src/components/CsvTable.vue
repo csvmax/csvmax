@@ -1,0 +1,1025 @@
+<script setup>
+import { ref, watch, onMounted, onUnmounted } from 'vue'
+import {
+  Tabulator,
+  AccessorModule,
+  ClipboardModule,
+  EditModule,
+  ExportModule,
+  FilterModule,
+  FormatModule,
+  FrozenColumnsModule,
+  HistoryModule,
+  InteractionModule,
+  KeybindingsModule,
+  MenuModule,
+  MutatorModule,
+  PopupModule,
+  ResizeColumnsModule,
+  ResizeTableModule,
+  SelectRangeModule,
+  SortModule,
+  TooltipModule,
+} from 'tabulator-tables'
+import { letters } from '../csv.js'
+import { tableToSvg } from '../svg.js'
+import { compile } from '../filter.js'
+
+Tabulator.registerModule([
+  AccessorModule,
+  ClipboardModule,
+  EditModule,
+  ExportModule,
+  FilterModule,
+  FormatModule,
+  FrozenColumnsModule,
+  HistoryModule,
+  InteractionModule,
+  KeybindingsModule,
+  MenuModule,
+  MutatorModule,
+  PopupModule,
+  ResizeColumnsModule,
+  ResizeTableModule,
+  SelectRangeModule,
+  SortModule,
+  TooltipModule,
+])
+
+// Columns size themselves to their content up to MAX_WIDTH, then truncate with
+// an ellipsis. It only caps the automatic size: a column can be dragged wider.
+// Both widths are at 100% zoom and grow with it.
+const MAX_WIDTH = 320
+const MIN_WIDTH = 48
+const TIP_LIMIT = 2000
+// Options a chip editor lists before asking for more letters.
+const SUGGEST_LIMIT = 200
+// Chip colours: this many hues in even steps round the wheel. A value's colour
+// starts from a hash of it, so it rarely changes; see chipColors.
+const CHIP_HUES = 12
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+// Rows past this are left out of Copy as SVG: a picture of more is too big to paste anywhere.
+const SVG_ROWS = 1000
+
+const props = defineProps({
+  // { columns: string[], rows: string[][], header: boolean }, or null for nothing loaded.
+  doc: { type: Object, default: null },
+  // Quick filter: rows with any visible cell containing this.
+  filter: { type: String, default: '' },
+  // Column filters, [{ id, field, op, value, join }]; see filter.js.
+  rules: { type: Array, default: () => [] },
+  // Tabulator measures content to size columns, so it can't be built while hidden.
+  active: { type: Boolean, default: true },
+  // Grid zoom: 1 is 100%. Scales text, padding and the column width limits.
+  scale: { type: Number, default: 1 },
+  // Most lines a cell shows. At 1 text stays on one line; above it, long text wraps.
+  lines: { type: Number, default: 1 },
+  // Hidden, chips and widths from last time, as the view event gives them. Read once, when mounted.
+  saved: { type: Object, default: null },
+})
+const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view'])
+
+const host = ref(null)
+let table = null
+let ready = false
+let pending = false
+// Field → header text. Fields are opaque (c0, c1…) so header names can be
+// anything — empty, duplicated, or full of dots that Tabulator would read as paths.
+let titles = new Map()
+// Names of hidden columns. Kept by name so they stay hidden when the text is
+// edited and the table rebuilt; App clears them when another file is opened.
+const hidden = new Set()
+// Names of columns shown as chips, kept the same way.
+const chips = new Set()
+// Name → width at 100% zoom, for columns the user sized. Kept the same way.
+const widths = new Map()
+for (const title of props.saved?.hidden ?? []) hidden.add(title)
+for (const title of props.saved?.chips ?? []) chips.add(title)
+for (const [title, width] of props.saved?.widths ?? []) widths.set(title, width)
+// Field → (value → colour index) for chips columns; worked out when first needed
+// and dropped whenever the data changes.
+const chipColorCache = new Map()
+let nextField = 0
+
+const fieldsInOrder = () =>
+  table.getColumns().map((c) => c.getField()).filter((f) => titles.has(f))
+
+const isChips = (field) => chips.has(titles.get(field))
+
+// --- Cells ---------------------------------------------------------------
+
+/**
+ * A textarea editor. Enter saves, Shift+Enter or Alt+Enter adds a line break,
+ * Escape cancels. Arrow keys move the caret rather than the selection.
+ */
+function textEditor(cell, onRendered, success, cancel) {
+  const start = String(cell.getValue() ?? '')
+  const input = document.createElement('textarea')
+  input.className = 'cell-editor'
+  input.value = start
+  input.spellcheck = false
+  input.rows = 1
+
+  const fit = () => {
+    input.style.height = ''
+    input.style.height = `${input.scrollHeight}px`
+    cell.getRow().normalizeHeight()
+  }
+  let done = false
+  const finish = (save) => {
+    if (done) return
+    done = true
+    save && input.value !== start ? success(input.value) : cancel()
+    // Forced, so a row the editor grew shrinks back to its content.
+    setTimeout(() => cell.getRow().normalizeHeight(true))
+  }
+
+  onRendered(() => {
+    input.focus({ preventScroll: true })
+    input.setSelectionRange(input.value.length, input.value.length)
+    fit()
+  })
+  input.addEventListener('input', fit)
+  input.addEventListener('blur', () => finish(true))
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      // Kept from the table, or the range module would reopen the editor.
+      e.stopPropagation()
+      if (e.shiftKey) return
+      e.preventDefault()
+      if (e.altKey) {
+        input.setRangeText('\n', input.selectionStart, input.selectionEnd, 'end')
+        fit()
+      } else finish(true)
+    } else if (e.key === 'Escape') {
+      e.stopPropagation()
+      finish(false)
+    } else if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') {
+      e.stopPropagation()
+    }
+  })
+  return input
+}
+
+/**
+ * The editor for a chips column: a text box that lists the column's other values,
+ * narrowed as you type. Up/Down pick one; Enter takes it, or the typed text if
+ * none is picked, so new values can still be entered.
+ */
+function chipEditor(cell, onRendered, success, cancel) {
+  const start = String(cell.getValue() ?? '')
+  // A one-line input would drop the line breaks.
+  if (start.includes('\n')) return textEditor(cell, onRendered, success, cancel)
+  const field = cell.getField()
+  const options = columnValues(table, field)
+  const input = document.createElement('input')
+  input.className = 'cell-editor'
+  input.value = start
+  input.spellcheck = false
+  input.setAttribute('role', 'combobox')
+  input.setAttribute('aria-autocomplete', 'list')
+
+  const list = document.createElement('div')
+  list.className = 'chip-options'
+  list.setAttribute('role', 'listbox')
+  // Keep focus in the input when an option is clicked.
+  list.addEventListener('mousedown', (e) => e.preventDefault())
+  const popup = table.modules.edit.popup(list)
+  const holder = table.rowManager.element
+
+  let shown = []
+  let items = []
+  let active = -1
+  // Until something is typed every option is offered, not just those matching the value.
+  let typed = false
+
+  const render = () => {
+    const q = typed ? input.value.trim().toLowerCase() : ''
+    shown = (q ? options.filter(([v]) => v.toLowerCase().includes(q)) : options).slice(0, SUGGEST_LIMIT)
+    const total = q ? options.filter(([v]) => v.toLowerCase().includes(q)).length : options.length
+    active = -1
+    items = shown.map(([value, count]) => {
+      const item = document.createElement('div')
+      item.className = 'chip-option'
+      item.setAttribute('role', 'option')
+      item.classList.toggle('current', value === start)
+      const n = document.createElement('span')
+      n.className = 'count'
+      n.textContent = count
+      item.append(chipNode(value, chipColor(table, field, value)), n)
+      item.addEventListener('click', () => finish(true, value))
+      return item
+    })
+    if (total > shown.length) {
+      const more = document.createElement('div')
+      more.className = 'more'
+      more.textContent = `${total - shown.length} more — type to narrow`
+      items.push(more)
+    }
+    popup.hide(true)
+    if (!shown.length) return
+    list.replaceChildren(...items)
+    list.style.minWidth = `${cell.getElement().offsetWidth}px`
+    popup.show(cell.getElement(), 'bottom')
+  }
+
+  const highlight = (i) => {
+    items[active]?.classList.remove('active')
+    active = i
+    items[active]?.classList.add('active')
+    items[active]?.scrollIntoView({ block: 'nearest' })
+  }
+
+  // The list is placed once; rather than float off the cell, it closes until the next key.
+  const onScroll = () => popup.hide(true)
+  holder.addEventListener('scroll', onScroll)
+
+  let done = false
+  const finish = (save, value = input.value) => {
+    if (done) return
+    done = true
+    holder.removeEventListener('scroll', onScroll)
+    popup.hide(true)
+    save && value !== start ? success(value) : cancel()
+  }
+
+  onRendered(() => {
+    input.focus({ preventScroll: true })
+    input.setSelectionRange(input.value.length, input.value.length)
+    render()
+  })
+  input.addEventListener('input', () => {
+    typed = true
+    render()
+  })
+  input.addEventListener('blur', () => finish(true))
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.stopPropagation()
+      e.preventDefault()
+      if (!popup.isVisible()) return render()
+      const n = shown.length
+      if (e.key === 'ArrowDown') highlight(active + 1 < n ? active + 1 : 0)
+      else highlight(active > 0 ? active - 1 : n - 1)
+    } else if (e.key === 'Enter') {
+      // Kept from the table, or the range module would reopen the editor.
+      e.stopPropagation()
+      e.preventDefault()
+      finish(true, shown[active]?.[0] ?? input.value)
+    } else if (e.key === 'Escape') {
+      e.stopPropagation()
+      finish(false)
+    } else if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') {
+      e.stopPropagation()
+    }
+  })
+  return input
+}
+
+/** Each distinct non-empty value in a column with how often it occurs, in natural order. */
+function columnValues(t, field) {
+  const counts = new Map()
+  for (const row of t.getData()) {
+    const v = String(row[field] ?? '')
+    if (v) counts.set(v, (counts.get(v) ?? 0) + 1)
+  }
+  return [...counts].sort((a, b) => collator.compare(a[0], b[0]))
+}
+
+function hashColor(value) {
+  let h = 0
+  for (let i = 0; i < value.length; i++) h = (Math.imul(h, 31) + value.charCodeAt(i)) | 0
+  return (h >>> 0) % CHIP_HUES
+}
+
+/**
+ * Colour for each value in a column. Hashing alone often gives two of a handful
+ * of values the same colour, so a value whose colour is taken moves on to a
+ * free one: a column's first CHIP_HUES values all differ, and a new value
+ * recolours at most the ones it collides with.
+ */
+function chipColors(t, field) {
+  let colors = chipColorCache.get(field)
+  if (colors) return colors
+  colors = new Map()
+  const used = new Set()
+  for (const [value] of columnValues(t, field)) {
+    let i = hashColor(value)
+    // Steps of 5 visit every hue, landing far round the wheel rather than on a look-alike neighbour.
+    if (used.size < CHIP_HUES) while (used.has(i)) i = (i + 5) % CHIP_HUES
+    used.add(i)
+    colors.set(value, i)
+  }
+  chipColorCache.set(field, colors)
+  return colors
+}
+
+/** Which of the CHIP_HUES colours a value gets in a column. */
+const chipColor = (t, field, value) => chipColors(t, field).get(value) ?? hashColor(value)
+
+/** A value as a coloured chip. Built as text: CSV is untrusted. */
+function chipNode(value, color) {
+  const chip = document.createElement('span')
+  chip.className = 'chip'
+  chip.style.setProperty('--hue', color * (360 / CHIP_HUES))
+  chip.textContent = value
+  return chip
+}
+
+/** Redraw the chips columns' cells after their colours were worked out again. */
+function recolorChips() {
+  chipColorCache.clear()
+  for (const field of fieldsInOrder().filter(isChips)) {
+    for (const cell of table.getColumn(field)._column.cells) if (cell.loaded) cell.layoutElement()
+  }
+}
+
+/** Wrapped text: the cell shows up to props.lines of it. Built as text: CSV is untrusted. */
+function linesNode(value) {
+  const div = document.createElement('div')
+  div.className = 'cell-lines'
+  // A space keeps an empty cell one line tall, as the plain formatter does.
+  div.textContent = value || '\u00a0'
+  return div
+}
+
+/** The whole value, but only for cells that are cut off. Built as text: CSV is untrusted. */
+function overflowTip(e, cell) {
+  const el = cell.getElement().querySelector('.chip, .cell-lines') ?? cell.getElement()
+  const value = String(cell.getValue() ?? '')
+  // On one line, line breaks show as spaces, so the cell never shows all of a value that has them.
+  const cut =
+    el.scrollWidth > el.clientWidth ||
+    el.scrollHeight > el.clientHeight ||
+    (props.lines === 1 && value.includes('\n'))
+  if (!cut) return ''
+  const tip = document.createElement('div')
+  tip.textContent = value.length > TIP_LIMIT ? `${value.slice(0, TIP_LIMIT)}…` : value
+  return tip
+}
+
+/** Start editing the selected cell with the key that was typed, like a spreadsheet. */
+function typeToEdit(e) {
+  if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return
+  if (!table || e.target.closest('input, textarea')) return
+  if (table.modules.edit?.currentCell) return
+  const cell = table.modules.selectRange?.getActiveCell()
+  if (!cell || !titles.has(cell.column.getField())) return
+  e.preventDefault()
+  cell.getComponent().edit()
+  const input = cell.getElement().querySelector('.cell-editor')
+  if (input) {
+    input.value = e.key
+    input.dispatchEvent(new Event('input'))
+  }
+}
+
+// --- Selection -----------------------------------------------------------
+
+/**
+ * Select nothing. Tabulator always keeps an active range; an unbounded one is
+ * its own "nothing selected" state (it makes one when the last range is removed).
+ */
+function deselect() {
+  const ranges = table?.modules.selectRange
+  if (!ready || !ranges?.getActiveCell()) return
+  ranges.clearRanges()
+  // Bounds are settled on a timer; until then the range would cover the first cell.
+  ranges.addRange()._updateMinMax()
+  ranges.selecting = 'cell'
+  ranges.layoutElement(true)
+  // The active-cell outline is only moved, never hidden, while there is no active cell.
+  ranges.overlay.style.visibility = 'hidden'
+  // Keys go back to the page rather than to a grid with nothing to act on.
+  if (host.value.contains(document.activeElement)) document.activeElement.blur()
+}
+
+/** A press outside the grid's rows and headers — and its menus and editors — clears the selection. */
+function clickAway(e) {
+  if (!table || e.target.closest?.('.tabulator-popup-container')) return
+  if (host.value.contains(e.target)) {
+    if (e.target.closest('.tabulator-row, .tabulator-header')) return
+    // The empty space under the rows counts as outside; its scrollbars don't.
+    if (e.offsetX >= e.target.clientWidth || e.offsetY >= e.target.clientHeight) return
+  }
+  // A cell being edited saves on blur, which comes after this; deselect once it has.
+  if (table.modules.edit?.currentCell) setTimeout(deselect)
+  else deselect()
+}
+
+/** With nothing selected, an arrow key selects the first cell instead of moving from nowhere. */
+function reselect(e) {
+  const ranges = table?.modules.selectRange
+  if (!e.key.startsWith('Arrow') || !ready || !ranges || ranges.getActiveCell()) return
+  e.preventDefault()
+  e.stopPropagation()
+  ranges.resetRanges()
+  ranges.layoutElement(true)
+}
+
+// --- Columns -------------------------------------------------------------
+
+function titleNode(field) {
+  const span = document.createElement('span')
+  span.className = 'title-text'
+  span.textContent = titles.get(field)
+  return span
+}
+
+function column(field) {
+  return {
+    field,
+    title: titles.get(field),
+    minWidth: Math.round(MIN_WIDTH * props.scale),
+    maxInitialWidth: Math.round(MAX_WIDTH * props.scale),
+    visible: !hidden.has(titles.get(field)),
+    titleFormatter: (cell) => titleNode(cell.getColumn().getField()),
+    headerContextMenu: headerMenu,
+    // Rows are as tall as their wrapped text, so a resize re-measures them.
+    variableHeight: true,
+    // Both look the mode up on each call, so toggling it needs no new definition.
+    formatter(cell, params, onRendered) {
+      const value = String(cell.getValue() ?? '')
+      // Not the outer table: the first cells are drawn before it is assigned.
+      if (value && isChips(field)) return chipNode(value, chipColor(cell.getTable(), field, value))
+      if (props.lines > 1) return linesNode(value)
+      return FormatModule.formatters.plaintext.call(this, cell, params, onRendered)
+    },
+    editor: (...args) => (isChips(field) ? chipEditor : textEditor)(...args),
+  }
+}
+
+function addTitle(text) {
+  const field = `c${nextField++}`
+  titles.set(field, text)
+  return field
+}
+
+/** Without a header row the names are positional, so keep them A, B, C… after an insert or delete. */
+function relabel() {
+  if (props.doc.header) return
+  // Settings follow the column, not the letter it used to have.
+  const kept = fieldsInOrder().map((field) => {
+    const title = titles.get(field)
+    return { field, hidden: hidden.has(title), chips: chips.has(title), width: widths.get(title) }
+  })
+  hidden.clear()
+  chips.clear()
+  widths.clear()
+  kept.forEach((k, i) => {
+    const title = letters(i)
+    titles.set(k.field, title)
+    table.getColumn(k.field).getElement().querySelector('.title-text')?.replaceWith(titleNode(k.field))
+    if (k.hidden) hidden.add(title)
+    if (k.chips) chips.add(title)
+    if (k.width) widths.set(title, k.width)
+  })
+}
+
+/** A renamed column keeps its settings. */
+function retitle(from, to) {
+  if (hidden.delete(from)) hidden.add(to)
+  if (chips.delete(from)) chips.add(to)
+  if (widths.has(from)) {
+    widths.set(to, widths.get(from))
+    widths.delete(from)
+  }
+}
+
+function rename(col) {
+  const field = col.getField()
+  const holder = col.getElement().querySelector('.tabulator-col-title')
+  if (!holder) return
+  const input = document.createElement('input')
+  input.className = 'title-editor'
+  input.value = titles.get(field)
+  input.spellcheck = false
+  // Keep sorting, column selection and the table's keys out of it.
+  for (const type of ['mousedown', 'click', 'dblclick', 'keydown']) {
+    input.addEventListener(type, (e) => e.stopPropagation())
+  }
+  let done = false
+  const finish = (save) => {
+    if (done) return
+    done = true
+    const changed = save && input.value !== titles.get(field)
+    if (changed) {
+      retitle(titles.get(field), input.value)
+      titles.set(field, input.value)
+    }
+    holder.replaceChildren(titleNode(field))
+    if (changed) {
+      // A column the user sized keeps its width.
+      if (!col._column.widthFixed) refit(col)
+      table.columnManager.rerenderColumns(true)
+      emitColumns()
+      emitView()
+      emit('change')
+    }
+  }
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') finish(true)
+    else if (e.key === 'Escape') finish(false)
+  })
+  input.addEventListener('blur', () => finish(true))
+  holder.replaceChildren(input)
+  input.focus()
+  input.select()
+}
+
+async function insertColumn(col, before) {
+  const field = addTitle('')
+  const added = await table.addColumn(column(field), before, col)
+  relabel()
+  report()
+  emitColumns()
+  emitView()
+  emit('change')
+  if (props.doc.header) rename(added)
+}
+
+async function deleteColumn(col) {
+  const field = col.getField()
+  await col.delete()
+  if (props.doc.header) {
+    chips.delete(titles.get(field))
+    widths.delete(titles.get(field))
+  }
+  titles.delete(field)
+  relabel()
+  report()
+  emitColumns()
+  emitView()
+  emit('change')
+}
+
+/** Every column in order, for the Hide columns list. */
+function columnList() {
+  return fieldsInOrder().map((field) => ({
+    field,
+    title: titles.get(field),
+    visible: table.getColumn(field).isVisible(),
+  }))
+}
+
+const emitColumns = () => emit('columns', table && ready ? columnList() : [])
+
+/** The column settings worth keeping for next time, by name. */
+const emitView = () => emit('view', { hidden: [...hidden], chips: [...chips], widths: [...widths] })
+
+/** Give the columns the user sized their widths back, after a build. */
+function restoreWidths() {
+  let restored = false
+  for (const field of fieldsInOrder()) {
+    const width = widths.get(titles.get(field))
+    if (!width) continue
+    table.getColumn(field).setWidth(width * props.scale)
+    restored = true
+  }
+  // Wrapped rows were measured at the old widths.
+  if (restored && props.lines > 1) table.rowManager.normalizeHeight(true)
+}
+
+function setColumnVisible(field, visible) {
+  const col = table?.getColumn(field)
+  if (!col) return
+  const title = titles.get(field)
+  if (visible) {
+    col.show()
+    hidden.delete(title)
+  } else {
+    col.hide()
+    hidden.add(title)
+  }
+  visibilityChanged()
+}
+
+function showAllColumns() {
+  if (!table) return
+  for (const field of fieldsInOrder()) table.getColumn(field).show()
+  hidden.clear()
+  visibilityChanged()
+}
+
+function visibilityChanged() {
+  // The quick filter only looks at what's on screen.
+  if (props.filter.trim()) applyFilter()
+  emitColumns()
+  emitView()
+}
+
+/** Switch a column between plain text and chips. View-only: the data is untouched. */
+function toggleChips(col) {
+  const title = titles.get(col.getField())
+  if (!chips.delete(title)) chips.add(title)
+  const c = col._column
+  for (const cell of c.cells) if (cell.loaded) cell.layoutElement()
+  // Chips are wider than their text; a column the user sized keeps its width.
+  if (!c.widthFixed) refit(col)
+  emitView()
+}
+
+/** A menu label with a checkbox, for on/off items. */
+function checkLabel(text, on) {
+  const label = document.createElement('span')
+  label.className = 'menu-check'
+  const box = document.createElement('span')
+  box.className = on ? 'box on' : 'box'
+  label.append(box, text)
+  return label
+}
+
+function headerMenu(e, col) {
+  return [
+    ...(props.doc.header ? [{ label: 'Rename column', action: (e, col) => rename(col) }, { separator: true }] : []),
+    { label: checkLabel('Show as chips', isChips(col.getField())), action: (e, col) => toggleChips(col) },
+    { label: 'Hide column', action: (e, col) => setColumnVisible(col.getField(), false) },
+    { separator: true },
+    { label: 'Insert column left', action: (e, col) => insertColumn(col, true) },
+    { label: 'Insert column right', action: (e, col) => insertColumn(col, false) },
+    { separator: true },
+    { label: 'Delete column', action: (e, col) => deleteColumn(col) },
+  ]
+}
+
+// --- Rows ----------------------------------------------------------------
+
+/** The rows a right-click acts on: the selected ones if it landed inside the selection. */
+function targetRows(row) {
+  const selected = table.getRanges().flatMap((r) => r.getRows())
+  return selected.includes(row) ? [...new Set(selected)] : [row]
+}
+
+function rowMenu(e, row) {
+  const n = targetRows(row).length
+  return [
+    { label: 'Insert row above', action: () => insertRow(row, true) },
+    { label: 'Insert row below', action: () => insertRow(row, false) },
+    { separator: true },
+    { label: n > 1 ? `Delete ${n} rows` : 'Delete row', action: () => deleteRows(targetRows(row)) },
+  ]
+}
+
+const blankRow = () => Object.fromEntries(fieldsInOrder().map((f) => [f, '']))
+
+async function insertRow(row, above) {
+  await table.addRow(blankRow(), above, row)
+}
+
+async function deleteRows(rows) {
+  await table.deleteRow(rows)
+}
+
+async function addRow() {
+  if (!table) return
+  const row = await table.addRow(blankRow(), false)
+  table.scrollToRow(row, 'bottom', false)
+}
+
+// --- Table ---------------------------------------------------------------
+
+function report(shown) {
+  if (!table || !ready) return
+  emit('count', {
+    rows: table.getDataCount(),
+    shown: shown ?? table.getDataCount('active'),
+    columns: titles.size,
+  })
+}
+
+/** The quick filter and the column filters together: a row has to pass both. */
+function applyFilter() {
+  if (!table || !ready) return
+  const q = props.filter.trim().toLowerCase()
+  const fields = fieldsInOrder().filter((f) => table.getColumn(f).isVisible())
+  const quick = q && ((data) => fields.some((f) => String(data[f] ?? '').toLowerCase().includes(q)))
+  const rules = compile(props.rules)
+  if (!quick && !rules) return table.clearFilter()
+  table.setFilter((data) => (!quick || quick(data)) && (!rules || rules(data)))
+}
+
+const rowHeaderWidth = (n) => Math.round(Math.max(44, String(n).length * 8 + 24) * props.scale)
+
+/**
+ * Room for the longest row number. That column isn't in getColumns(), so this
+ * reaches in; the definition is updated too, or the next redraw resets it.
+ */
+function fitRowHeader() {
+  const col = table.columnManager.rowHeader
+  if (!col) return
+  col.definition.width = rowHeaderWidth(table.getDataCount())
+  col.setWidth(col.definition.width)
+}
+
+/**
+ * Size a column to its content again, capped at MAX_WIDTH. Tabulator's public
+ * setWidth(true) skips the cap and pins the width, so this goes through the
+ * internal column the way the initial layout does. A column the user dragged
+ * keeps its width.
+ */
+function refit(col) {
+  const c = col._column
+  c.maxInitialWidth = Math.round(MAX_WIDTH * props.scale)
+  c.reinitializeWidth()
+}
+
+/**
+ * Re-zoom in place. Text and padding scale linearly, so every column's width is
+ * scaled by the same ratio rather than re-measured: Tabulator can only measure
+ * the rows on screen, and after a sort or scroll those may not be the widest.
+ */
+function applyScale(scale, previous) {
+  host.value.style.setProperty('--grid-scale', String(scale))
+  if (!table || !ready) return
+  const ratio = scale / previous
+  fitRowHeader()
+  for (const col of table.getColumns()) {
+    const c = col._column
+    if (!titles.has(col.getField())) continue
+    c.setMinWidth(Math.round(MIN_WIDTH * scale))
+    c.maxInitialWidth = Math.round(MAX_WIDTH * scale)
+    // Not rounded: rounding at every step would shrink tight columns until they clip.
+    const width = c.getWidth() * ratio
+    // setWidthActual leaves a column auto-sized, so a rename can still refit it.
+    c.widthFixed ? c.setWidth(width) : c.setWidthActual(width)
+  }
+  // Re-measure row heights; a forced redraw would re-measure column widths too.
+  table.rowManager.reinitialize()
+  table.redraw()
+}
+
+/** Change how many lines a cell shows. Column widths stay; rows are redrawn to their new height. */
+function applyLines(lines) {
+  host.value.style.setProperty('--row-lines', String(lines))
+  if (!table || !ready) return
+  // Rebuilds each row's cells, so the formatter picks plain or wrapped text again.
+  table.rowManager.reinitialize()
+  table.redraw()
+}
+
+// --- SVG -----------------------------------------------------------------
+
+/** Font and box of the first rendered element matching selector. */
+function styleOf(selector) {
+  const el = host.value.querySelector(selector)
+  return el && getComputedStyle(el)
+}
+const fontOf = (s) => ({ family: s.fontFamily, size: parseFloat(s.fontSize), weight: s.fontWeight })
+
+/** Chip padding, corners and every colour, read off a probe chip in the grid so zoom and theme apply. */
+function chipLook() {
+  const probe = chipNode('', 0)
+  host.value.querySelector('.tabulator-tableholder').append(probe)
+  const s = getComputedStyle(probe)
+  const look = { padX: parseFloat(s.paddingLeft), radius: parseFloat(s.borderTopLeftRadius) }
+  const colors = Array.from({ length: CHIP_HUES }, (_, i) => {
+    probe.style.setProperty('--hue', i * (360 / CHIP_HUES))
+    return { fill: s.backgroundColor, ink: s.color }
+  })
+  probe.remove()
+  look.colors = colors
+  return look
+}
+
+/**
+ * The grid as an SVG picture, as it is shown: filtered rows in sorted order,
+ * columns in their order and at their widths, at the current zoom and theme.
+ * Sizes and fonts are read off the rendered grid so the picture matches it.
+ */
+function toSvg() {
+  if (!table || !ready) return null
+  const sorter = table.getSorters()[0]
+  const cols = table.getColumns().filter((c) => titles.has(c.getField()) && c.isVisible())
+  if (!cols.length) return null
+  const fields = cols.map((c) => c.getField())
+  const all = table.getData('active')
+  const rows = all.slice(0, SVG_ROWS).map((d) => fields.map((f) => d[f] ?? ''))
+
+  const root = getComputedStyle(document.documentElement)
+  const color = (name) => root.getPropertyValue(`--${name}`).trim()
+  const head = styleOf('.tabulator-header')
+  const title = styleOf('.tabulator-col.tabulator-sortable .tabulator-col-title')
+  const content = styleOf('.tabulator-col.tabulator-sortable .tabulator-col-content')
+  const sort = styleOf('.tabulator-col.tabulator-sortable .tabulator-col-sorter')
+  const look = {
+    colors: {
+      surface: color('surface'),
+      bg: color('bg'),
+      ink: color('ink'),
+      muted: color('muted'),
+      line: color('line'),
+      lineSoft: color('line-soft'),
+      edge: color('edge'),
+      blue: color('blue'),
+      red: color('red'),
+    },
+    header: {
+      font: fontOf(title),
+      height: host.value.querySelector('.tabulator-header').offsetHeight,
+      rule: parseFloat(head.borderBottomWidth),
+      padLeft: parseFloat(content.paddingLeft),
+      padRight: parseFloat(content.paddingRight) + parseFloat(title.paddingRight),
+      sorterRight: parseFloat(sort.right),
+    },
+  }
+  const rowEl = host.value.querySelector('.tabulator-row')
+  if (rows.length && rowEl) {
+    const cell = styleOf('.tabulator-row .tabulator-cell:not(.tabulator-row-header):not(.tabulator-editing)')
+    const number = styleOf('.tabulator-row .tabulator-row-header')
+    const rule = parseFloat(getComputedStyle(rowEl).borderBottomWidth)
+    look.cell = {
+      font: fontOf(cell),
+      // A one-line row's; rows on screen may be taller, wrapped.
+      height: parseFloat(cell.paddingTop) + parseFloat(cell.lineHeight) + parseFloat(cell.paddingBottom) + rule,
+      rule,
+      padLeft: parseFloat(cell.paddingLeft),
+      padRight: parseFloat(cell.paddingRight),
+      padTop: parseFloat(cell.paddingTop),
+      lineHeight: parseFloat(cell.lineHeight),
+      lines: props.lines,
+    }
+    look.number = { font: fontOf(number), padRight: parseFloat(number.paddingRight) }
+    if (fields.some(isChips)) look.chip = chipLook()
+  }
+
+  const svg = tableToSvg({
+    columns: cols.map((c, i) => ({
+      title: titles.get(fields[i]),
+      width: c.getWidth(),
+      sort: sorter?.field === fields[i] ? sorter.dir : null,
+      chip: isChips(fields[i]) ? (value) => look.chip.colors[chipColor(table, fields[i], String(value))] : null,
+    })),
+    rows: look.cell ? rows : [],
+    numberWidth: table.columnManager.rowHeader?.getWidth() ?? 0,
+    look,
+  })
+  return { svg, rows: look.cell ? rows.length : 0, total: all.length }
+}
+
+function build() {
+  table?.destroy()
+  table = null
+  ready = false
+  pending = false
+  titles = new Map()
+  nextField = 0
+  chipColorCache.clear()
+  const doc = props.doc
+  if (!doc) {
+    emit('count', null)
+    emit('sort', null)
+    emit('columns', [])
+    return
+  }
+
+  const fields = doc.columns.map(addTitle)
+  const data = doc.rows.map((r) => {
+    const row = {}
+    fields.forEach((f, i) => (row[f] = r[i] ?? ''))
+    return row
+  })
+
+  host.value.style.setProperty('--grid-scale', String(props.scale))
+  host.value.style.setProperty('--row-lines', String(props.lines))
+  table = new Tabulator(host.value, {
+    data,
+    columns: fields.map(column),
+    layout: 'fitData',
+    height: '100%',
+    placeholder: 'No rows',
+    rowHeader: {
+      formatter: 'rownum',
+      headerSort: false,
+      hozAlign: 'right',
+      resizable: false,
+      frozen: true,
+      editor: false,
+      tooltip: false,
+      width: rowHeaderWidth(data.length),
+      cssClass: 'rownum',
+    },
+    columnDefaults: {
+      editor: textEditor,
+      // Third click on the sort arrow goes back to file order.
+      headerSortTristate: true,
+      tooltip: overflowTip,
+    },
+    // Clicking a header selects the column; only its arrow sorts.
+    headerSortClickElement: 'icon',
+    rowContextMenu: rowMenu,
+    // Spreadsheet behaviour: click selects, Enter or double-click edits, Delete clears.
+    selectableRange: 1,
+    selectableRangeColumns: true,
+    selectableRangeRows: true,
+    selectableRangeClearCells: true,
+    selectableRangeClearCellsValue: '',
+    editTriggerEvent: 'dblclick',
+    clipboard: true,
+    clipboardCopyStyled: false,
+    clipboardCopyConfig: { rowHeaders: false, columnHeaders: false },
+    clipboardCopyRowRange: 'range',
+    clipboardPasteParser: 'range',
+    clipboardPasteAction: 'range',
+    history: true,
+  })
+
+  const changed = () => emit('change')
+  table.on('tableBuilt', () => {
+    ready = true
+    restoreWidths()
+    applyFilter()
+    report()
+    emitColumns()
+  })
+  table.on('dataChanged', () => {
+    recolorChips()
+    changed()
+  })
+  table.on('historyUndo', changed)
+  table.on('historyRedo', changed)
+  table.on('dataFiltered', (filters, rows) => report(rows.length))
+  table.on('dataSorted', (sorters) => {
+    const s = sorters[0]
+    emit('sort', s ? { title: titles.get(s.field) ?? '', dir: s.dir } : null)
+  })
+  table.on('rowAdded', () => {
+    fitRowHeader()
+    report()
+  })
+  table.on('rowDeleted', () => {
+    fitRowHeader()
+    report()
+  })
+  table.on('headerDblClick', (e, col) => props.doc.header && rename(col))
+  // Dragged, or double-clicked on the edge to fit.
+  table.on('columnResized', (col) => {
+    const field = col.getField()
+    if (!titles.has(field)) return
+    widths.set(titles.get(field), col.getWidth() / props.scale)
+    emitView()
+  })
+}
+
+function rebuild() {
+  if (props.active) build()
+  else pending = true
+}
+
+watch(() => props.doc, rebuild)
+watch(() => props.filter, applyFilter)
+watch(() => props.rules, applyFilter, { deep: true })
+watch(() => props.scale, applyScale)
+watch(() => props.lines, applyLines)
+watch(
+  () => props.active,
+  (on) => on && pending && build()
+)
+
+onMounted(() => {
+  host.value.addEventListener('keydown', reselect, true)
+  host.value.addEventListener('keydown', typeToEdit)
+  document.addEventListener('pointerdown', clickAway)
+  rebuild()
+})
+onUnmounted(() => {
+  document.removeEventListener('pointerdown', clickAway)
+  table?.destroy()
+})
+
+defineExpose({
+  /** Header (when there is one) and data, in table order, for serializing. Sorting is view-only. */
+  toRows() {
+    if (!table) return []
+    const fields = fieldsInOrder()
+    const body = table.getData().map((d) => fields.map((f) => d[f] ?? ''))
+    return props.doc.header ? [fields.map((f) => titles.get(f)), ...body] : body
+  },
+  addRow,
+  toSvg,
+  clearSort: () => table?.clearSort(),
+  setColumnVisible,
+  showAllColumns,
+  /** A column's distinct non-empty values in natural order, for filter suggestions. */
+  columnValues: (field) => (table && ready ? columnValues(table, field).map(([value]) => value) : []),
+  /** Forget hidden, chip and sized columns, for a newly opened file. Takes effect on the next build. */
+  resetColumns: () => {
+    hidden.clear()
+    chips.clear()
+    widths.clear()
+  },
+  undo: () => table?.undo(),
+  redo: () => table?.redo(),
+})
+</script>
+
+<template>
+  <div ref="host" class="csv-table" />
+</template>
+
+<style scoped>
+.csv-table {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+</style>

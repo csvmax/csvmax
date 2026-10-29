@@ -1,0 +1,295 @@
+<script setup>
+import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
+import { OPS, opOf, isActive } from '../filter.js'
+
+const props = defineProps({
+  // [{ field, title, visible }], in table order.
+  columns: { type: Array, default: () => [] },
+  // field → the column's distinct values, for suggestions in the value box.
+  values: { type: Function, default: () => [] },
+})
+// [{ id, field, op, value, join }]; see filter.js.
+const rules = defineModel('rules', { type: Array, required: true })
+
+// Suggestions offered at once; the rest are reached by typing.
+const SUGGEST_LIMIT = 200
+
+let nextId = 0
+const open = ref(false)
+const root = ref(null)
+const panel = ref(null)
+// Nudges the panel left when it would run off the right edge of the window.
+const shift = ref(0)
+
+const activeCount = computed(() => rules.value.filter(isActive).length)
+const named = computed(() =>
+  props.columns.map((c, i) => ({ ...c, name: (c.title || `Column ${i + 1}`) + (c.visible ? '' : ' (hidden)') }))
+)
+// Only worth explaining once both kinds of join are in play.
+const mixed = computed(() => {
+  const joins = new Set(rules.value.filter(isActive).slice(1).map((r) => r.join))
+  return joins.size > 1
+})
+
+// The focused value box's column values, narrowed to what is typed in it.
+const focused = ref(-1)
+const pool = ref([])
+const suggestions = computed(() => {
+  const q = (rules.value[focused.value]?.value ?? '').toLowerCase()
+  return (q ? pool.value.filter((v) => v.toLowerCase().includes(q)) : pool.value).slice(0, SUGGEST_LIMIT)
+})
+function suggest(i) {
+  focused.value = i
+  pool.value = props.values(rules.value[i].field)
+}
+
+function set(i, patch) {
+  rules.value = rules.value.map((r, j) => (j === i ? { ...r, ...patch } : r))
+  if (patch.field && focused.value === i) suggest(i)
+}
+
+async function add() {
+  const last = rules.value.at(-1)
+  const first = props.columns.find((c) => c.visible) ?? props.columns[0]
+  rules.value = [
+    ...rules.value,
+    { id: nextId++, field: last?.field ?? first?.field, op: 'contains', value: '', join: last?.join ?? 'and' },
+  ]
+  await nextTick()
+  root.value?.querySelector('.rule:last-child select')?.focus()
+}
+
+function remove(i) {
+  rules.value = rules.value.filter((_, j) => j !== i)
+  focused.value = -1
+}
+
+const clear = () => (rules.value = [])
+
+async function toggleOpen() {
+  open.value = !open.value
+  if (!open.value) return
+  shift.value = 0
+  if (!rules.value.length) add()
+  await nextTick()
+  const over = panel.value.getBoundingClientRect().right - (innerWidth - 12)
+  if (over > 0) shift.value = -over
+}
+
+function close(refocus = false) {
+  open.value = false
+  if (refocus) root.value?.querySelector('.trigger')?.focus()
+}
+
+function onKeydown(e) {
+  if (e.key === 'Escape') close(true)
+}
+
+const outside = (e) => {
+  if (open.value && !root.value?.contains(e.target)) close()
+}
+onMounted(() => document.addEventListener('pointerdown', outside))
+onUnmounted(() => document.removeEventListener('pointerdown', outside))
+</script>
+
+<template>
+  <div ref="root" class="filter-menu" @keydown="onKeydown">
+    <button
+      class="trigger"
+      :class="{ on: open }"
+      :disabled="!columns.length"
+      aria-haspopup="dialog"
+      :aria-expanded="open"
+      title="Show only rows whose columns match some conditions"
+      @click="toggleOpen"
+    >
+      Filter<span v-if="activeCount" class="count">{{ activeCount }} active</span><span class="caret" />
+    </button>
+    <div v-if="open" ref="panel" class="panel" role="dialog" aria-label="Filter rows" :style="{ left: `${shift}px` }">
+      <div class="rules">
+        <div v-for="(r, i) in rules" :key="r.id" class="rule" :class="{ idle: !isActive(r) }">
+          <span v-if="i === 0" class="where">Where</span>
+          <div v-else class="join" role="radiogroup" aria-label="Combine with the filter above">
+            <button role="radio" :aria-checked="r.join !== 'or'" :class="{ on: r.join !== 'or' }" @click="set(i, { join: 'and' })">
+              AND
+            </button>
+            <button role="radio" :aria-checked="r.join === 'or'" :class="{ on: r.join === 'or' }" @click="set(i, { join: 'or' })">
+              OR
+            </button>
+          </div>
+          <select :value="r.field" aria-label="Column" @change="set(i, { field: $event.target.value })">
+            <option v-for="c in named" :key="c.field" :value="c.field">{{ c.name }}</option>
+          </select>
+          <select :value="r.op" aria-label="Condition" @change="set(i, { op: $event.target.value })">
+            <option v-for="o in OPS" :key="o.value" :value="o.value">{{ o.label }}</option>
+          </select>
+          <input
+            v-if="!opOf(r.op).unary"
+            :value="r.value"
+            type="text"
+            placeholder="Value"
+            aria-label="Value"
+            list="filter-values"
+            spellcheck="false"
+            @focus="suggest(i)"
+            @input="set(i, { value: $event.target.value })"
+          />
+          <span v-else class="no-value" />
+          <button class="remove" title="Remove this filter" aria-label="Remove this filter" @click="remove(i)">
+            <span class="x" />
+          </button>
+        </div>
+        <p v-if="!rules.length" class="none">No filters. Add one to show only the rows that match.</p>
+      </div>
+      <p v-if="mixed" class="hint">AND is applied before OR: a AND b OR c means (a AND b) OR c.</p>
+      <div class="foot">
+        <button class="add" @click="add"><span class="plus" />Add filter</button>
+        <div class="spacer" />
+        <button :disabled="!rules.length" @click="clear">Clear all</button>
+      </div>
+      <datalist id="filter-values">
+        <option v-for="v in suggestions" :key="v" :value="v" />
+      </datalist>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.filter-menu { position: relative; }
+.trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border: none;
+  background: transparent;
+  white-space: nowrap;
+}
+.trigger:hover:not(:disabled), .trigger.on { background: var(--hover); }
+.trigger:disabled { color: var(--muted); cursor: default; }
+.count {
+  padding: 0 6px;
+  background: var(--yellow);
+  color: #141414;
+  font-size: 12px;
+  font-weight: 600;
+}
+.caret {
+  width: 9px;
+  height: 7px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  width: 620px;
+  max-width: calc(100vw - 24px);
+  max-height: min(70vh, 560px);
+  border: 2px solid var(--edge);
+  background: var(--surface);
+  font-size: 13px;
+}
+.rules {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding: 12px 12px 6px;
+  overflow-y: auto;
+}
+.rule {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.2fr) 28px;
+  align-items: center;
+  gap: 6px;
+}
+.where { font-weight: 600; letter-spacing: 0.02em; padding-left: 2px; }
+.join { display: flex; border: 1px solid var(--edge); }
+.join button {
+  flex: 1;
+  padding: 3px 0;
+  border: none;
+  background: transparent;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.join button + button { border-left: 1px solid var(--edge); }
+.join button:hover:not(.on) { background: var(--hover); }
+.join button.on { background: var(--fill); color: var(--fill-ink); }
+select, input {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 0;
+  background: var(--surface);
+}
+input { padding: 5px 8px; }
+input:focus, select:focus-visible { border-color: var(--blue); outline: 1px solid var(--blue); outline-offset: -2px; }
+.rule.idle input { border-style: dashed; }
+.remove {
+  display: grid;
+  place-items: center;
+  height: 28px;
+  border: none;
+  background: transparent;
+}
+.remove:hover { background: var(--hover); }
+.x { position: relative; width: 10px; height: 10px; }
+.x::before, .x::after {
+  content: '';
+  position: absolute;
+  inset: 4px -1px;
+  background: currentColor;
+  transform: rotate(45deg);
+}
+.x::after { transform: rotate(-45deg); }
+.none, .hint { margin: 0; color: var(--muted); }
+.none { padding: 4px 2px; }
+.hint { padding: 0 14px 6px; font-size: 12px; }
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--line);
+}
+.spacer { flex: 1; }
+.foot button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border: none;
+  background: transparent;
+}
+.foot button:hover:not(:disabled) { background: var(--hover); }
+.foot button:disabled { color: var(--muted); cursor: default; }
+.add { font-weight: 600; }
+.plus { position: relative; width: 10px; height: 10px; }
+.plus::before, .plus::after {
+  content: '';
+  position: absolute;
+  inset: 4px 0;
+  background: currentColor;
+}
+.plus::after { inset: 0 4px; }
+
+@media (max-width: 640px) {
+  .rule {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 28px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .where, .join { grid-column: 1 / 3; justify-self: start; min-width: 96px; }
+  .remove { grid-row: 1; grid-column: 3; }
+  input, .no-value { grid-column: 1 / -1; }
+  .no-value { display: none; }
+}
+</style>

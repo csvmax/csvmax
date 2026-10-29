@@ -1,0 +1,47 @@
+import Papa from 'papaparse'
+
+export const DELIMITERS = [
+  { value: '', label: 'Auto' },
+  { value: ',', label: 'Comma' },
+  { value: ';', label: 'Semicolon' },
+  { value: '\t', label: 'Tab' },
+  { value: '|', label: 'Pipe' },
+]
+
+export const delimiterName = (d) => DELIMITERS.find((x) => x.value && x.value === d)?.label ?? `“${d}”`
+
+/** Spreadsheet-style column name: 0 → A, 25 → Z, 26 → AA. */
+export function letters(i) {
+  let s = ''
+  for (i += 1; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s
+  return s
+}
+
+/**
+ * Parse CSV text into a title row and data rows. Ragged rows are kept as they
+ * are; the table pads them to the widest row. Without a header row the
+ * columns are named A, B, C…
+ */
+export function parse(text, { header = true, delimiter = '' } = {}) {
+  const result = Papa.parse(text, { delimiter, skipEmptyLines: true })
+  const rows = result.data
+  const width = rows.reduce((n, r) => Math.max(n, r.length), 0)
+  const names = header && rows.length ? rows.shift() : []
+  const columns = Array.from({ length: width }, (_, i) => (header ? (names[i] ?? '') : letters(i)))
+  // A one-column file has no delimiter to find; Papa falls back to a comma, which is right.
+  const problem = result.errors.find((e) => e.code !== 'UndetectableDelimiter')
+  return {
+    columns,
+    rows,
+    delimiter: result.meta.delimiter || ',',
+    newline: result.meta.linebreak || '\n',
+    trailingNewline: /\r?\n$/.test(text),
+    error: problem ? `Row ${(problem.row ?? 0) + 1}: ${problem.message}` : '',
+  }
+}
+
+/** Back to text, in the same dialect the document was read in. */
+export function serialize(rows, { delimiter = ',', newline = '\n', trailingNewline = true } = {}) {
+  if (!rows.length) return ''
+  return Papa.unparse(rows, { delimiter, newline }) + (trailingNewline ? newline : '')
+}

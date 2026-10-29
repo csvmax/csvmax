@@ -1,0 +1,237 @@
+/**
+ * The grid drawn as an SVG picture: the columns and rows it is showing, at their
+ * widths, in the fonts and colours it is using. Built as text with every value
+ * escaped — CSV is untrusted.
+ */
+
+const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }
+const escape = (s) => s.replace(/[&<>"]/g, (c) => ENTITIES[c])
+
+/**
+ * A value as a cell shows it: on one line, runs of white space collapsed.
+ * Other control characters and lone surrogates are not allowed in XML.
+ */
+const shown = (value) =>
+  String(value ?? '')
+    .replace(/[ \t\n\r\f]+/g, ' ')
+    .trim()
+    .replace(/[\x00-\x08\x0b\x0e-\x1f￾￿]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '')
+
+/** A value's paragraphs as a wrapping cell shows them (white-space: pre-line). */
+function paragraphs(value) {
+  const parts = String(value ?? '').split(/\r\n?|\n/)
+  // A line break at the very end starts no new line.
+  if (parts.length > 1 && parts.at(-1) === '') parts.pop()
+  return parts.map(shown)
+}
+
+const px = (n) => +n.toFixed(2)
+const css = (f) => `${f.weight} ${f.size}px ${f.family}`
+const attrs = (f) => `font-family="${escape(f.family)}" font-size="${px(f.size)}" font-weight="${f.weight}"`
+
+const ctx = document.createElement('canvas').getContext('2d')
+
+function measure(font, text) {
+  ctx.font = css(font)
+  return ctx.measureText(text).width
+}
+
+/** Cuts text to fit a width, ending in an ellipsis as the grid does; always, when more follows. */
+function fitter(font) {
+  return (text, width, more = false) => {
+    ctx.font = css(font)
+    if (more && ctx.measureText(text + '…').width <= width) return text + '…'
+    if (!more && ctx.measureText(text).width <= width) return text
+    // No character is narrower than a pixel, so nothing past this can fit.
+    const chars = Array.from(text.slice(0, Math.max(0, Math.ceil(width)) + 1))
+    let lo = 0
+    let hi = chars.length
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if (ctx.measureText(chars.slice(0, mid).join('') + '…').width <= width) lo = mid
+      else hi = mid - 1
+    }
+    return chars.slice(0, lo).join('').trimEnd() + '…'
+  }
+}
+
+/** The longest start of text that fits a width; at least one character, so wrapping always moves on. */
+function prefix(text, width) {
+  const chars = Array.from(text.slice(0, Math.max(0, Math.ceil(width)) + 1))
+  let lo = 1
+  let hi = chars.length
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1
+    if (ctx.measureText(chars.slice(0, mid).join('')).width <= width) lo = mid
+    else hi = mid - 1
+  }
+  return chars.slice(0, lo).join('')
+}
+
+/**
+ * Text wrapped to a width as the grid wraps it: at spaces, or anywhere in a word
+ * too long for a line of its own. Stops once there are more than max lines.
+ */
+function wrapper(font) {
+  return (value, width, max) => {
+    ctx.font = css(font)
+    const lines = []
+    for (const para of paragraphs(value)) {
+      let line = ''
+      for (let word of para.split(' ')) {
+        const next = line ? `${line} ${word}` : word
+        if (ctx.measureText(next).width <= width) {
+          line = next
+          continue
+        }
+        if (line) lines.push(line)
+        while (word && ctx.measureText(word).width > width && lines.length <= max) {
+          const head = prefix(word, width)
+          lines.push(head)
+          word = word.slice(head.length)
+        }
+        line = word
+        if (lines.length > max) return lines
+      }
+      lines.push(line)
+      if (lines.length > max) return lines
+    }
+    return lines
+  }
+}
+
+/** Where the baseline sits to centre a line of this font in a box this tall. */
+function baseline(font, height) {
+  ctx.font = css(font)
+  const m = ctx.measureText('Hg')
+  const ascent = m.fontBoundingBoxAscent ?? font.size * 0.8
+  const descent = m.fontBoundingBoxDescent ?? font.size * 0.2
+  return (height - ascent - descent) / 2 + ascent
+}
+
+/**
+ * columns: [{ title, width, sort: 'asc' | 'desc' | null, chip }], chip being
+ *   null, or for a chips column value → { fill, ink }
+ * rows: string[][], in the order shown; they are numbered from 1.
+ * numberWidth: width of the row-number column.
+ * look: colours, fonts and box sizes read off the rendered grid. Its cell and
+ * number parts are only needed when there are rows, and its chip part
+ * ({ padX, radius }) only when a column has chips. cell.height is a one-line
+ * row's; with cell.lines above 1, text wraps and a row grows to its tallest cell.
+ */
+export function tableToSvg({ columns, rows, numberWidth, look }) {
+  const { colors: c, header: h, cell, number, chip } = look
+  const xs = []
+  let width = numberWidth
+  for (const col of columns) {
+    xs.push(width)
+    width += col.width
+  }
+  const top = h.height
+
+  // Each cell's lines, and where each row starts; rowTops has one more, the bottom.
+  const room = (col) => col.width - 1 - cell.padLeft - cell.padRight
+  const fitCell = cell && fitter(cell.font)
+  const wrapCell = cell && wrapper(cell.font)
+  const texts = rows.map((row) =>
+    columns.map((col, j) => {
+      if (col.chip && String(row[j] ?? '')) return null
+      if (cell.lines === 1) return [fitCell(shown(row[j]), room(col))]
+      const lines = wrapCell(row[j], room(col), cell.lines)
+      const more = lines.length > cell.lines
+      if (more) lines.length = cell.lines
+      lines[lines.length - 1] = fitCell(lines.at(-1), room(col), more)
+      return lines
+    })
+  )
+  const rowTops = [top]
+  for (const cells of texts) {
+    const n = Math.max(1, ...cells.map((lines) => lines?.length ?? 1))
+    rowTops.push(rowTops.at(-1) + cell.height + (n - 1) * cell.lineHeight)
+  }
+  const height = rowTops.at(-1)
+  const W = px(width)
+  const H = px(height)
+
+  const out = [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`,
+    '<defs>',
+  ]
+  // Cells clip their text, so a substitute font that runs wider stays in its column.
+  columns.forEach((col, i) => {
+    out.push(`<clipPath id="csv-col-${i}"><rect x="${px(xs[i])}" width="${px(col.width - 1)}" height="${H}"/></clipPath>`)
+  })
+  out.push('</defs>')
+
+  out.push(`<rect width="${W}" height="${H}" fill="${c.surface}"/>`)
+  out.push(`<rect width="${W}" height="${px(top)}" fill="${c.bg}"/>`)
+  if (rows.length) out.push(`<rect y="${px(top)}" width="${px(numberWidth)}" height="${px(height - top)}" fill="${c.bg}"/>`)
+
+  // Header titles, and the arrow on the sorted column.
+  const fitTitle = fitter(h.font)
+  const titleY = px(baseline(h.font, top - h.rule))
+  out.push(`<g ${attrs(h.font)} fill="${c.ink}">`)
+  columns.forEach((col, i) => {
+    const text = fitTitle(shown(col.title), col.width - 1 - h.padLeft - h.padRight)
+    if (text) out.push(`<text x="${px(xs[i] + h.padLeft)}" y="${titleY}" clip-path="url(#csv-col-${i})">${escape(text)}</text>`)
+  })
+  out.push('</g>')
+  columns.forEach((col, i) => {
+    if (!col.sort) return
+    const r = xs[i] + col.width - 1 - h.sorterRight
+    const m = (top - h.rule) / 2
+    const d =
+      col.sort === 'asc'
+        ? `M${px(r - 12)} ${px(m + 3)}L${px(r - 6)} ${px(m - 3)}L${px(r)} ${px(m + 3)}Z`
+        : `M${px(r - 12)} ${px(m - 3)}L${px(r)} ${px(m - 3)}L${px(r - 6)} ${px(m + 3)}Z`
+    out.push(`<path d="${d}" fill="${col.sort === 'asc' ? c.blue : c.red}"/>`)
+  })
+
+  if (rows.length) {
+    // Cells are top-aligned: the first line sits where a one-line row's does.
+    const rowY = baseline(cell.font, cell.height - cell.rule)
+    const numberY = baseline(number.font, cell.height - cell.rule)
+
+    out.push(`<g ${attrs(number.font)} fill="${c.muted}" text-anchor="end">`)
+    const numberX = px(numberWidth - 1 - number.padRight)
+    rows.forEach((_, i) => out.push(`<text x="${numberX}" y="${px(rowTops[i] + numberY)}">${i + 1}</text>`))
+    out.push('</g>')
+
+    out.push(`<g ${attrs(cell.font)} fill="${c.ink}">`)
+    columns.forEach((col, j) => {
+      const x = px(xs[j] + cell.padLeft)
+      out.push(`<g clip-path="url(#csv-col-${j})">`)
+      rows.forEach((row, i) => {
+        const textY = px(rowTops[i] + rowY)
+        // A chip is a one-line box at the cell's padding, its text cut to fit inside it.
+        if (col.chip && String(row[j] ?? '')) {
+          const text = fitCell(shown(row[j]), room(col) - 2 * chip.padX)
+          const w = Math.min(measure(cell.font, text) + 2 * chip.padX, room(col))
+          const { fill, ink } = col.chip(row[j])
+          const boxY = px(rowTops[i] + cell.padTop)
+          out.push(`<rect x="${x}" y="${boxY}" width="${px(w)}" height="${px(cell.lineHeight)}" rx="${px(chip.radius)}" fill="${fill}"/>`)
+          if (text) out.push(`<text x="${px(xs[j] + cell.padLeft + chip.padX)}" y="${textY}" fill="${ink}">${escape(text)}</text>`)
+          return
+        }
+        texts[i][j].forEach((text, k) => {
+          if (text) out.push(`<text x="${x}" y="${px(rowTops[i] + rowY + k * cell.lineHeight)}">${escape(text)}</text>`)
+        })
+      })
+      out.push('</g>')
+    })
+    out.push('</g>')
+
+    // Row rules and column rules in the body.
+    const across = rowTops.slice(1).map((y) => `M0 ${px(y - cell.rule / 2)}H${W}`).join('')
+    const down = columns.map((col, j) => `M${px(xs[j] + col.width - 0.5)} ${px(top)}V${H}`).join('')
+    out.push(`<path d="${across}${down}" fill="none" stroke="${c.lineSoft}" stroke-width="${cell.rule}"/>`)
+  }
+
+  // Header column rules, the row-number column's rule, and the line under the header.
+  const heads = columns.map((col, j) => `M${px(xs[j] + col.width - 0.5)} 0V${px(top)}`).join('')
+  out.push(`<path d="${heads}M${px(numberWidth - 0.5)} 0V${H}" fill="none" stroke="${c.line}" stroke-width="1"/>`)
+  out.push(`<path d="M0 ${px(top - h.rule / 2)}H${W}" fill="none" stroke="${c.edge}" stroke-width="${h.rule}"/>`)
+
+  out.push('</svg>')
+  return out.join('\n')
+}

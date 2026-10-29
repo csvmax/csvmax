@@ -1,0 +1,95 @@
+:root {
+  --bg: #f4f2ec;
+  --surface: #ffffff;
+  --ink: #141414;
+  --ink-inv: #f4f2ec;
+  /* Structural borders and dividers. */
+  --edge: #141414;
+  /* Solid fills: active tab, primary buttons. */
+  --fill: #141414;
+  --fill-ink: #f4f2ec;
+  --line: #c9c6be;
+  --line-soft: #e2dfd7;
+  --hover: #e7e4dc;
+  --muted: #8a877f;
+  --muted-2: #5b5852;
+  --sel: #fff0bf;
+
+  --red: #d62a1e;
+  --blue: #1f49a6;
+  --yellow: #f2c318;
+
+  --scroll-thumb: #b6b3ab;
+  --scroll-thumb-hover: #8a877f;
+
+
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  --bg: #161616;
+  --surface: #1e1e1e;
+  /* Softened off the near-white beige: full-strength ink glares against #161616. */
+  --ink: #d8d4cb;
+  --ink-inv: #161616;
+  /* --edge and --fill must stay identical: the active tab's fill continues
+     the header rule, so any difference shows as a seam. (In light mode both
+     are #141414.) */
+  --edge: #3a3733;
+  --fill: #3a3733;
+  --fill-ink: #ede9e1;
+  --line: #3a3a3a;
+  --line-soft: #2a2a2a;
+  --hover: #2a2a2a;
+  --muted: #8e8b84;
+  --muted-2: #a3a099;
+  --sel: #4a3d08;
+  --scroll-thumb: #4d4d4d;
+  --scroll-thumb-hover: #6b6b6b;
+
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+/* Thin, unobtrusive scrollbars everywhere (Firefox + Chrome 121+). */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) transparent;
+}
+
+/* Older WebKit (Safari) ignores the properties above. */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); }
+::-webkit-scrollbar-corner { background: transparent; }
+
+html, body, #app {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: 'Jost', Helvetica, Arial, sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+button, input, textarea, select {
+  font: inherit;
+  color: inherit;
+}
+
+button { cursor: pointer; }
+textarea:focus, input:focus { outline: none; }
+
+.mono {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+}

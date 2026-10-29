@@ -1,0 +1,284 @@
+/* Tabulator, re-dressed in the app palette. Loaded after Tabulator's own
+   stylesheet; selectors mirror its specificity so these win. Everything goes
+   through the CSS variables, so a theme switch needs no redraw.
+   --grid-scale (set by CsvTable) is the grid's zoom: sizes and padding below
+   are multiplied by it, and the table refits its columns when it changes. */
+
+.tabulator {
+  --gs: var(--grid-scale, 1);
+  border: none;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: calc(13px * var(--gs));
+}
+
+/* --- Header ------------------------------------------------------------ */
+
+.tabulator .tabulator-header {
+  border-bottom: 2px solid var(--edge);
+  background: var(--bg);
+  color: var(--ink);
+  font-weight: 600;
+}
+.tabulator .tabulator-header .tabulator-col {
+  border-right: 1px solid var(--line);
+  background: var(--bg);
+}
+.tabulator .tabulator-header .tabulator-col .tabulator-col-content {
+  padding: calc(7px * var(--gs)) calc(10px * var(--gs));
+}
+.tabulator .tabulator-header .tabulator-col.tabulator-sortable .tabulator-col-title {
+  padding-right: calc(24px * var(--gs));
+}
+.tabulator .tabulator-header .tabulator-col.tabulator-range-highlight {
+  background: var(--hover);
+  color: var(--ink);
+}
+.tabulator .tabulator-header .tabulator-col.tabulator-range-selected {
+  background: var(--fill);
+  color: var(--fill-ink);
+}
+.tabulator .tabulator-header .tabulator-frozen.tabulator-frozen-left {
+  border-right: 1px solid var(--line);
+}
+
+/* Sort arrows: muted until used; blue rising, red falling, as in jsonhaus. */
+.tabulator .tabulator-header .tabulator-col .tabulator-col-content .tabulator-col-sorter {
+  right: calc(8px * var(--gs));
+}
+.tabulator .tabulator-header .tabulator-col.tabulator-sortable[aria-sort=none] .tabulator-col-content .tabulator-col-sorter .tabulator-arrow {
+  border-bottom-color: var(--line);
+}
+.tabulator .tabulator-header .tabulator-col.tabulator-sortable[aria-sort=ascending] .tabulator-col-content .tabulator-col-sorter .tabulator-arrow {
+  border-bottom-color: var(--blue);
+}
+.tabulator .tabulator-header .tabulator-col.tabulator-sortable[aria-sort=descending] .tabulator-col-content .tabulator-col-sorter .tabulator-arrow {
+  border-top-color: var(--red);
+}
+@media (hover: hover) and (pointer: fine) {
+  .tabulator .tabulator-header .tabulator-col.tabulator-sortable[aria-sort=none] .tabulator-col-content .tabulator-col-sorter.tabulator-col-sorter-element .tabulator-arrow:hover,
+  .tabulator .tabulator-header .tabulator-col.tabulator-sortable[aria-sort=ascending] .tabulator-col-content .tabulator-col-sorter.tabulator-col-sorter-element .tabulator-arrow:hover {
+    border-bottom-color: var(--ink);
+  }
+  .tabulator .tabulator-header .tabulator-col.tabulator-sortable[aria-sort=descending] .tabulator-col-content .tabulator-col-sorter.tabulator-col-sorter-element .tabulator-arrow:hover {
+    border-top-color: var(--ink);
+  }
+}
+
+/* Inline rename. */
+.tabulator .title-editor {
+  width: 100%;
+  min-width: 80px;
+  margin: -3px 0;
+  padding: 2px 6px;
+  border: 1px solid var(--blue);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+/* --- Body -------------------------------------------------------------- */
+
+.tabulator .tabulator-tableholder .tabulator-table {
+  background: var(--surface);
+  color: var(--ink);
+}
+.tabulator .tabulator-tableholder .tabulator-placeholder .tabulator-placeholder-contents {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.tabulator-row,
+.tabulator-row.tabulator-row-even {
+  min-height: 0;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line-soft);
+}
+.tabulator-row .tabulator-cell {
+  padding: calc(5px * var(--gs)) calc(10px * var(--gs));
+  border-right: 1px solid var(--line-soft);
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: calc(12.5px * var(--gs));
+  line-height: calc(18px * var(--gs));
+}
+
+/* Wrapped text, when rows are taller than one line. --row-lines (set by
+   CsvTable) is how many lines a cell shows before it ends in an ellipsis. */
+.tabulator-row .tabulator-cell .cell-lines {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--row-lines, 1);
+  overflow: hidden;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* Row numbers. */
+.tabulator-row .tabulator-cell.tabulator-row-header {
+  border-right: 1px solid var(--line);
+  border-bottom: none;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: calc(11.5px * var(--gs));
+}
+.tabulator-row .tabulator-cell.tabulator-frozen.tabulator-frozen-left {
+  border-right: 1px solid var(--line);
+}
+.tabulator-row.tabulator-range-highlight .tabulator-cell.tabulator-range-row-header {
+  background: var(--hover);
+  color: var(--ink);
+}
+.tabulator-row.tabulator-range-selected .tabulator-cell.tabulator-range-row-header,
+.tabulator-row.tabulator-range-highlight.tabulator-range-selected .tabulator-cell.tabulator-range-row-header {
+  background: var(--fill);
+  color: var(--fill-ink);
+}
+
+/* Selection. */
+.tabulator-row .tabulator-cell.tabulator-range-selected:not(.tabulator-range-only-cell-selected):not(.tabulator-range-row-header) {
+  background: var(--sel);
+}
+.tabulator .tabulator-tableholder .tabulator-range-overlay .tabulator-range {
+  border: 1px solid var(--blue);
+}
+.tabulator .tabulator-tableholder .tabulator-range-overlay .tabulator-range-cell-active {
+  border: 2px solid var(--blue);
+}
+
+/* Editing. */
+.tabulator-row .tabulator-cell.tabulator-editing {
+  padding: 0;
+  border: 1px solid var(--blue);
+  background: var(--surface);
+}
+.tabulator-row .tabulator-cell .cell-editor {
+  display: block;
+  width: 100%;
+  min-height: 100%;
+  margin: 0;
+  padding: calc(5px * var(--gs) - 1px) calc(10px * var(--gs) - 1px);
+  border: none;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  line-height: inherit;
+  white-space: pre-wrap;
+  resize: none;
+  overflow: hidden;
+}
+
+/* --- Popups ------------------------------------------------------------ */
+
+.tabulator-popup-container {
+  border: 2px solid var(--edge);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: none;
+  font-family: 'Jost', Helvetica, Arial, sans-serif;
+  font-size: 13px;
+}
+.tabulator-menu {
+  padding: 4px 0;
+  min-width: 180px;
+}
+.tabulator-menu .tabulator-menu-item {
+  padding: 7px 14px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .tabulator-menu .tabulator-menu-item:not(.tabulator-menu-item-disabled):hover {
+    background: var(--hover);
+  }
+}
+.tabulator-menu .tabulator-menu-separator {
+  margin: 4px 0;
+  border-top: 1px solid var(--line);
+}
+
+.tabulator-tooltip {
+  max-width: min(480px, 90vw);
+  max-height: 50vh;
+  overflow: hidden;
+  padding: 8px 10px;
+  border-width: 1px;
+  border-radius: 0;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* --- Chips ------------------------------------------------------------- */
+
+/* A value in a chips column. --hue is set per value (see chipNode). The box is
+   one line tall so a chips row is as high as any other. */
+.chip {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0 calc(6px * var(--gs, 1));
+  border-radius: calc(3px * var(--gs, 1));
+  background: hsl(var(--hue) 65% 88%);
+  color: hsl(var(--hue) 55% 24%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: top;
+}
+[data-theme='dark'] .chip {
+  background: hsl(var(--hue) 28% 27%);
+  color: hsl(var(--hue) 50% 84%);
+}
+
+/* The chip editor's list of the column's values. */
+.tabulator-popup-container.chip-options {
+  max-width: min(360px, 90vw);
+  max-height: min(280px, 40vh);
+  overflow-y: auto;
+  padding: 4px 0;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.chip-options .chip-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.chip-options .chip-option .chip { min-width: 0; }
+.chip-options .chip-option.current .chip { box-shadow: inset 0 0 0 1px currentColor; }
+.chip-options .chip-option.active { background: var(--hover); }
+@media (hover: hover) and (pointer: fine) {
+  .chip-options .chip-option:hover { background: var(--hover); }
+}
+.chip-options .count {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+}
+.chip-options .more {
+  padding: 4px 10px;
+  color: var(--muted);
+  font-family: 'Jost', Helvetica, Arial, sans-serif;
+  font-size: 12px;
+}
+
+/* On/off item in a context menu: its box, then the label. */
+.tabulator-menu .menu-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tabulator-menu .menu-check .box {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--edge);
+}
+.tabulator-menu .menu-check .box.on {
+  background: var(--blue);
+  border-color: var(--blue);
+}

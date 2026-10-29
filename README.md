@@ -1,0 +1,102 @@
+# csvhaus
+
+A quick CSV viewer and editor in the browser. Open, drop or paste a file, browse
+it as a table, fix a few cells, and download it again. Nothing is uploaded;
+parsing happens in the page, and the file you were last working on is kept in
+`localStorage` on your own machine.
+
+Vue 3, Vite, [Tabulator](https://tabulator.info) for the table,
+[CodeMirror](https://codemirror.net) for the text editor and
+[Papa Parse](https://www.papaparse.com) for reading and writing CSV. The page
+is about 120 KB gzipped, most of it Tabulator; the editor is another 100 KB,
+fetched when the Text tab is first opened.
+
+## Features
+
+- **Table view** with row numbers. Columns size to their content up to 320 px;
+  longer text is cut off with an ellipsis and shown in full on hover. That cap
+  is only for the automatic size: drag a column's edge to make it as wide as
+  you like. Sort with the header arrow; a third click, or the "Sorted by"
+  chip in the toolbar, goes back to file order.
+- **Zoom** the grid's text from 70% to 200% with − / + in the toolbar (click
+  the percentage to reset). Only the table scales; the rest of the page stays
+  as it is. The level is remembered.
+- **Editing** like a spreadsheet: click to select, then type, press Enter or
+  double-click to edit. Enter saves, Shift+Enter adds a line break, Escape
+  cancels. Delete clears the selection; copy and paste work on ranges; ⌘Z / ⌘Y
+  undo and redo.
+- **Rows and columns**: right-click a row to insert or delete rows (or every
+  selected row at once), right-click a header to insert, delete or rename a
+  column. Double-click a header to rename it.
+- **Header row** toggle. Off, the first row becomes data and columns are named
+  A, B, C…
+- **Delimiter**: detected automatically (comma, semicolon, tab, pipe), or set
+  by hand. Downloads keep the delimiter and line endings the file came with.
+- **Hide columns** from a checkbox list in the toolbar (with a search box on
+  wide files). Hidden columns are still saved and downloaded; they stay hidden
+  while you edit the text, and reset when another file is opened.
+- **Quick filter** rows to those with any visible cell containing some text.
+- **Filter** by column: add as many conditions as you like (contains, is,
+  starts with, greater than, is empty and so on; case-insensitive, numbers
+  compared as numbers), each joined to the one above with AND or OR. AND binds
+  tighter, so a AND b OR c is (a AND b) OR c. The value box suggests the
+  column's values. Works together with the quick filter, and resets when
+  another file is opened.
+- **Copy as SVG** puts the table on the clipboard as a picture, as it is
+  shown: filtered rows in sorted order, visible columns at their widths, in
+  the current zoom and theme. Paste it into a design tool or a document. Up to
+  the first 1,000 rows; the button says when there were more.
+- **Text tab** with the raw CSV in a [CodeMirror](https://codemirror.net)
+  editor: find, replace and replace all (⌘F, ⌘⌥F) with match case, regex and
+  whole word; paste, copy, clear, open from file. Edits in either tab show up
+  in the other, and a file's line endings are kept as they are. The editor is
+  loaded the first time the tab is opened.
+- **Light and dark themes**, as in jsonhaus and pelehaus. Follows the operating
+  system by default; an explicit override is remembered and applied before
+  first paint.
+
+Sorting and filtering only change the view: a download writes rows in file
+order. Files over about 1 MB are not saved to `localStorage`, so they are gone
+after a reload.
+
+## Development
+
+```sh
+npm install
+npm run dev      # http://localhost:5173
+npm run build    # -> dist/
+npm run preview  # serve the build
+```
+
+## Deployment
+
+Firebase Hosting, configured in `firebase.json` for the `nb-csvhaus` site:
+
+```sh
+npm run firebase-deploy
+```
+
+## Project layout
+
+```
+index.html                  pre-paint theme script, icons, manifest
+src/
+  main.js                   entry
+  App.vue                   layout, tabs, toolbar, file open/drop/download, persistence
+  csv.js                    parse and serialize (Papa Parse), delimiter names
+  filter.js                 column filter conditions and how they combine
+  svg.js                    draw the grid as SVG for Copy as SVG
+  editor.js                 CodeMirror setup for the Text tab: search panel, theme, line endings
+  theme.js                  auto/light/dark, persisted
+  style.css                 CSS-variable palette for both themes
+  table.css                 Tabulator restyled with that palette
+  components/
+    CsvTable.vue            the Tabulator table: editor, menus, rename, filter, zoom, visibility
+    ColumnsMenu.vue         the Hide columns dropdown
+    FilterMenu.vue          the Filter dropdown: column conditions joined by AND / OR
+    TextPane.vue            Text tab toolbar around the editor
+```
+
+## License
+
+[MIT](LICENSE)
