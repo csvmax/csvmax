@@ -27,6 +27,7 @@ import { tableToSvg } from '../svg.js'
 import { compile } from '../filter.js'
 import { chipParts, joinParts, looksMulti, wordColor } from '../chips.js'
 import ChipSettings from './ChipSettings.vue'
+import FormulaDialog from './FormulaDialog.vue'
 
 Tabulator.registerModule([
   AccessorModule,
@@ -85,7 +86,7 @@ const props = defineProps({
   scale: { type: Number, default: 1 },
   // Most lines a cell shows. At 1 text stays on one line; above it, long text wraps.
   lines: { type: Number, default: 1 },
-  // Hidden, chips, chip settings, widths and frozen from last time, as the view event gives them. Read once, when mounted.
+  // Hidden, chips, chip settings, widths, frozen and formula columns from last time, as the view event gives them. Read once, when mounted.
   saved: { type: Object, default: null },
 })
 const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view'])
@@ -123,10 +124,32 @@ let nextField = 0
 // The open Chip settings dialog: { field, title, settings }, or null.
 const editing = ref(null)
 
+// Formula columns (see formula.js): view-only columns worked out from each
+// row's cells. Their definitions, { name, formula, after }, in the order they
+// are shown; after is the name of the column to their left, null for first.
+// Kept across rebuilds like hidden columns; App clears them when another file is opened.
+let formulaDefs = (props.saved?.formulas ?? []).map((f) => ({ ...f }))
+// Field (f0, f1…) → { def, compiled, inputs, problems, type } for this build:
+// compiled is formula.js's compile(), inputs the fields it reads, problems
+// shown text → message for its error cells, type its results' kind (resultType).
+const formulas = new Map()
+// Row data → { field: result } for every formula column: the values themselves
+// (number, Date, FormulaError…), where the cells hold the text they show.
+let results = new WeakMap()
+// formula.js once loaded; it is fetched with the first formula column.
+let formulaLib = null
+let formulaLoad = null
+const formulaReady = ref(false)
+// The open formula dialog: { field (null for a new column), anchor, name, formula, focus }, or null.
+const formulaEditing = ref(null)
+
 const fieldsInOrder = () =>
   table.getColumns().map((c) => c.getField()).filter((f) => titles.has(f))
+const isFormula = (field) => formulas.has(field)
+/** The file's own columns, in order: the ones toRows writes. */
+const csvFields = () => fieldsInOrder().filter((f) => !isFormula(f))
 
-const isChips = (field) => chips.has(titles.get(field))
+const isChips = (field) => !isFormula(field) && chips.has(titles.get(field))
 const settingsOf = (field) => chipSettings.get(titles.get(field)) ?? CHIP_DEFAULTS
 
 // --- Cells ---------------------------------------------------------------
@@ -442,12 +465,14 @@ function recolorChips() {
 // that needs it. cellProblem(field, value) says what is wrong, in a sentence,
 // or '' if nothing is. The column formatter puts .cell-invalid on such a cell
 // (light red, table.css), the tooltip leads with the message, and Copy as SVG
-// shades it too. A new check (formula errors, a value that doesn't fit a
-// column's date or number format) is one more line in cellProblem.
+// shades it too. A new check (a value that doesn't fit a column's date or
+// number format) is one more line in cellProblem.
 
 const notInDictionary = (parts) => `Not in dictionary: ${parts.join(', ')}`
 
 function cellProblem(field, value) {
+  // A formula column's error cells show the error's code (#DIV/0!); its problems say what each means.
+  if (isFormula(field)) return formulas.get(field).problems?.get(value) ?? ''
   if (!value || !isChips(field)) return ''
   const { multi, dictionary, strict } = settingsOf(field)
   if (!strict || !dictionary) return ''
@@ -494,7 +519,7 @@ function typeToEdit(e) {
   if (!table || e.target.closest('input, textarea')) return
   if (table.modules.edit?.currentCell) return
   const cell = table.modules.selectRange?.getActiveCell()
-  if (!cell || !titles.has(cell.column.getField())) return
+  if (!cell || !titles.has(cell.column.getField()) || isFormula(cell.column.getField())) return
   e.preventDefault()
   cell.getComponent().edit()
   const input = cell.getElement().querySelector('.cell-editor')
@@ -553,6 +578,13 @@ function titleNode(field) {
   const span = document.createElement('span')
   span.className = 'title-text'
   span.textContent = titles.get(field)
+  if (isFormula(field)) {
+    const mark = document.createElement('span')
+    mark.className = 'formula-mark'
+    mark.title = 'Formula column'
+    mark.textContent = 'ƒ'
+    span.prepend(mark)
+  }
   return span
 }
 
@@ -580,29 +612,50 @@ function column(field) {
   }
 }
 
+/** A formula column: shown and sorted by its results, never edited by hand. */
+function formulaColumn(field) {
+  return { ...column(field), editor: false, sorter: formulaSorter }
+}
+
+/** Numbers as numbers, dates by time, text in natural order, errors and blanks last; see formula.js compare. */
+function formulaSorter(a, b, aRow, bRow, col, dir) {
+  const field = col.getField()
+  const value = (row) => results.get(row._getSelf().data)?.[field] ?? null
+  return formulaLib ? formulaLib.compare(value(aRow), value(bRow), dir) : collator.compare(a ?? '', b ?? '')
+}
+
 function addTitle(text) {
   const field = `c${nextField++}`
   titles.set(field, text)
   return field
 }
 
-/** Without a header row the names are positional, so keep them A, B, C… after an insert or delete. */
-function relabel() {
+/**
+ * Without a header row the names are positional, so keep them A, B, C… after
+ * an insert, delete or move. deleted is the name of a column just deleted.
+ */
+function relabel(deleted = null) {
   if (props.doc.header) return
   // Settings follow the column, not the letter it used to have.
-  const kept = fieldsInOrder().map((field) => {
+  const kept = csvFields().map((field) => {
     const title = titles.get(field)
     const settings = chipSettings.get(title)
-    return { field, hidden: hidden.has(title), chips: chips.has(title), settings, width: widths.get(title) }
+    return { field, title, hidden: hidden.has(title), chips: chips.has(title), settings, width: widths.get(title) }
   })
   const frozenField = fieldsInOrder().find((f) => titles.get(f) === frozenTo)
-  hidden.clear()
-  chips.clear()
-  chipSettings.clear()
-  widths.clear()
-  frozenTo = null
+  // Formula columns keep theirs.
+  for (const title of [...kept.map((k) => k.title), deleted]) {
+    hidden.delete(title)
+    chips.delete(title)
+    chipSettings.delete(title)
+    widths.delete(title)
+  }
+  if (!isFormula(frozenField)) frozenTo = null
+  // And formulas follow the columns they refer to; one to a deleted column says so.
+  const renames = new Map(deleted === null ? [] : [[deleted, '#REF!']])
   kept.forEach((k, i) => {
     const title = letters(i)
+    if (k.title !== title) renames.set(k.title, title)
     titles.set(k.field, title)
     table.getColumn(k.field).getElement().querySelector('.title-text')?.replaceWith(titleNode(k.field))
     if (k.hidden) hidden.add(title)
@@ -611,6 +664,7 @@ function relabel() {
     if (k.width) widths.set(title, k.width)
     if (k.field === frozenField) frozenTo = title
   })
+  renameFormulaRefs(renames, [...kept.map((k) => k.title), ...(deleted === null ? [] : [deleted])])
 }
 
 /** A renamed column keeps its settings. */
@@ -630,6 +684,8 @@ function retitle(from, to) {
 
 function rename(col) {
   const field = col.getField()
+  // A formula column is renamed in its dialog, which checks the name.
+  if (isFormula(field)) return openFormula(col, 'name')
   const holder = col.getElement().querySelector('.tabulator-col-title')
   if (!holder) return
   const input = document.createElement('input')
@@ -646,6 +702,8 @@ function rename(col) {
     done = true
     const changed = save && input.value !== titles.get(field)
     if (changed) {
+      const names = csvFields().map((f) => titles.get(f))
+      renameFormulaRefs(new Map([[titles.get(field), input.value]]), names)
       retitle(titles.get(field), input.value)
       titles.set(field, input.value)
     }
@@ -657,6 +715,7 @@ function rename(col) {
       emitColumns()
       emitView()
       emit('change')
+      refreshFormulas()
     }
   }
   input.addEventListener('keydown', (e) => {
@@ -678,6 +737,7 @@ async function insertColumn(col, before) {
   emitColumns()
   emitView()
   emit('change')
+  refreshFormulas()
   if (props.doc.header) rename(added)
 }
 
@@ -690,17 +750,228 @@ async function deleteColumn(col) {
     frozenTo = i > 0 ? titles.get(fields[i - 1]) : null
   }
   await col.delete()
-  if (props.doc.header) {
-    chips.delete(titles.get(field))
-    chipSettings.delete(titles.get(field))
-    widths.delete(titles.get(field))
-  }
+  const title = titles.get(field)
   titles.delete(field)
-  relabel()
+  if (isFormula(field)) {
+    // Only the view changes; the file never had it.
+    widths.delete(title)
+    formulaDefs = formulaDefs.filter((d) => d !== formulas.get(field).def)
+    formulas.delete(field)
+    report()
+    emitColumns()
+    emitView()
+    return
+  }
+  if (props.doc.header) {
+    chips.delete(title)
+    chipSettings.delete(title)
+    widths.delete(title)
+  }
+  relabel(title)
   report()
   emitColumns()
   emitView()
   emit('change')
+  refreshFormulas()
+}
+
+// --- Formula columns -----------------------------------------------------
+
+function loadFormulaLib() {
+  formulaLoad ??= import('../formula.js').then(
+    (lib) => {
+      formulaLib = lib
+      formulaReady.value = true
+    },
+    // Offline, say: the next try fetches it again.
+    () => (formulaLoad = null)
+  )
+  return formulaLoad
+}
+
+/** Point formulas at renamed columns: renames maps old name → new, names are the file's column names before. */
+function renameFormulaRefs(renames, names) {
+  if (!renames.size || !formulaLib) return
+  for (const def of formulaDefs) def.formula = formulaLib.renameRefs(def.formula, renames, names)
+}
+
+/** formula.js compile against the file's column names, saying so when a formula names a formula column. */
+function compileFormula(formula, names) {
+  const compiled = formulaLib.compile(formula, names)
+  const name = compiled.error?.ref
+  if (name !== undefined && [...formulas.values()].some((f) => f.def.name === name))
+    compiled.error.message = `“${name}” is a formula column; formulas use the file's own columns`
+  return compiled
+}
+
+/** Read every formula again against the file's column names, then work out every row. */
+async function refreshFormulas() {
+  if (!formulas.size) return
+  const t = table
+  await loadFormulaLib()
+  if (!formulaLib || t !== table || !ready) return
+  const csv = csvFields()
+  const names = csv.map((f) => titles.get(f))
+  for (const f of formulas.values()) {
+    f.compiled = compileFormula(f.def.formula, names)
+    f.inputs = (f.compiled.refs ?? []).map((i) => csv[i])
+  }
+  recompute()
+  // Whether a cell is an error can change with its text unchanged.
+  for (const field of formulas.keys()) relayout(field)
+  // Filters and a sort on a formula column go by the new values.
+  if (props.filter.trim() || props.rules.length) applyFilter()
+  const sorters = table.getSorters()
+  if (sorters.some((s) => isFormula(s.field))) table.setSort(sorters.map((s) => ({ column: s.field, dir: s.dir })))
+}
+
+/**
+ * Work out the formula cells of some rows (Tabulator's own), or of every row.
+ * The result goes into results and the text it shows into the row's data,
+ * quietly: no edit, no history, no change to the file. Cells on screen whose
+ * text changes are redrawn.
+ */
+function recompute(some = null) {
+  clearTimeout(recomputeTimer)
+  const rows = some ? [...some] : null
+  dirty.clear()
+  if (!formulaLib || !table || !ready) return
+  const list = [...formulas].filter(([, f]) => f.compiled)
+  if (!list.length) return
+  if (!rows) {
+    for (const [, f] of list) {
+      const e = f.compiled.error
+      f.problems = new Map(e ? [[e.code, e.message]] : [])
+    }
+  }
+  let changed = false
+  for (const row of rows ?? table.rowManager.rows) {
+    const data = row.data
+    let res = results.get(data)
+    if (!res) results.set(data, (res = {}))
+    for (const [field, f] of list) {
+      const value = f.compiled.error ?? f.compiled.evaluate(f.inputs.map((x) => data[x]))
+      res[field] = value
+      const text = formulaLib.display(value)
+      if (value instanceof Error && !f.problems.has(text)) f.problems.set(text, value.message)
+      if (data[field] === text) continue
+      changed = true
+      const cell = row.cells.find((c) => c.column.getField() === field)
+      if (cell) cell.setValueActual(text)
+      else data[field] = text
+    }
+  }
+  const all = table.rowManager.rows
+  for (const [field, f] of list) f.type = formulaLib.resultType(all.map((r) => results.get(r.data)?.[field]))
+  // Wrapped rows may have grown or shrunk.
+  if (changed && props.lines > 1) table.rowManager.normalizeHeight(true)
+}
+
+// Rows whose cells changed (an edit, a paste, an undo) or that were added. They
+// come in bursts; their formulas are worked out once after.
+const dirty = new Set()
+let recomputeTimer
+function markDirty(row) {
+  if (!formulas.size) return
+  dirty.add(row)
+  clearTimeout(recomputeTimer)
+  recomputeTimer = setTimeout(() => recompute(dirty))
+}
+
+/** Open the formula dialog on a formula column; focus is 'formula' or 'name'. */
+function openFormula(col, focus = 'formula') {
+  const field = col.getField()
+  const { def } = formulas.get(field)
+  loadFormulaLib()
+  formulaEditing.value = { field, name: def.name, formula: def.formula, focus }
+}
+
+/** Open the formula dialog for a new formula column right of col. */
+function newFormula(col) {
+  loadFormulaLib()
+  const taken = new Set(titles.values())
+  let name = 'Formula'
+  for (let k = 2; taken.has(name); k++) name = `Formula ${k}`
+  formulaEditing.value = { field: null, anchor: col.getField(), name, formula: '', focus: 'formula' }
+}
+
+/** Saved from the dialog: a new formula column, or a changed one. */
+async function saveFormula({ name, formula }) {
+  const e = formulaEditing.value
+  if (!table || !e) return
+  let field = e.field
+  if (field && isFormula(field)) {
+    const { def } = formulas.get(field)
+    if (name !== def.name) {
+      retitle(def.name, name)
+      titles.set(field, name)
+      def.name = name
+      table.getColumn(field).getElement().querySelector('.title-text')?.replaceWith(titleNode(field))
+    }
+    def.formula = formula
+  } else {
+    const anchor = table.getColumn(e.anchor)
+    if (!anchor) return
+    field = `f${nextField++}`
+    const def = { name, formula, after: null }
+    formulaDefs.push(def)
+    formulas.set(field, { def })
+    titles.set(field, name)
+    await table.addColumn(formulaColumn(field), false, anchor)
+    applyFreeze()
+    report()
+  }
+  await refreshFormulas()
+  const col = table.getColumn(field)
+  // Sized to its results, unless the user sized it.
+  if (col && !col._column.widthFixed) refit(col)
+  emitColumns()
+  emitView()
+}
+
+/**
+ * What a formula gives on the first rows shown, for the dialog: { error } when
+ * it can't be read, else { type, sample, error } with the first few results as
+ * shown and the first error among them, if any. Null until formula.js is loaded.
+ */
+function previewFormula(formula) {
+  if (!formulaReady.value || !table || !ready) return null
+  const csv = csvFields()
+  const compiled = compileFormula(formula, csv.map((f) => titles.get(f)))
+  if (compiled.error) return { error: compiled.error.message }
+  const rows = table.rowManager.getRows('active').slice(0, 200)
+  const values = rows.map((r) => compiled.evaluate(compiled.refs.map((i) => r.data[csv[i]])))
+  const failed = values.find((v) => v instanceof Error)
+  return {
+    type: formulaLib.resultType(values),
+    sample: values.slice(0, 5).map(formulaLib.display),
+    error: failed ? `${failed.code} ${failed.message}` : '',
+  }
+}
+
+/** Example formulas from the file's columns and first rows, for the dialog. */
+function formulaExamples() {
+  if (!formulaReady.value || !table || !ready) return []
+  const csv = csvFields()
+  const rows = table.rowManager.rows.slice(0, 100).map((r) => csv.map((f) => r.data[f]))
+  return formulaLib.examples(csv.map((f) => titles.get(f)), rows)
+}
+
+/**
+ * Formula columns, in order, for the view: each with the column left of it
+ * (null when first) so it comes back in its place after the file is read again.
+ */
+function formulaView() {
+  if (table && ready) {
+    const fields = fieldsInOrder()
+    formulaDefs = fields.filter(isFormula).map((field) => {
+      const { def } = formulas.get(field)
+      const i = fields.indexOf(field)
+      def.after = i ? titles.get(fields[i - 1]) : null
+      return def
+    })
+  }
+  return formulaDefs.map(({ name, formula, after }) => ({ name, formula, after }))
 }
 
 /** Every column in order, for the Hide columns list. */
@@ -725,6 +996,7 @@ const emitView = () =>
     chipSettings: [...chipSettings],
     widths: [...widths],
     frozen: frozenTo,
+    formulas: formulaView(),
   })
 
 /** Give the columns the user sized their widths back, after a build. */
@@ -875,11 +1147,16 @@ function columnMoved(col) {
     const last = fieldsInOrder().findLast((f) => table.getColumn(f)._column.modules.frozen)
     frozenTo = last ? titles.get(last) : null
   }
-  relabel()
+  // Formula columns aren't in the file: moving one, or a column past one, leaves it as it was.
+  const before = order.filter((f) => !isFormula(f))
+  const csvMoved = csvFields().some((f, i) => f !== before[i])
+  if (csvMoved) relabel()
   applyFreeze()
   emitColumns()
   emitView()
+  if (!csvMoved) return
   emit('change')
+  if (!props.doc.header) refreshFormulas()
 }
 
 /** A menu label with a checkbox, for on/off items. */
@@ -894,20 +1171,40 @@ function checkLabel(text, on) {
 
 function headerMenu(e, col) {
   const title = titles.get(col.getField())
+  const freeze = [
+    {
+      label: checkLabel('Freeze up to here', title === frozenTo),
+      action: () => setFreeze(title === frozenTo ? null : title),
+    },
+    ...(frozenTo !== null && title !== frozenTo ? [{ label: 'Unfreeze columns', action: () => setFreeze(null) }] : []),
+  ]
+  const insert = [
+    { label: 'Insert formula column…', action: (e, col) => newFormula(col) },
+    { label: 'Insert column left', action: (e, col) => insertColumn(col, true) },
+    { label: 'Insert column right', action: (e, col) => insertColumn(col, false) },
+  ]
+  if (isFormula(col.getField())) {
+    return [
+      { label: 'Edit formula…', action: (e, col) => openFormula(col) },
+      { label: 'Rename column…', action: (e, col) => openFormula(col, 'name') },
+      { label: 'Hide column', action: (e, col) => setColumnVisible(col.getField(), false) },
+      { separator: true },
+      ...freeze,
+      { separator: true },
+      ...insert,
+      { separator: true },
+      { label: 'Delete formula column', action: (e, col) => deleteColumn(col) },
+    ]
+  }
   return [
     ...(props.doc.header ? [{ label: 'Rename column', action: (e, col) => rename(col) }, { separator: true }] : []),
     { label: checkLabel('Show as chips', isChips(col.getField())), action: (e, col) => toggleChips(col) },
     { label: 'Chip settings…', action: (e, col) => openChipSettings(col) },
     { label: 'Hide column', action: (e, col) => setColumnVisible(col.getField(), false) },
     { separator: true },
-    {
-      label: checkLabel('Freeze up to here', title === frozenTo),
-      action: () => setFreeze(title === frozenTo ? null : title),
-    },
-    ...(frozenTo !== null && title !== frozenTo ? [{ label: 'Unfreeze columns', action: () => setFreeze(null) }] : []),
+    ...freeze,
     { separator: true },
-    { label: 'Insert column left', action: (e, col) => insertColumn(col, true) },
-    { label: 'Insert column right', action: (e, col) => insertColumn(col, false) },
+    ...insert,
     { separator: true },
     { label: 'Delete column', action: (e, col) => deleteColumn(col) },
   ]
@@ -935,7 +1232,7 @@ function rowMenu(e, row) {
   ]
 }
 
-const blankRow = () => Object.fromEntries(fieldsInOrder().map((f) => [f, '']))
+const blankRow = () => Object.fromEntries(csvFields().map((f) => [f, '']))
 
 async function insertRow(row, above) {
   await table.addRow(blankRow(), above, row)
@@ -1436,6 +1733,11 @@ function build() {
   nextField = 0
   chipColorCache.clear()
   editing.value = null
+  formulaEditing.value = null
+  formulas.clear()
+  results = new WeakMap()
+  dirty.clear()
+  clearTimeout(recomputeTimer)
   endDrag()
   checked.clear()
   lastChecked = null
@@ -1452,6 +1754,15 @@ function build() {
   }
 
   const fields = doc.columns.map(addTitle)
+  const columns = fields.map(column)
+  // Formula columns go back where they were: right of the column they followed.
+  for (const def of formulaDefs) {
+    const field = `f${nextField++}`
+    titles.set(field, def.name)
+    formulas.set(field, { def })
+    const at = def.after === null ? 0 : columns.findIndex((c) => c.title === def.after) + 1 || columns.length
+    columns.splice(at, 0, formulaColumn(field))
+  }
   const data = doc.rows.map((r) => {
     const row = {}
     fields.forEach((f, i) => (row[f] = r[i] ?? ''))
@@ -1462,7 +1773,7 @@ function build() {
   host.value.style.setProperty('--row-lines', String(props.lines))
   table = new Tabulator(host.value, {
     data,
-    columns: fields.map(column),
+    columns,
     layout: 'fitData',
     height: '100%',
     placeholder: 'No rows',
@@ -1536,17 +1847,22 @@ function build() {
   const changed = () => emit('change')
   table.on('tableBuilt', () => {
     ready = true
+    guardClear()
     restoreWidths()
     applyFreeze()
     applyFilter()
     report()
     emitColumns()
     syncChecked()
+    refreshFormulas()
   })
   table.on('dataChanged', () => {
     recolorChips()
     changed()
   })
+  // Every way a cell of the file changes, and every way a row arrives, including undo.
+  table.eventBus.subscribe('cell-value-changed', (cell) => isFormula(cell.column.getField()) || markDirty(cell.row))
+  table.eventBus.subscribe('row-added', markDirty)
   // Undoing a delete puts the row back without renumbering the rows.
   const replayed = () => {
     table.rowManager.regenerateRowPositions()
@@ -1578,7 +1894,7 @@ function build() {
     syncChecked()
   })
   table.on('columnMoved', columnMoved)
-  table.on('headerDblClick', (e, col) => props.doc.header && rename(col))
+  table.on('headerDblClick', (e, col) => (isFormula(col.getField()) || props.doc.header) && rename(col))
   // Dragged, or double-clicked on the edge to fit.
   table.on('columnResized', (col) => {
     const field = col.getField()
@@ -1586,6 +1902,24 @@ function build() {
     widths.set(titles.get(field), col.getWidth() / props.scale)
     emitView()
   })
+}
+
+/**
+ * Delete clears the selected cells. Tabulator clears every one, editable or
+ * not; formula cells can't be edited, so they keep their results. Its ranges'
+ * class isn't exported, so this reaches it through the first range.
+ */
+function guardClear() {
+  const range = table.modules.selectRange?.activeRange
+  const proto = range && Object.getPrototypeOf(range)
+  if (!proto || proto.clearValues.formulaSafe) return
+  proto.clearValues = function () {
+    const value = this.table.options.selectableRangeClearCellsValue
+    this.table.blockRedraw()
+    for (const cell of this.getCells()) if (this.table.modules.edit.allowEdit(cell)) cell.setValue(value)
+    this.table.restoreRedraw()
+  }
+  proto.clearValues.formulaSafe = true
 }
 
 function rebuild() {
@@ -1612,6 +1946,7 @@ onMounted(() => {
   rebuild()
 })
 onUnmounted(() => {
+  clearTimeout(recomputeTimer)
   document.removeEventListener('pointerdown', clickAway)
   endDrag()
   table?.destroy()
@@ -1621,7 +1956,7 @@ defineExpose({
   /** Header (when there is one) and data, in table order, for serializing. Sorting is view-only. */
   toRows() {
     if (!table) return []
-    const fields = fieldsInOrder()
+    const fields = csvFields()
     const body = table.getData().map((d) => fields.map((f) => d[f] ?? ''))
     return props.doc.header ? [fields.map((f) => titles.get(f)), ...body] : body
   },
@@ -1632,13 +1967,28 @@ defineExpose({
   showAllColumns,
   /** A column's distinct non-empty values in natural order, for filter suggestions. */
   columnValues: (field) => (table && ready ? columnValues(table, field).map(([value]) => value) : []),
-  /** Forget hidden, chip (and chip settings), sized and frozen columns, for a newly opened file. Takes effect on the next build. */
+  /** Forget hidden, chip (and chip settings), sized, frozen and formula columns, for a newly opened file. Takes effect on the next build. */
   resetColumns: () => {
     hidden.clear()
     chips.clear()
     chipSettings.clear()
     widths.clear()
     frozenTo = null
+    formulaDefs = []
+  },
+  /**
+   * Formula columns' names and the text their cells show, row by row in file
+   * order, for Run SQL. Error cells are blank there.
+   */
+  formulaColumns() {
+    if (!table || !ready) return { names: [], rows: [] }
+    const fields = fieldsInOrder().filter(isFormula)
+    return {
+      names: fields.map((f) => titles.get(f)),
+      rows: table.rowManager.rows.map((r) =>
+        fields.map((f) => (results.get(r.data)?.[f] instanceof Error ? '' : String(r.data[f] ?? '')))
+      ),
+    }
   },
   undo: () => table?.undo(),
   redo: () => table?.redo(),
@@ -1654,6 +2004,21 @@ defineExpose({
     :values="(multi) => columnValues(table, editing.field, multi).map(([v]) => v)"
     @save="saveChipSettings"
     @close="editing = null"
+  />
+  <FormulaDialog
+    v-if="formulaEditing"
+    :name="formulaEditing.name"
+    :formula="formulaEditing.formula"
+    :focus="formulaEditing.focus"
+    :is-new="!formulaEditing.field"
+    :names="csvFields().map((f) => titles.get(f))"
+    :refer="(n) => formulaLib.ref(n)"
+    :taken="[...titles].filter(([f]) => f !== formulaEditing.field).map(([, t]) => t)"
+    :ready="formulaReady"
+    :preview="previewFormula"
+    :examples="formulaExamples"
+    @save="saveFormula"
+    @close="formulaEditing = null"
   />
 </template>
 

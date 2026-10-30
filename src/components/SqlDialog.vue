@@ -115,7 +115,7 @@ const plural = (n, word) => `${n.toLocaleString()} ${n === 1 ? word : `${word}s`
     <div class="head">
       <h2 id="sql-title">Run SQL</h2>
       <p class="note">
-        Query the whole file as <code>data</code>, in file order: filters and sorting don't apply. Read-only.
+        Query the whole file as <code>data</code>, formula columns too, in file order: filters and sorting don't apply. Read-only.
       </p>
       <button class="close" aria-label="Close" title="Close (Esc)" @click="dialog.close()"><span class="x" /></button>
     </div>

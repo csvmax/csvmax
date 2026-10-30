@@ -8,6 +8,7 @@ import { tags } from '@lezer/highlight'
 import { Prec } from '@codemirror/state'
 import { keymap } from '@codemirror/view'
 import { createEditor } from './editor.js'
+import { typed } from './csv.js'
 
 const highlight = HighlightStyle.define([
   { tag: tags.keyword, color: 'color-mix(in srgb, var(--blue) 70%, var(--ink))', fontWeight: '600' },
@@ -30,10 +31,6 @@ export function createSqlEditor(parent, { doc, onChange, onRun }) {
     ],
   })
 }
-
-// Numbers as people write them in a CSV. A leading zero (007, a zip code) stays text.
-const NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/
-const typed = (v = '') => (NUMBER.test(v) ? Number(v) : v)
 
 /** Column names for the query: the headers, with blanks and repeats made unique. */
 export function columnNames(columns) {

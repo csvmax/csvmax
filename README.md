@@ -9,8 +9,10 @@ Vue 3, Vite, [Tabulator](https://tabulator.info) for the table,
 [CodeMirror](https://codemirror.net) for the text editor and
 [Papa Parse](https://www.papaparse.com) for reading and writing CSV. The page
 is about 120 KB gzipped, most of it Tabulator; the editor is another 100 KB,
-fetched when the Text tab is first opened, and [AlaSQL](https://alasql.org)
-for Run SQL another 120 KB, fetched when that is first opened.
+fetched when the Text tab is first opened, [AlaSQL](https://alasql.org)
+for Run SQL another 120 KB, fetched when that is first opened, and
+[Jexl](https://github.com/TomFrost/Jexl) with [Formula.js](https://formulajs.info)
+for formula columns another 54 KB, fetched with the first formula column.
 
 ## Features
 
@@ -66,6 +68,26 @@ for Run SQL another 120 KB, fetched when that is first opened.
   outside it. Then cells holding other values are shaded red, with a tooltip
   saying which. The settings are part of the view, kept in this browser; the
   file only ever holds the cell text.
+- **Formula columns**: "Insert formula column…" in a header's right-click
+  menu adds a column worked out from each row, like `Price * Qty`. Name columns
+  as they are, or in braces when the name has spaces or other characters:
+  `ROUND({Unit price} * Qty, 2)`. Excel's functions work, in any case (SUM,
+  ROUND, IF, CONCAT, LEFT, DATE, TEXT and the rest of
+  [Formula.js](https://formulajs.info)), as do `&` to join text and `=` and `<>`
+  to compare; a leading `=` is ignored. Number-like cells are numbers, empty
+  ones count as 0 or "". The dialog suggests examples from the file's own
+  columns and previews the first rows' results and their type. Results update
+  as the data changes and can't be edited by hand. A formula that can't be
+  worked out shows an error code in the cell (`#VALUE!`, `#DIV/0!`, `#NAME?`
+  for an unknown column), shaded red like a value outside a chip dictionary,
+  and the tooltip says what went wrong. Sort (numbers as numbers), filter,
+  hide, move and freeze a formula column like any other; right-click its
+  header (marked ƒ) to edit, rename or delete it. Renaming a column a formula
+  uses updates the formula. Formula columns are only part of the view: the
+  file, the Text tab and downloads never have them, and moving one leaves the
+  file as it is. Like hidden columns they are remembered for the open file and
+  reset when another is opened. Formulas use the file's own columns, not other
+  formula columns.
 - **Hide columns** from a checkbox list in the toolbar (with a search box on
   wide files). Hidden columns are still saved and downloaded; they stay hidden
   while you edit the text, and reset when another file is opened.
@@ -79,7 +101,9 @@ for Run SQL another 120 KB, fetched when that is first opened.
 - **Run SQL** on the file with [AlaSQL](https://alasql.org), in a popup with
   its own editor (⌘Enter runs). The table is `data` and its columns are the
   headers, bracketed when they have spaces or clash with a keyword:
-  `SELECT Region, SUM([Unit price]) FROM data GROUP BY Region`. Number-like
+  `SELECT Region, SUM([Unit price]) FROM data GROUP BY Region`. Formula
+  columns are there too, after the file's own, as their cells show them
+  (errors are blank). Number-like
   values are numbers, so SUM and > work; ones with a leading zero (007) stay
   text. Queries see every row in file order, whatever the filters and sorting.
   Example queries built from the file's own columns are a click away, the
@@ -134,12 +158,14 @@ src/
   svg.js                    draw the grid as SVG for Copy as SVG
   editor.js                 CodeMirror setup for the Text tab: search panel, theme, line endings
   sql.js                    Run SQL: AlaSQL over the parsed rows, example queries, SQL editor (lazy)
+  formula.js                formula columns: Jexl + Formula.js, column references, results and their types (lazy)
   theme.js                  auto/light/dark, persisted
   style.css                 CSS-variable palette for both themes
   table.css                 Tabulator restyled with that palette
   components/
-    CsvTable.vue            the Tabulator table: editors, chips, invalid cells, menus, rename, move, freeze, filter, zoom, visibility, row ticks and drag
+    CsvTable.vue            the Tabulator table: editors, chips, formula columns, invalid cells, menus, rename, move, freeze, filter, zoom, visibility, row ticks and drag
     ChipSettings.vue        the Chip settings dialog: single/multi-select, dictionary
+    FormulaDialog.vue       the formula column dialog: name, formula, hint, examples, preview
     ColumnsMenu.vue         the Hide columns dropdown
     FilterMenu.vue          the Filter dropdown: column conditions joined by AND / OR
     TextPane.vue            Text tab toolbar around the editor

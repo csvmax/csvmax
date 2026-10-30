@@ -16,7 +16,7 @@ const HEADER_KEY = 'csvhaus:header'
 const DELIMITER_KEY = 'csvhaus:delimiter'
 const ZOOM_KEY = 'csvhaus:zoom'
 const LINES_KEY = 'csvhaus:lines'
-// How the open file is being looked at: filters, and hidden, chip (with their settings), sized and frozen columns.
+// How the open file is being looked at: filters, and hidden, chip (with their settings), sized, frozen and formula columns.
 // Opening another file starts afresh; zoom and row height carry over.
 const VIEW_KEY = 'csvhaus:view'
 // Grid zoom steps; 1 is 100%.
@@ -86,6 +86,10 @@ function loadView() {
         ]),
       widths: list(v.columns?.widths).filter((w) => Array.isArray(w) && str(w[0]) && w[1] > 0),
       frozen: str(v.columns?.frozen) ? v.columns.frozen : null,
+      // [{ name, formula, after }] in the order shown; after is the column left of it, null when first. Views saved before formula columns have none.
+      formulas: list(v.columns?.formulas)
+        .filter((f) => f && str(f.name) && str(f.formula))
+        .map((f) => ({ name: f.name, formula: f.formula, after: str(f.after) ? f.after : null })),
     },
   }
 }
@@ -108,7 +112,7 @@ const columns = ref([])
 
 // Stored filters wait for the table: they name columns by position, the table by field.
 let savedRules = savedView.rules
-// The table's part of the view ({ hidden, chips, chipSettings, widths, frozen }), as it last reported it.
+// The table's part of the view ({ hidden, chips, chipSettings, widths, frozen, formulas }), as it last reported it.
 let columnView = savedView.columns
 
 // A column that is gone takes its filters with it.
@@ -309,10 +313,18 @@ function setDelimiter(value) {
 }
 
 // Run SQL reads the text, freshly parsed: every row in file order, whatever the view shows.
+// Formula columns come after the file's own, as their cells show them; the table's rows are the parsed ones.
 const sqlOpen = ref(false)
 function sqlSource() {
   flushTable()
-  return parse(text.value, { header: header.value, delimiter: delimiter.value })
+  const parsed = parse(text.value, { header: header.value, delimiter: delimiter.value })
+  const formulas = table.value?.formulaColumns()
+  if (!formulas?.names.length || formulas.rows.length !== parsed.rows.length) return parsed
+  const width = parsed.columns.length
+  return {
+    columns: [...parsed.columns, ...formulas.names],
+    rows: parsed.rows.map((r, i) => [...Array.from({ length: width }, (_, k) => r[k] ?? ''), ...formulas.rows[i]]),
+  }
 }
 
 function setZoom(step) {

@@ -17,6 +17,12 @@ export function letters(i) {
   return s
 }
 
+// Numbers as people write them in a CSV. A leading zero (007, a zip code) stays text.
+const NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/
+
+/** A cell's text as a number when it reads as one, else as it is. Run SQL and formulas see cells this way. */
+export const typed = (v = '') => (NUMBER.test(v) ? Number(v) : v)
+
 /**
  * Parse CSV text into a title row and data rows. Ragged rows are kept as they
  * are; the table pads them to the widest row. Without a header row the

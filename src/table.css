@@ -300,6 +300,16 @@ body.row-dragging * {
 }
 [data-theme='dark'] .tabulator-tooltip .tip-problem { color: #f08a80; }
 
+/* Formula columns: an ƒ before the name says the column is worked out, not in the file. */
+.formula-mark {
+  margin-right: 0.4em;
+  color: var(--blue);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-style: italic;
+  font-weight: 600;
+}
+[data-theme='dark'] .formula-mark { color: #8fb0ef; }
+
 /* --- Popups ------------------------------------------------------------ */
 
 .tabulator-popup-container {
