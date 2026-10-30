@@ -57,9 +57,11 @@ const TIP_LIMIT = 2000
 // Options a chip editor lists before asking for more letters.
 const SUGGEST_LIMIT = 200
 // Chip colours: common words have their own (see chips.js); other values get
-// one of this many hues in even steps round the wheel, starting from a hash of
-// the value so it rarely changes; see chipColors.
-const CHIP_HUES = 12
+// one of these hues, picked from a hash of the value so it rarely changes; see
+// chipColors. Red (330–20°) and green (95–165°) are left out, so an arbitrary
+// value never looks like yes/no or pass/fail.
+const HUES = [30, 55, 80, 175, 200, 225, 250, 275, 300]
+const CHIP_HUES = HUES.length
 // A chips column's settings until the user saves some: one value per cell, any value allowed.
 const CHIP_DEFAULTS = { multi: false, dictionary: null, strict: false }
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
@@ -363,7 +365,7 @@ function hashColor(value) {
   return (h >>> 0) % CHIP_HUES
 }
 
-const hue = (i) => ({ hue: i * (360 / CHIP_HUES), sat: 1 })
+const hue = (i) => ({ hue: HUES[i], sat: 1 })
 
 /**
  * Colour for each value in a column, as { hue, sat }. Common words have their
@@ -383,8 +385,8 @@ function chipColors(t, field) {
   for (const value of values) {
     if (colors.has(value) || wordColor(value)) continue
     let i = hashColor(value)
-    // Steps of 5 visit every hue, landing far round the wheel rather than on a look-alike neighbour.
-    if (used.size < CHIP_HUES) while (used.has(i)) i = (i + 5) % CHIP_HUES
+    // Steps of 4 visit every hue, landing far round the wheel rather than on a look-alike neighbour.
+    if (used.size < CHIP_HUES) while (used.has(i)) i = (i + 4) % CHIP_HUES
     used.add(i)
     colors.set(value, hue(i))
   }
@@ -440,8 +442,9 @@ function cellProblem(field, value) {
   if (!value || !isChips(field)) return ''
   const { multi, dictionary, strict } = settingsOf(field)
   if (!strict || !dictionary) return ''
-  const known = new Set(dictionary)
-  const bad = chipParts(value, multi).filter((part) => !known.has(part.trim()))
+  // As the editor matches typed text: ignoring case and surrounding spaces.
+  const known = new Set(dictionary.map((v) => v.trim().toLowerCase()))
+  const bad = chipParts(value, multi).filter((part) => !known.has(part.trim().toLowerCase()))
   return bad.length ? notInDictionary(bad) : ''
 }
 
