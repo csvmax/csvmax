@@ -1,0 +1,523 @@
+// Typed columns: Number, Currency, Percent, Date, Date & time, Time, Duration.
+//
+// The CSV text is what a cell holds and shows. A type only says how that text
+// is written: a Currency column with { symbol: '$', decimals: 2 } holds
+// "$1,234.50" in the file. This module reads such text into a plain value, for
+// sorting, filtering and totals, and writes a value back in a column's format.
+//
+// A column's type is { type, ...settings } (see DEFAULTS); fieldType() checks
+// one and fills in what is missing. Text is no type: null. Values are numbers:
+//   number, currency  the amount
+//   percent           the fraction: "12.5%" is 0.125
+//   date, datetime    milliseconds since 1970 of the wall-clock time, read as UTC
+//                     (Date.UTC(y, m - 1, d, h, min, s)): no time zone is involved
+//   time              seconds since midnight
+//   duration          seconds
+// so a sum, average, minimum or maximum is plain arithmetic, and formatValue()
+// writes the result in the column's format.
+//
+//   read(text, field)      the value text stands for: in the column's format, or
+//                          another format whose meaning is clear; null if neither
+//   formatValue(v, field)  a value as text in the column's format
+//   normalize(text, field) what to save when text is typed into a cell: { text } or { error }
+//   convert(text, to, from) a cell's text after its column changes type, or null to leave it
+//   problem(text, field)   '' when text is in the column's format, else what was expected
+
+export const TYPES = [
+  { value: 'text', label: 'Text' },
+  { value: 'number', label: 'Number' },
+  { value: 'currency', label: 'Currency' },
+  { value: 'percent', label: 'Percent' },
+  { value: 'date', label: 'Date' },
+  { value: 'datetime', label: 'Date & time' },
+  { value: 'time', label: 'Time' },
+  { value: 'duration', label: 'Duration' },
+]
+
+export const typeLabel = (type) => TYPES.find((t) => t.value === type)?.label ?? 'Text'
+
+// YYYY year, MM / M month with or without a leading zero, MMM its short English name, DD / D day.
+export const DATE_PATTERNS = [
+  'YYYY-MM-DD',
+  'DD.MM.YYYY',
+  'DD/MM/YYYY',
+  'MM/DD/YYYY',
+  'DD-MM-YYYY',
+  'YYYY/MM/DD',
+  'D.M.YYYY',
+  'M/D/YYYY',
+  'D MMM YYYY',
+  'MMM D, YYYY',
+]
+export const THOUSANDS = [
+  { value: ',', label: '1,000' },
+  { value: '.', label: '1.000' },
+  { value: ' ', label: '1 000' },
+  { value: "'", label: "1'000" },
+  { value: '', label: 'None' },
+]
+export const DECIMAL_MARKS = ['.', ',']
+export const POSITIONS = ['before', 'before-space', 'after', 'after-space']
+// null is as many decimals as the value has.
+export const DECIMALS = [null, 0, 1, 2, 3, 4, 5, 6]
+
+const DEFAULTS = {
+  number: { decimals: null, thousands: ',', decimal: '.' },
+  currency: { symbol: '$', position: 'before', decimals: 2, thousands: ',', decimal: '.' },
+  percent: { decimals: null },
+  date: { pattern: 'YYYY-MM-DD' },
+  datetime: { pattern: 'YYYY-MM-DD', clock: '24', seconds: false },
+  time: { clock: '24', seconds: false },
+  duration: { seconds: false },
+}
+
+const VALID = {
+  decimals: (v) => DECIMALS.includes(v),
+  thousands: (v) => THOUSANDS.some((t) => t.value === v),
+  decimal: (v) => DECIMAL_MARKS.includes(v),
+  // No digits, signs or separators: they would make amounts unreadable.
+  symbol: (v) => typeof v === 'string' && v.trim() !== '' && v.length <= 8 && !/[\d\s.,'+\-()%:]/.test(v),
+  position: (v) => POSITIONS.includes(v),
+  pattern: (v) => DATE_PATTERNS.includes(v),
+  clock: (v) => v === '12' || v === '24',
+  seconds: (v) => typeof v === 'boolean',
+}
+
+/** A column type with its settings checked and the missing ones filled in; null for Text or anything unknown. */
+export function fieldType(x) {
+  const defaults = DEFAULTS[x?.type]
+  if (!defaults) return null
+  const out = { type: x.type }
+  for (const [key, value] of Object.entries(defaults)) out[key] = VALID[key](x[key]) ? x[key] : value
+  if ('decimal' in out && out.decimal === out.thousands) out.thousands = out.decimal === ',' ? '.' : ','
+  return out
+}
+
+/** A type's settings as they start out. */
+export const defaultsOf = (type) => fieldType({ type })
+
+const KIND = { number: 'number', currency: 'number', percent: 'percent', date: 'date', datetime: 'date', time: 'time', duration: 'duration' }
+/** What a type's values are: 'number' (Number, Currency), 'percent', 'date' (Date, Date & time), 'time' or 'duration'. */
+export const kindOf = (field) => (field ? KIND[field.type] : null)
+
+const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const pad = (n, w = 2) => String(n).padStart(w, '0')
+// Two readings of one value agree: rounding to the decimals shown is the only error allowed.
+const same = (a, b) => a !== null && b !== null && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a))
+
+// --- Numbers -------------------------------------------------------------
+
+/** n with the column's decimals, decimal mark and thousands separator. */
+function formatNumber(n, { decimals = null, thousands = '', decimal = '.' }) {
+  const text = Math.abs(Number(n.toPrecision(15))).toLocaleString('en-US', {
+    useGrouping: false,
+    minimumFractionDigits: decimals ?? 0,
+    maximumFractionDigits: decimals ?? 20,
+  })
+  const [int, frac] = text.split('.')
+  const grouped = thousands ? int.replace(/\B(?=(\d{3})+(?!\d))/g, thousands) : int
+  const zero = !/[1-9]/.test(text)
+  return `${n < 0 && !zero ? '-' : ''}${grouped}${frac ? decimal + frac : ''}`
+}
+
+/** The pattern of a number in the column's format, without sign, in a regex. */
+function numberPattern({ decimals = null, thousands = '', decimal = '.' }) {
+  const t = escape(thousands)
+  const int = thousands ? `(?:0|[1-9]\\d{0,2}(?:${t}\\d{3})*)` : '(?:0|[1-9]\\d*)'
+  const d = escape(decimal)
+  const frac = decimals === null ? `(?:${d}\\d+)?` : decimals ? `${d}\\d{${decimals}}` : ''
+  return int + frac
+}
+
+/** Digits in the column's format, as a number. */
+const strictDigits = (s, f) => {
+  if (!new RegExp(`^${numberPattern(f)}$`).test(s)) return null
+  const plain = (f.thousands ? s.split(f.thousands).join('') : s).replace(f.decimal ?? '.', '.')
+  return Number(plain)
+}
+
+/**
+ * Digits with , and . as people write them, as a number; null when it isn't
+ * clear which is the decimal mark. With both, the last is. One of them once,
+ * followed by three digits (1,234 or 1.234), is a thousands separator or a
+ * decimal mark: the column's settings decide, and a dot is a decimal mark when
+ * they don't (CSV numbers are written that way).
+ */
+function looseDigits(s, { thousands = '', decimal = '.' }) {
+  s = s.replace(/[\s\u00a0\u202f']/g, (c, i) => (/\d/.test(s[i - 1] ?? '') && /\d/.test(s[i + 1] ?? '') ? '' : c))
+  // A leading zero (007, a zip code) is a code, not an amount.
+  if (!/^\d[\d.,]*$/.test(s) || /[.,]$/.test(s) || /^0\d/.test(s)) return null
+  const groups = (int, sep) => new RegExp(`^\\d{1,3}(?:${escape(sep)}\\d{3})+$`).test(int)
+  const dot = s.lastIndexOf('.')
+  const comma = s.lastIndexOf(',')
+  if (dot < 0 && comma < 0) return Number(s)
+  if (dot >= 0 && comma >= 0) {
+    const mark = dot > comma ? '.' : ','
+    const sep = mark === '.' ? ',' : '.'
+    const [int, frac] = [s.slice(0, Math.max(dot, comma)), s.slice(Math.max(dot, comma) + 1)]
+    if (frac.includes(sep) || !groups(int, sep)) return null
+    return Number(`${int.split(sep).join('')}.${frac}`)
+  }
+  const sep = dot >= 0 ? '.' : ','
+  const parts = s.split(sep)
+  if (parts.length > 2) return groups(s, sep) ? Number(parts.join('')) : null
+  const [int, frac] = parts
+  if (frac.length === 3 && int !== '0') {
+    if (sep === thousands) return groups(s, sep) ? Number(int + frac) : null
+    if (sep !== decimal && !(sep === '.' && decimal !== ',')) return null
+  }
+  return Number(`${int}.${frac}`)
+}
+
+/** A sign in front, a leading + or a trailing -, or brackets as accountants write them. */
+function signed(s, read) {
+  let t = s.trim().replace(/\u2212/g, '-')
+  let neg = false
+  const bracketed = t.match(/^\((.*)\)$/)
+  if (bracketed) [t, neg] = [bracketed[1].trim(), true]
+  if (/^[-+]/.test(t)) [t, neg] = [t.slice(1).trim(), neg !== (t[0] === '-')]
+  else if (/-$/.test(t)) [t, neg] = [t.slice(0, -1).trim(), !neg]
+  const v = read(t)
+  return v === null ? null : neg ? -v : v
+}
+
+// Currency: the symbol in its place, the sign before all of it: -$1,234.50, -1.234,50 €.
+const space = (f) => (f.position.endsWith('space') ? ' ' : '')
+const isBefore = (f) => f.position.startsWith('before')
+
+function formatCurrency(n, f) {
+  const text = formatNumber(n, f)
+  const digits = text.replace(/^-/, '')
+  const sign = text.startsWith('-') ? '-' : ''
+  return isBefore(f) ? `${sign}${f.symbol}${space(f)}${digits}` : `${sign}${digits}${space(f)}${f.symbol}`
+}
+
+function strictCurrency(s, f) {
+  const sym = escape(f.symbol)
+  const sp = space(f)
+  const m = s.match(new RegExp(isBefore(f) ? `^(-?)${sym}${sp}(.+)$` : `^(-?)(.+)${sp}${sym}$`))
+  if (!m || m[2].startsWith('-') || /\s/.test(m[2])) return null
+  const v = strictDigits(m[2], f)
+  return v === null ? null : m[1] ? -v : v
+}
+
+/** An amount with the column's symbol on either side, or none; another currency's is no amount. */
+function looseCurrency(s, f) {
+  return signed(s, (t) => {
+    const sym = f.symbol
+    let rest = t
+    if (rest.startsWith(sym)) rest = rest.slice(sym.length).trim()
+    else if (rest.endsWith(sym)) rest = rest.slice(0, -sym.length).trim()
+    if (/^[-+]/.test(rest)) return signed(rest, (r) => looseDigits(r, f))
+    return looseDigits(rest, f)
+  })
+}
+
+// Percent: always a dot and no thousands separator. A number typed without % is the percentage, 12.5 → 12.5%.
+const PERCENT = { thousands: '', decimal: '.' }
+const formatPercent = (n, f) => `${formatNumber(n * 100, { ...PERCENT, decimals: f.decimals })}%`
+function strictPercent(s, f) {
+  const m = s.match(/^(-?)(.+)%$/)
+  const v = m ? strictDigits(m[2], { ...PERCENT, decimals: f.decimals }) : null
+  return v === null ? null : (m[1] ? -v : v) / 100
+}
+const loosePercent = (s) => {
+  const v = signed(s.trim().replace(/\s*%$/, ''), (t) => looseDigits(t, PERCENT))
+  return v === null ? null : v / 100
+}
+
+// --- Dates ---------------------------------------------------------------
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+/** A month's number from its English name or the start of it (Mar, Sept.); 0 if none. */
+const monthOf = (name) => {
+  const n = name.toLowerCase().replace(/\.$/, '')
+  return n.length < 3 ? 0 : MONTHS.findIndex((m) => m.toLowerCase().startsWith(n)) + 1
+}
+
+/** A day as a value; null when there is no such day. */
+function day(y, m, d) {
+  if (!(y >= 1 && y <= 9999 && m >= 1 && m <= 12 && d >= 1 && d <= 31)) return null
+  const t = Date.UTC(y, m - 1, d)
+  const date = new Date(t)
+  // Date.UTC reads years 0–99 as 1900–1999.
+  if (y < 100) date.setUTCFullYear(y)
+  return date.getUTCDate() === d && date.getUTCMonth() === m - 1 ? date.getTime() : null
+}
+
+const TOKEN = /YYYY|MMM|MM|M|DD|D/g
+
+function formatDate(t, pattern) {
+  const d = new Date(t)
+  const parts = { YYYY: pad(d.getUTCFullYear(), 4), MMM: MONTHS[d.getUTCMonth()].slice(0, 3), MM: pad(d.getUTCMonth() + 1), M: d.getUTCMonth() + 1, DD: pad(d.getUTCDate()), D: d.getUTCDate() }
+  return pattern.replace(TOKEN, (k) => parts[k])
+}
+
+function strictDate(s, pattern) {
+  const keys = []
+  const source = pattern.split(TOKEN).map(escape)
+  const re = source[0] + [...pattern.matchAll(TOKEN)].map((m, i) => {
+    keys.push(m[0])
+    const group = { YYYY: '(\\d{4})', MMM: '([A-Z][a-z]{2})', MM: '(\\d{2})', M: '([1-9]|1[0-2])', DD: '(\\d{2})', D: '([1-9]|[12]\\d|3[01])' }[m[0]]
+    return group + source[i + 1]
+  }).join('')
+  const m = s.match(new RegExp(`^${re}$`))
+  if (!m) return null
+  const v = {}
+  keys.forEach((k, i) => (v[k] = k === 'MMM' ? MONTHS.findIndex((n) => n.startsWith(m[i + 1])) + 1 : Number(m[i + 1])))
+  return day(v.YYYY, v.MMM ?? v.MM ?? v.M, v.DD ?? v.D)
+}
+
+const dayFirst = (pattern) => /^D/.test(pattern)
+const separatorOf = (pattern) => pattern.match(/[./\- ]/)?.[0]
+
+/**
+ * A date written some other way, when it can only mean one day: year first
+ * (2024-03-05, 2024/3/5), a day over 12 (25/03/2024, 03/25/2024), a month's
+ * name (5 March 2024, Mar 5, 2024), dots (05.03.2024, always day first), or
+ * a day and month in the order the column's own pattern has with the same
+ * separator. 03/05/2024 in a YYYY-MM-DD column could be either: null.
+ */
+function looseDate(s, pattern) {
+  const t = s.trim()
+  const own = strictDate(t, pattern)
+  if (own !== null) return own
+  let m = t.match(/^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})$/)
+  if (m) return day(+m[1], +m[3], +m[4])
+  m = t.match(/^(\d{1,2})([-/. ])(\d{1,2})\2(\d{4})$/)
+  if (m) {
+    const [a, b, y, sep] = [+m[1], +m[3], +m[4], m[2]]
+    if (a > 12 && b <= 12) return day(y, b, a)
+    if (b > 12 && a <= 12) return day(y, a, b)
+    if (sep === '.') return day(y, b, a)
+    if (sep === separatorOf(pattern) && !pattern.startsWith('Y') && !pattern.includes('MMM'))
+      return dayFirst(pattern) ? day(y, b, a) : day(y, a, b)
+    return null
+  }
+  m = t.match(/^(\d{1,2})(?:st|nd|rd|th)?[\s-]+([A-Za-z]+\.?)[\s,-]+(\d{4})$/)
+  if (m) return monthOf(m[2]) ? day(+m[3], monthOf(m[2]), +m[1]) : null
+  m = t.match(/^([A-Za-z]+\.?)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/)
+  if (m) return monthOf(m[1]) ? day(+m[3], monthOf(m[1]), +m[2]) : null
+  return null
+}
+
+// --- Times and durations -------------------------------------------------
+
+function formatTime(sec, { clock, seconds }) {
+  const h = Math.floor(sec / 3600)
+  const rest = `${pad(Math.floor(sec / 60) % 60)}${seconds ? `:${pad(sec % 60)}` : ''}`
+  if (clock === '24') return `${pad(h)}:${rest}`
+  return `${h % 12 || 12}:${rest} ${h < 12 ? 'AM' : 'PM'}`
+}
+
+function strictTime(s, { clock, seconds }) {
+  const sec = seconds ? ':([0-5]\\d)' : ''
+  if (clock === '24') {
+    const m = s.match(new RegExp(`^([01]\\d|2[0-3]):([0-5]\\d)${sec}$`))
+    return m ? m[1] * 3600 + m[2] * 60 + (seconds ? +m[3] : 0) : null
+  }
+  const m = s.match(new RegExp(`^([1-9]|1[0-2]):([0-5]\\d)${sec} (AM|PM)$`))
+  if (!m) return null
+  return ((m[1] % 12) + (m.at(-1) === 'PM' ? 12 : 0)) * 3600 + m[2] * 60 + (seconds ? +m[3] : 0)
+}
+
+/** 14:30, 9:05:10, 2:30 pm, 2pm, 14:30:00.000; an hour alone (14) could be anything: null. */
+function looseTime(s) {
+  const m = s.trim().match(/^(\d{1,2})(?::(\d{2})(?::(\d{2})(?:\.(\d+))?)?)?\s*(?:([ap])\.?\s*m\.?)?$/i)
+  if (!m || (m[2] === undefined && !m[5])) return null
+  let h = +m[1]
+  const [min, sec] = [+(m[2] ?? 0), +(m[3] ?? 0)]
+  if (min > 59 || sec > 59 || (m[4] && /[1-9]/.test(m[4]))) return null
+  if (m[5]) {
+    if (h < 1 || h > 12) return null
+    h = (h % 12) + (m[5].toLowerCase() === 'p' ? 12 : 0)
+  } else if (h > 23) return null
+  return h * 3600 + min * 60 + sec
+}
+
+function formatDateTime(t, f) {
+  const sec = Math.floor(t / 1000) - Math.floor(t / 86400000) * 86400
+  return `${formatDate(t - sec * 1000, f.pattern)} ${formatTime(sec, f)}`
+}
+
+function strictDateTime(s, f) {
+  // The date is as many words as its pattern (D MMM YYYY is three), the time the rest.
+  const n = f.pattern.split(' ').length
+  const words = s.split(' ')
+  const d = strictDate(words.slice(0, n).join(' '), f.pattern)
+  const t = strictTime(words.slice(n).join(' '), f)
+  return d === null || t === null ? null : d + t * 1000
+}
+
+/** A date with a time after it (a space or ISO's T), or a date alone, at midnight. A time zone (Z, +02:00) makes it unclear which wall-clock time to write: null. */
+function looseDateTime(s, f) {
+  const t = s.trim()
+  const own = strictDateTime(t, f)
+  if (own !== null) return own
+  const m = t.match(/^(.*?)(?:T|\s+)(\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s*[ap]\.?\s*m\.?)?)$/i)
+  if (!m) return looseDate(t, f.pattern)
+  const d = looseDate(m[1], f.pattern)
+  const sec = looseTime(m[2])
+  return d === null || sec === null ? null : d + sec * 1000
+}
+
+function formatDuration(sec, { seconds }) {
+  const neg = sec < 0
+  const a = Math.abs(sec)
+  const h = Math.floor(a / 3600)
+  return `${neg ? '-' : ''}${h}:${pad(Math.floor(a / 60) % 60)}${seconds ? `:${pad(a % 60)}` : ''}`
+}
+
+function strictDuration(s, { seconds }) {
+  const m = s.match(new RegExp(`^(-?)(0|[1-9]\\d*):([0-5]\\d)${seconds ? ':([0-5]\\d)' : ''}$`))
+  if (!m) return null
+  const v = m[2] * 3600 + m[3] * 60 + (seconds ? +m[4] : 0)
+  return m[1] && v ? -v : v
+}
+
+/** 1:30, 01:30:15, 1h 30m, 90 min, 1.5h; a bare number could be hours, minutes or seconds: null. */
+function looseDuration(s) {
+  return signed(s, (t) => {
+    let m = t.match(/^(\d+):(\d{2})(?::(\d{2}))?$/)
+    if (m) return +m[2] > 59 || +(m[3] ?? 0) > 59 ? null : m[1] * 3600 + m[2] * 60 + +(m[3] ?? 0)
+    m = t.match(/^(?:(\d+(?:\.\d+)?)\s*h(?:ours?|rs?)?)?\s*(?:(\d+(?:\.\d+)?)\s*m(?:in(?:utes?|s)?)?)?\s*(?:(\d+)\s*s(?:ec(?:onds?|s)?)?)?$/i)
+    if (!m || (m[1] ?? m[2] ?? m[3]) === undefined) return null
+    const v = +(m[1] ?? 0) * 3600 + +(m[2] ?? 0) * 60 + +(m[3] ?? 0)
+    return Number.isInteger(v) ? v : null
+  })
+}
+
+// --- By type -------------------------------------------------------------
+
+const FORMATS = {
+  number: { format: formatNumber, strict: strictDigitsSigned, loose: (s, f) => signed(s, (t) => looseDigits(t, f)) },
+  currency: { format: formatCurrency, strict: strictCurrency, loose: looseCurrency },
+  percent: { format: formatPercent, strict: strictPercent, loose: loosePercent },
+  // A date with a time is read too: at midnight (2024-03-05T00:00:00) it is that day, else writing it would drop the time.
+  date: { format: (v, f) => formatDate(v, f.pattern), strict: (s, f) => strictDate(s, f.pattern), loose: (s, f) => looseDateTime(s, { ...f, clock: '24', seconds: true }) },
+  datetime: { format: formatDateTime, strict: strictDateTime, loose: looseDateTime },
+  time: { format: formatTime, strict: strictTime, loose: looseTime },
+  duration: { format: formatDuration, strict: strictDuration, loose: looseDuration },
+}
+
+function strictDigitsSigned(s, f) {
+  const neg = s.startsWith('-')
+  const v = strictDigits(neg ? s.slice(1) : s, f)
+  return v === null ? null : neg ? -v : v
+}
+
+/** The value of text written in the column's format exactly; null otherwise. */
+const strict = (text, field) => FORMATS[field.type].strict(text, field)
+
+/** The value text stands for in a column: in its format, or another whose meaning is clear (see the loose readers); null if neither. */
+export function read(text, field) {
+  const s = String(text ?? '')
+  if (!field || !s.trim()) return null
+  return strict(s, field) ?? FORMATS[field.type].loose(s, field)
+}
+
+/** A value as text in the column's format. */
+export const formatValue = (value, field) => FORMATS[field.type].format(value, field)
+
+/** A formula's result as a value of the format, when it is of that kind (a number for Number, a Date for Date); else null. */
+export function resultValue(v, field) {
+  const kind = kindOf(field)
+  if (typeof v === 'number' && (kind === 'number' || kind === 'percent')) return v
+  if (v instanceof Date && kind === 'date')
+    return Date.UTC(v.getFullYear(), v.getMonth(), v.getDate(), v.getHours(), v.getMinutes(), v.getSeconds())
+  return null
+}
+
+/** How the column's format is written, for messages and hints: DD.MM.YYYY, HH:mm, h:mm, or an example amount. */
+export function patternOf(field) {
+  const time = (f) => (f.clock === '24' ? 'HH:mm' : 'h:mm') + (f.seconds ? ':ss' : '') + (f.clock === '12' ? ' AM' : '')
+  switch (field.type) {
+    case 'date': return field.pattern
+    case 'datetime': return `${field.pattern} ${time(field)}`
+    case 'time': return time(field)
+    case 'duration': return field.seconds ? 'h:mm:ss' : 'h:mm'
+    default: return `like ${example(field)}`
+  }
+}
+
+// 5 March 2024, 14:30:15; 1 h 30 min 15 s. The day is over 12, so day and month can't be mixed up.
+const SAMPLES = { number: 1234.5, currency: 1234.5, percent: 0.125, date: Date.UTC(2024, 2, 25), datetime: Date.UTC(2024, 2, 25, 14, 30, 15), time: 52215, duration: 5415 }
+
+/** A value in the column's format, to show what it looks like. */
+export const example = (field) => formatValue(SAMPLES[field.type], field)
+
+/** What a cell in the column should look like: "Expected date DD.MM.YYYY". */
+export const expected = (field) => `Expected ${typeLabel(field.type).toLowerCase()} ${patternOf(field)}`
+
+/** '' when text is empty or in the column's format, else what was expected. */
+export function problem(text, field) {
+  const s = String(text ?? '')
+  if (!field || !s || strict(s, field) !== null) return ''
+  return expected(field)
+}
+
+/** Why v can't be written in the column's format without losing part of it. */
+function lossMessage(v, field) {
+  switch (kindOf(field)) {
+    case 'date':
+      return field.type === 'date' ? 'This column holds dates without a time' : 'This column has no seconds'
+    case 'time':
+    case 'duration':
+      return 'This column has no seconds'
+    default:
+      return `${field.decimals ? `Use at most ${field.decimals} decimal${field.decimals > 1 ? 's' : ''}` : 'Use a whole number'} (it would be ${formatValue(v, field)})`
+  }
+}
+
+/** v in the column's format, or null when that would round or drop part of it. */
+function writeExactly(v, field) {
+  const out = formatValue(v, field)
+  return same(strict(out, field), v) ? out : null
+}
+
+/**
+ * What to save when text is typed into a cell: { text } in the column's format
+ * (text as it is when it already is), or { error } saying why it can't be.
+ */
+export function normalize(text, field) {
+  const s = String(text ?? '')
+  if (!field || !s.trim()) return { text: field ? '' : s }
+  if (strict(s, field) !== null) return { text: s }
+  const v = read(s, field)
+  if (v === null) return { error: expected(field) }
+  const out = writeExactly(v, field)
+  return out === null ? { error: lossMessage(v, field) } : { text: out }
+}
+
+/**
+ * A cell's text after its column becomes type to (from is the type it had, or
+ * null for Text), or null to leave it as it is: it can't be read, or only by
+ * losing part of it. Text in the old format is read in that format first, so
+ * 05/03/2024 in a DD/MM/YYYY column stays 5 March when it becomes MM/DD/YYYY.
+ * Text already in the new format is left as it is.
+ */
+export function convert(text, to, from = null) {
+  const s = String(text ?? '')
+  if (!s.trim()) return null
+  // A number in a cell without % could be the percentage (7) or the fraction (0.07).
+  if (to.type === 'percent' && !s.includes('%')) return null
+  const old = from && kindOf(from) === kindOf(to) ? strict(s, from) : null
+  const now = strict(s, to)
+  if (now !== null && (old === null || same(old, now))) return s
+  const v = old ?? read(s, to)
+  return v === null ? null : writeExactly(v, to)
+}
+
+/** Two cells' text in sort order for a column: by value, with text that can't be read after, in natural order. dir as Tabulator sorts: unreadable cells stay last either way. */
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+export function compare(a, b, field, dir = 'asc') {
+  const x = read(a, field)
+  const y = read(b, field)
+  if (x !== null && y !== null) return x - y
+  if (x === null && y === null) {
+    // Blanks after text that can't be read.
+    if (!a !== !b) return (!a ? 1 : -1) * (dir === 'desc' ? -1 : 1)
+    return collator.compare(String(a ?? ''), String(b ?? ''))
+  }
+  return (x === null ? 1 : -1) * (dir === 'desc' ? -1 : 1)
+}

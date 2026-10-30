@@ -35,12 +35,21 @@ function compare(a, b) {
   return collator.compare(a, b)
 }
 
-function tester({ field, op, value }) {
+/**
+ * by, when given, is how a typed column reads for greater than and the like:
+ * { cell: data → value, value: text → value }, null for what can't be read.
+ */
+function tester({ field, op, value }, by) {
   const q = value.toLowerCase()
   const cell = (d) => String(d[field] ?? '')
   const text = (d) => cell(d).toLowerCase()
-  // An empty cell is neither greater nor less than anything.
+  const y = by?.value(value) ?? null
+  // An empty cell is neither greater nor less than anything, nor is one its column's type can't read.
   const ordered = (ok) => (d) => {
+    if (by) {
+      const x = by.cell(d)
+      return x !== null && y !== null && ok(x - y)
+    }
     const v = cell(d)
     return v.trim() !== '' && ok(compare(v, value))
   }
@@ -60,11 +69,14 @@ function tester({ field, op, value }) {
   }
 }
 
-/** One test for a row from a list of rules, or null when none of them filter anything. */
-export function compile(rules) {
+/**
+ * One test for a row from a list of rules, or null when none of them filter
+ * anything. typed(field) says how a typed column reads (see tester), or null.
+ */
+export function compile(rules, typed = () => null) {
   const groups = []
   for (const rule of rules.filter(isActive)) {
-    const test = tester(rule)
+    const test = tester(rule, typed(rule.field))
     if (!groups.length || rule.join === 'or') groups.push([test])
     else groups.at(-1).push(test)
   }

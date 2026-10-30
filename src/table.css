@@ -294,6 +294,10 @@ body.row-dragging * {
 .tabulator-row .tabulator-cell .cell-editor.cell-invalid {
   background: var(--invalid);
 }
+/* While a marked cell is edited, only a value the editor refuses is shaded. */
+.tabulator-row .tabulator-cell.tabulator-editing.cell-invalid {
+  background: var(--surface);
+}
 .tabulator-tooltip .tip-problem {
   color: var(--red);
   font-weight: 600;
@@ -432,3 +436,29 @@ body.row-dragging * {
   background: var(--blue);
   border-color: var(--blue);
 }
+
+/* A context menu item with its current setting on the right ("Field type…  Date"). */
+.tabulator-menu .menu-note {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 24px;
+}
+.tabulator-menu .menu-note .note {
+  color: var(--muted);
+  font-size: 0.92em;
+}
+
+/* Under a typed cell's editor: the format to type, or why the text was refused. */
+.tabulator-popup-container.editor-hint {
+  padding: 4px 8px;
+  color: var(--muted-2);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.tabulator-popup-container.editor-hint.bad {
+  color: var(--red);
+  font-weight: 600;
+}
+[data-theme='dark'] .tabulator-popup-container.editor-hint.bad { color: #f08a80; }

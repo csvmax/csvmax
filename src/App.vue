@@ -6,6 +6,7 @@ import FilterMenu from './components/FilterMenu.vue'
 import TextPane from './components/TextPane.vue'
 import { DELIMITERS, delimiterName, parse, serialize } from './csv.js'
 import { mode, modeLabel, cycleTheme } from './theme.js'
+import { fieldType } from './types.js'
 
 // Loaded with its SQL engine the first time it opens.
 const SqlDialog = defineAsyncComponent(() => import('./components/SqlDialog.vue'))
@@ -16,7 +17,7 @@ const HEADER_KEY = 'csvhaus:header'
 const DELIMITER_KEY = 'csvhaus:delimiter'
 const ZOOM_KEY = 'csvhaus:zoom'
 const LINES_KEY = 'csvhaus:lines'
-// How the open file is being looked at: filters, and hidden, chip (with their settings), sized, frozen and formula columns.
+// How the open file is being looked at: filters, and hidden, chip (with their settings), typed, sized, frozen and formula columns.
 // Opening another file starts afresh; zoom and row height carry over.
 const VIEW_KEY = 'csvhaus:view'
 // Grid zoom steps; 1 is 100%.
@@ -84,12 +85,18 @@ function loadView() {
             strict: c.strict === true && Array.isArray(c.dictionary),
           },
         ]),
+      // [name, { type, ...settings }] (types.js); like chip settings, only the cell text goes into the file. Older views have none.
+      types: list(v.columns?.types)
+        .filter((c) => Array.isArray(c) && str(c[0]))
+        .map(([title, c]) => [title, fieldType(c)])
+        .filter(([, c]) => c),
       widths: list(v.columns?.widths).filter((w) => Array.isArray(w) && str(w[0]) && w[1] > 0),
       frozen: str(v.columns?.frozen) ? v.columns.frozen : null,
-      // [{ name, formula, after }] in the order shown; after is the column left of it, null when first. Views saved before formula columns have none.
+      // [{ name, formula, format, after }] in the order shown; after is the column left of it, null when first,
+      // format how number or date results show (types.js), null for as they are. Views saved before formula columns have none.
       formulas: list(v.columns?.formulas)
         .filter((f) => f && str(f.name) && str(f.formula))
-        .map((f) => ({ name: f.name, formula: f.formula, after: str(f.after) ? f.after : null })),
+        .map((f) => ({ name: f.name, formula: f.formula, format: fieldType(f.format), after: str(f.after) ? f.after : null })),
     },
   }
 }
@@ -112,7 +119,7 @@ const columns = ref([])
 
 // Stored filters wait for the table: they name columns by position, the table by field.
 let savedRules = savedView.rules
-// The table's part of the view ({ hidden, chips, chipSettings, widths, frozen, formulas }), as it last reported it.
+// The table's part of the view ({ hidden, chips, chipSettings, types, widths, frozen, formulas }), as it last reported it.
 let columnView = savedView.columns
 
 // A column that is gone takes its filters with it.

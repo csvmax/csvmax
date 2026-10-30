@@ -68,6 +68,29 @@ for formula columns another 54 KB, fetched with the first formula column.
   outside it. Then cells holding other values are shaded red, with a tooltip
   saying which. The settings are part of the view, kept in this browser; the
   file only ever holds the cell text.
+- **Field types**: "Field type…" in a header's right-click menu makes a column
+  Number, Currency, Percent, Date, Date & time, Time or Duration (or Text, the
+  default), each with its format: decimals, thousands separator and decimal
+  mark; a currency symbol before or after the amount; a date pattern
+  (YYYY-MM-DD, DD.MM.YYYY, MM/DD/YYYY, DD/MM/YYYY, D MMM YYYY and more); a 12-
+  or 24-hour clock with or without seconds; h:mm or h:mm:ss. The dialog shows
+  an example and what applying it will do. The cells hold the text as it is
+  shown: a Currency column has `$1,234.50` in the file. Applying a type rewrites
+  the cells whose meaning is clear in the new format (2024-03-05 → 05.03.2024,
+  1234.5 → $1,234.50) as one step that ⌘Z undoes; cells it can't read for sure
+  (03/04/2024 could be March or April, `abc`, a value that would lose decimals)
+  are left as they are and shaded red, with the format expected in the tooltip.
+  The cell editor takes any format it can read and saves the column's: type
+  1234.5 in a currency column, 2024-03-05 in a date column, 2pm in a time
+  column or 1h 30m in a duration column. A bare number in a percent column is
+  the percentage (12.5 → 12.5%); applying Percent leaves cells without % as
+  they are, as they could be either. Text it can't read is refused, with the
+  reason under the cell. Sorting goes by the values (amounts as numbers, dates
+  and times in time order, cells that can't be read last), and so do greater
+  than, less than and the like in the filter. A column is either typed or chips:
+  choosing one turns the other off. Types are part of the view like chip
+  settings, follow a column when it is renamed or moved, and reset when another
+  file is opened.
 - **Formula columns**: "Insert formula column…" in a header's right-click
   menu adds a column worked out from each row, like `Price * Qty`. Name columns
   as they are, or in braces when the name has spaces or other characters:
@@ -75,8 +98,12 @@ for formula columns another 54 KB, fetched with the first formula column.
   ROUND, IF, CONCAT, LEFT, DATE, TEXT and the rest of
   [Formula.js](https://formulajs.info)), as do `&` to join text and `=` and `<>`
   to compare; a leading `=` is ignored. Number-like cells are numbers, empty
-  ones count as 0 or "". The dialog suggests examples from the file's own
-  columns and previews the first rows' results and their type. Results update
+  ones count as 0 or "", and cells of typed columns are their values
+  (`$1,234.50` is 1234.5, `12.5%` 0.125, a date a date). The dialog suggests
+  examples from the file's own columns and previews the first rows' results
+  and their type. When the results are numbers or dates it offers a format for
+  them, the same as a typed column's (Currency, Percent, DD.MM.YYYY…), and the
+  column shows its results that way and sorts by their values. Results update
   as the data changes and can't be edited by hand. A formula that can't be
   worked out shows an error code in the cell (`#VALUE!`, `#DIV/0!`, `#NAME?`
   for an unknown column), shaded red like a value outside a chip dictionary,
@@ -94,7 +121,7 @@ for formula columns another 54 KB, fetched with the first formula column.
 - **Quick filter** rows to those with any visible cell containing some text.
 - **Filter** by column: add as many conditions as you like (contains, is,
   starts with, greater than, is empty and so on; case-insensitive, numbers
-  compared as numbers), each joined to the one above with AND or OR. AND binds
+  compared as numbers, typed columns by their values), each joined to the one above with AND or OR. AND binds
   tighter, so a AND b OR c is (a AND b) OR c. The value box suggests the
   column's values. Works together with the quick filter, and resets when
   another file is opened.
@@ -155,6 +182,7 @@ src/
   csv.js                    parse and serialize (Papa Parse), delimiter names
   filter.js                 column filter conditions and how they combine
   chips.js                  chip colours for common words, multi-select lists
+  types.js                  field types: read, write, check and convert cell text in a column's format
   svg.js                    draw the grid as SVG for Copy as SVG
   editor.js                 CodeMirror setup for the Text tab: search panel, theme, line endings
   sql.js                    Run SQL: AlaSQL over the parsed rows, example queries, SQL editor (lazy)
@@ -163,8 +191,10 @@ src/
   style.css                 CSS-variable palette for both themes
   table.css                 Tabulator restyled with that palette
   components/
-    CsvTable.vue            the Tabulator table: editors, chips, formula columns, invalid cells, menus, rename, move, freeze, filter, zoom, visibility, row ticks and drag
+    CsvTable.vue            the Tabulator table: editors, chips, typed and formula columns, invalid cells, menus, rename, move, freeze, filter, zoom, visibility, row ticks and drag
     ChipSettings.vue        the Chip settings dialog: single/multi-select, dictionary
+    FieldTypeDialog.vue     the Field type dialog: type, format, what applying it changes
+    FormatFields.vue        a type's format settings with an example, for that dialog and the formula one
     FormulaDialog.vue       the formula column dialog: name, formula, hint, examples, preview
     ColumnsMenu.vue         the Hide columns dropdown
     FilterMenu.vue          the Filter dropdown: column conditions joined by AND / OR

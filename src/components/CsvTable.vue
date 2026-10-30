@@ -26,7 +26,9 @@ import { letters } from '../csv.js'
 import { tableToSvg } from '../svg.js'
 import { compile } from '../filter.js'
 import { chipParts, joinParts, looksMulti, wordColor } from '../chips.js'
+import * as types from '../types.js'
 import ChipSettings from './ChipSettings.vue'
+import FieldTypeDialog from './FieldTypeDialog.vue'
 import FormulaDialog from './FormulaDialog.vue'
 
 Tabulator.registerModule([
@@ -86,7 +88,7 @@ const props = defineProps({
   scale: { type: Number, default: 1 },
   // Most lines a cell shows. At 1 text stays on one line; above it, long text wraps.
   lines: { type: Number, default: 1 },
-  // Hidden, chips, chip settings, widths, frozen and formula columns from last time, as the view event gives them. Read once, when mounted.
+  // Hidden, chips, chip settings, typed, sized, frozen and formula columns from last time, as the view event gives them. Read once, when mounted.
   saved: { type: Object, default: null },
 })
 const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view'])
@@ -108,7 +110,11 @@ const chips = new Set()
 const chipSettings = new Map()
 // Name → width at 100% zoom, for columns the user sized. Kept the same way.
 const widths = new Map()
+// Name → type, { type, ...settings } (types.js), for typed columns; Text columns
+// have none. Kept the same way. A typed column is never shown as chips.
+const fieldTypes = new Map()
 for (const title of props.saved?.hidden ?? []) hidden.add(title)
+for (const [title, type] of props.saved?.types ?? []) fieldTypes.set(title, type)
 for (const title of props.saved?.chips ?? []) chips.add(title)
 for (const [title, settings] of props.saved?.chipSettings ?? []) chipSettings.set(title, settings)
 for (const [title, width] of props.saved?.widths ?? []) widths.set(title, width)
@@ -123,11 +129,14 @@ const chipColorCache = new Map()
 let nextField = 0
 // The open Chip settings dialog: { field, title, settings }, or null.
 const editing = ref(null)
+// The open Field type dialog: { field, title, settings, chips }, or null.
+const typing = ref(null)
 
 // Formula columns (see formula.js): view-only columns worked out from each
 // row's cells. Their definitions, { name, formula, after }, in the order they
 // are shown; after is the name of the column to their left, null for first.
 // Kept across rebuilds like hidden columns; App clears them when another file is opened.
+// def.format, when set, is how number or date results are shown: a types.js type.
 let formulaDefs = (props.saved?.formulas ?? []).map((f) => ({ ...f }))
 // Field (f0, f1…) → { def, compiled, inputs, problems, type } for this build:
 // compiled is formula.js's compile(), inputs the fields it reads, problems
@@ -149,7 +158,9 @@ const isFormula = (field) => formulas.has(field)
 /** The file's own columns, in order: the ones toRows writes. */
 const csvFields = () => fieldsInOrder().filter((f) => !isFormula(f))
 
-const isChips = (field) => !isFormula(field) && chips.has(titles.get(field))
+/** A file column's type (types.js), or null for Text. */
+const typeOf = (field) => (isFormula(field) ? null : fieldTypes.get(titles.get(field)) ?? null)
+const isChips = (field) => !isFormula(field) && !typeOf(field) && chips.has(titles.get(field))
 const settingsOf = (field) => chipSettings.get(titles.get(field)) ?? CHIP_DEFAULTS
 
 // --- Cells ---------------------------------------------------------------
@@ -364,6 +375,86 @@ function chipEditor(cell, onRendered, success, cancel) {
 }
 
 /**
+ * The editor for a typed column (types.js): a text box that takes the column's
+ * format, or another it can read for sure, and saves the text in the column's
+ * format (1234.5 → $1,234.50). The format to type shows below it. Enter on text
+ * it can't read keeps the editor open and says why, as the chip editor does;
+ * leaving it then keeps the cell as it was.
+ */
+function typedEditor(cell, onRendered, success, cancel) {
+  const start = String(cell.getValue() ?? '')
+  // A one-line input would drop the line breaks.
+  if (start.includes('\n')) return textEditor(cell, onRendered, success, cancel)
+  const type = typeOf(cell.getField())
+  const input = document.createElement('input')
+  input.className = 'cell-editor'
+  input.value = start
+  input.spellcheck = false
+
+  const hint = document.createElement('div')
+  hint.className = 'editor-hint'
+  const popup = table.modules.edit.popup(hint)
+  const holder = table.rowManager.element
+  const format = `${types.typeLabel(type.type)} · ${types.patternOf(type)}`
+  const say = (text, bad = false) => {
+    hint.textContent = text
+    hint.classList.toggle('bad', bad)
+    popup.hide(true)
+    popup.show(cell.getElement(), 'bottom')
+  }
+  // Placed once; rather than float off the cell, it closes until the next key.
+  const onScroll = () => popup.hide(true)
+  holder.addEventListener('scroll', onScroll)
+
+  let done = false
+  const finish = (save, enter = false) => {
+    if (done) return
+    let next = input.value
+    if (save && next !== start) {
+      const result = types.normalize(next, type)
+      if (result.error && enter) {
+        input.classList.add('cell-invalid')
+        input.title = result.error
+        return say(result.error, true)
+      }
+      if (result.error) save = false
+      else next = result.text
+    }
+    done = true
+    holder.removeEventListener('scroll', onScroll)
+    popup.hide(true)
+    save && next !== start ? success(next) : cancel()
+  }
+
+  onRendered(() => {
+    input.focus({ preventScroll: true })
+    input.setSelectionRange(input.value.length, input.value.length)
+    say(format)
+  })
+  input.addEventListener('input', () => {
+    if (!input.classList.contains('cell-invalid')) return
+    input.classList.remove('cell-invalid')
+    input.removeAttribute('title')
+    say(format)
+  })
+  input.addEventListener('blur', () => finish(true))
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      // Kept from the table, or the range module would reopen the editor.
+      e.stopPropagation()
+      e.preventDefault()
+      finish(true, true)
+    } else if (e.key === 'Escape') {
+      e.stopPropagation()
+      finish(false)
+    } else if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') {
+      e.stopPropagation()
+    }
+  })
+  return input
+}
+
+/**
  * Each distinct non-empty value in a column with how often it occurs, in natural
  * order. With multi, the parts of comma-separated lists count as values.
  */
@@ -465,14 +556,16 @@ function recolorChips() {
 // that needs it. cellProblem(field, value) says what is wrong, in a sentence,
 // or '' if nothing is. The column formatter puts .cell-invalid on such a cell
 // (light red, table.css), the tooltip leads with the message, and Copy as SVG
-// shades it too. A new check (a value that doesn't fit a column's date or
-// number format) is one more line in cellProblem.
+// shades it too. A new check is one more line in cellProblem.
 
 const notInDictionary = (parts) => `Not in dictionary: ${parts.join(', ')}`
 
 function cellProblem(field, value) {
   // A formula column's error cells show the error's code (#DIV/0!); its problems say what each means.
   if (isFormula(field)) return formulas.get(field).problems?.get(value) ?? ''
+  // A typed column's text has to be in its format: "Expected date DD.MM.YYYY".
+  const type = typeOf(field)
+  if (type) return types.problem(value, type)
   if (!value || !isChips(field)) return ''
   const { multi, dictionary, strict } = settingsOf(field)
   if (!strict || !dictionary) return ''
@@ -608,8 +701,16 @@ function column(field) {
       if (props.lines > 1) return linesNode(value)
       return FormatModule.formatters.plaintext.call(this, cell, params, onRendered)
     },
-    editor: (...args) => (isChips(field) ? chipEditor : textEditor)(...args),
+    editor: (...args) => (typeOf(field) ? typedEditor : isChips(field) ? chipEditor : textEditor)(...args),
+    // Text columns: Tabulator's, guessed from the cells. See typeChanged.
+    sorter: typeOf(field) ? typedSorter : undefined,
   }
+}
+
+/** A typed column by its values (types.js compare): dates by time, amounts as numbers, unreadable cells last. */
+function typedSorter(a, b, aRow, bRow, col, dir) {
+  const type = typeOf(col.getField())
+  return type ? types.compare(a, b, type, dir) : collator.compare(a ?? '', b ?? '')
 }
 
 /** A formula column: shown and sorted by its results, never edited by hand. */
@@ -640,7 +741,8 @@ function relabel(deleted = null) {
   const kept = csvFields().map((field) => {
     const title = titles.get(field)
     const settings = chipSettings.get(title)
-    return { field, title, hidden: hidden.has(title), chips: chips.has(title), settings, width: widths.get(title) }
+    const type = fieldTypes.get(title)
+    return { field, title, hidden: hidden.has(title), chips: chips.has(title), settings, type, width: widths.get(title) }
   })
   const frozenField = fieldsInOrder().find((f) => titles.get(f) === frozenTo)
   // Formula columns keep theirs.
@@ -648,6 +750,7 @@ function relabel(deleted = null) {
     hidden.delete(title)
     chips.delete(title)
     chipSettings.delete(title)
+    fieldTypes.delete(title)
     widths.delete(title)
   }
   if (!isFormula(frozenField)) frozenTo = null
@@ -661,6 +764,7 @@ function relabel(deleted = null) {
     if (k.hidden) hidden.add(title)
     if (k.chips) chips.add(title)
     if (k.settings) chipSettings.set(title, k.settings)
+    if (k.type) fieldTypes.set(title, k.type)
     if (k.width) widths.set(title, k.width)
     if (k.field === frozenField) frozenTo = title
   })
@@ -672,13 +776,10 @@ function retitle(from, to) {
   if (frozenTo === from) frozenTo = to
   if (hidden.delete(from)) hidden.add(to)
   if (chips.delete(from)) chips.add(to)
-  if (chipSettings.has(from)) {
-    chipSettings.set(to, chipSettings.get(from))
-    chipSettings.delete(from)
-  }
-  if (widths.has(from)) {
-    widths.set(to, widths.get(from))
-    widths.delete(from)
+  for (const map of [chipSettings, fieldTypes, widths]) {
+    if (!map.has(from)) continue
+    map.set(to, map.get(from))
+    map.delete(from)
   }
 }
 
@@ -765,6 +866,7 @@ async function deleteColumn(col) {
   if (props.doc.header) {
     chips.delete(title)
     chipSettings.delete(title)
+    fieldTypes.delete(title)
     widths.delete(title)
   }
   relabel(title)
@@ -817,8 +919,13 @@ async function refreshFormulas() {
     f.inputs = (f.compiled.refs ?? []).map((i) => csv[i])
   }
   recompute()
-  // Whether a cell is an error can change with its text unchanged.
-  for (const field of formulas.keys()) relayout(field)
+  // Whether a cell is an error can change with its text unchanged. Columns were
+  // sized before their results were in; one the user sized keeps its width.
+  for (const field of formulas.keys()) {
+    relayout(field)
+    const col = table.getColumn(field)
+    if (!col._column.widthFixed) refit(col)
+  }
   // Filters and a sort on a formula column go by the new values.
   if (props.filter.trim() || props.rules.length) applyFilter()
   const sorters = table.getSorters()
@@ -850,9 +957,9 @@ function recompute(some = null) {
     let res = results.get(data)
     if (!res) results.set(data, (res = {}))
     for (const [field, f] of list) {
-      const value = f.compiled.error ?? f.compiled.evaluate(f.inputs.map((x) => data[x]))
+      const value = f.compiled.error ?? f.compiled.evaluate(f.inputs.map((x) => formulaInput(x, data[x])))
       res[field] = value
-      const text = formulaLib.display(value)
+      const text = showResult(value, f.def.format)
       if (value instanceof Error && !f.problems.has(text)) f.problems.set(text, value.message)
       if (data[field] === text) continue
       changed = true
@@ -865,6 +972,28 @@ function recompute(some = null) {
   for (const [field, f] of list) f.type = formulaLib.resultType(all.map((r) => results.get(r.data)?.[field]))
   // Wrapped rows may have grown or shrunk.
   if (changed && props.lines > 1) table.rowManager.normalizeHeight(true)
+}
+
+/**
+ * A cell as a formula sees it: a typed column's amount, fraction or date as
+ * that value (a Date in local time, as formula.js makes them), so $1,234.50
+ * multiplies. Times, durations, text and cells a type can't read go as text.
+ */
+function formulaInput(field, text) {
+  const type = typeOf(field)
+  const kind = types.kindOf(type)
+  if (!kind || kind === 'time' || kind === 'duration') return text
+  const v = types.read(text, type)
+  if (v === null) return text
+  if (kind !== 'date') return v
+  const d = new Date(v)
+  return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds())
+}
+
+/** A formula's result as its cell shows it: in the column's format when it has one for this kind of result. */
+function showResult(value, format) {
+  const v = format ? types.resultValue(value, format) : null
+  return v === null ? formulaLib.display(value) : types.formatValue(v, format)
 }
 
 // Rows whose cells changed (an edit, a paste, an undo) or that were added. They
@@ -883,7 +1012,7 @@ function openFormula(col, focus = 'formula') {
   const field = col.getField()
   const { def } = formulas.get(field)
   loadFormulaLib()
-  formulaEditing.value = { field, name: def.name, formula: def.formula, focus }
+  formulaEditing.value = { field, name: def.name, formula: def.formula, format: def.format ?? null, focus }
 }
 
 /** Open the formula dialog for a new formula column right of col. */
@@ -892,11 +1021,11 @@ function newFormula(col) {
   const taken = new Set(titles.values())
   let name = 'Formula'
   for (let k = 2; taken.has(name); k++) name = `Formula ${k}`
-  formulaEditing.value = { field: null, anchor: col.getField(), name, formula: '', focus: 'formula' }
+  formulaEditing.value = { field: null, anchor: col.getField(), name, formula: '', format: null, focus: 'formula' }
 }
 
 /** Saved from the dialog: a new formula column, or a changed one. */
-async function saveFormula({ name, formula }) {
+async function saveFormula({ name, formula, format }) {
   const e = formulaEditing.value
   if (!table || !e) return
   let field = e.field
@@ -909,11 +1038,12 @@ async function saveFormula({ name, formula }) {
       table.getColumn(field).getElement().querySelector('.title-text')?.replaceWith(titleNode(field))
     }
     def.formula = formula
+    def.format = format
   } else {
     const anchor = table.getColumn(e.anchor)
     if (!anchor) return
     field = `f${nextField++}`
-    const def = { name, formula, after: null }
+    const def = { name, formula, format, after: null }
     formulaDefs.push(def)
     formulas.set(field, { def })
     titles.set(field, name)
@@ -932,19 +1062,19 @@ async function saveFormula({ name, formula }) {
 /**
  * What a formula gives on the first rows shown, for the dialog: { error } when
  * it can't be read, else { type, sample, error } with the first few results as
- * shown and the first error among them, if any. Null until formula.js is loaded.
+ * shown in format and the first error among them, if any. Null until formula.js is loaded.
  */
-function previewFormula(formula) {
+function previewFormula(formula, format = null) {
   if (!formulaReady.value || !table || !ready) return null
   const csv = csvFields()
   const compiled = compileFormula(formula, csv.map((f) => titles.get(f)))
   if (compiled.error) return { error: compiled.error.message }
   const rows = table.rowManager.getRows('active').slice(0, 200)
-  const values = rows.map((r) => compiled.evaluate(compiled.refs.map((i) => r.data[csv[i]])))
+  const values = rows.map((r) => compiled.evaluate(compiled.refs.map((i) => formulaInput(csv[i], r.data[csv[i]]))))
   const failed = values.find((v) => v instanceof Error)
   return {
     type: formulaLib.resultType(values),
-    sample: values.slice(0, 5).map(formulaLib.display),
+    sample: values.slice(0, 5).map((v) => showResult(v, format)),
     error: failed ? `${failed.code} ${failed.message}` : '',
   }
 }
@@ -971,7 +1101,7 @@ function formulaView() {
       return def
     })
   }
-  return formulaDefs.map(({ name, formula, after }) => ({ name, formula, after }))
+  return formulaDefs.map(({ name, formula, format, after }) => ({ name, formula, format: format ?? null, after }))
 }
 
 /** Every column in order, for the Hide columns list. */
@@ -994,6 +1124,7 @@ const emitView = () =>
     hidden: [...hidden],
     chips: [...chips],
     chipSettings: [...chipSettings],
+    types: [...fieldTypes],
     widths: [...widths],
     frozen: frozenTo,
     formulas: formulaView(),
@@ -1047,7 +1178,10 @@ function visibilityChanged() {
 function toggleChips(col) {
   const field = col.getField()
   const title = titles.get(field)
-  if (!chips.delete(title)) chips.add(title)
+  if (!isChips(field)) chips.add(title)
+  else chips.delete(title)
+  // A column is chips or typed: chips make it Text again.
+  if (chips.has(title) && fieldTypes.delete(title)) typeChanged(field)
   if (chips.has(title) && !chipSettings.has(title)) {
     const multi = looksMulti(columnValues(table, field).map(([v]) => v))
     chipSettings.set(title, { ...CHIP_DEFAULTS, multi })
@@ -1076,7 +1210,143 @@ function saveChipSettings(settings) {
   const title = titles.get(col.getField())
   chips.add(title)
   chipSettings.set(title, settings)
+  if (fieldTypes.delete(title)) typeChanged(col.getField())
   chipsChanged(col)
+}
+
+// --- Typed columns -------------------------------------------------------
+//
+// A type (types.js) says how a column's cells are written: the editor puts
+// typed text in the format, cellProblem marks text that isn't, and sorting and
+// the number-style filters go by the values. The cells hold the text itself;
+// giving a column a type rewrites the cells whose meaning is clear, as one
+// undoable step, and leaves the rest marked.
+
+function openFieldType(col) {
+  const field = col.getField()
+  typing.value = { field, title: titles.get(field), settings: typeOf(field), chips: isChips(field) }
+}
+
+/** What giving a column type to (null for Text) does: { changes: [{ row, from, to }], bad: [text it can't read] }. */
+function conversion(field, to) {
+  const from = typeOf(field)
+  const changes = []
+  const bad = []
+  if (!to) return { changes, bad }
+  for (const row of table.rowManager.rows) {
+    const text = String(row.data[field] ?? '')
+    if (!text) continue
+    const next = types.convert(text, to, from)
+    if (next === null) bad.push(text)
+    else if (next !== text) changes.push({ row, from: text, to: next })
+  }
+  return { changes, bad }
+}
+
+/** For the dialog: how many cells a type would rewrite, a few of them, and those it can't read. */
+function previewType(to) {
+  if (!table || !typing.value) return null
+  const { changes, bad } = conversion(typing.value.field, to)
+  return {
+    changed: changes.length,
+    failed: bad.length,
+    samples: changes.slice(0, 3).map((c) => [c.from, c.to]),
+    bad: [...new Set(bad)].slice(0, 3),
+  }
+}
+
+/** Saved from the dialog: the column gets the type and its cells are rewritten, undoably. */
+function saveFieldType(to) {
+  const field = typing.value?.field
+  const col = table?.getColumn(field)
+  if (!col) return
+  const from = typeOf(field)
+  const wasChips = isChips(field)
+  const { changes } = conversion(field, to)
+  setType(field, to)
+  if (!changes.length) return
+  writeCells(field, changes, 'to')
+  table.modules.history.action('fieldType', col._column, { field, from, to, wasChips, changes })
+  emit('change')
+}
+
+/** Give a column a type, or Text (null), back as chips when asChips. */
+function setType(field, type, asChips = false) {
+  const title = titles.get(field)
+  if (type) {
+    fieldTypes.set(title, type)
+    chips.delete(title)
+  } else {
+    fieldTypes.delete(title)
+    if (asChips) chips.add(title)
+  }
+  chipColorCache.delete(field)
+  typeChanged(field)
+}
+
+/** After a column's type changed: its sorter, its cells' marks, and filters and a sort on it. */
+function typeChanged(field) {
+  const col = table.getColumn(field)
+  const sort = col._column.modules.sort
+  // false: guessed again from the cells on the next sort, as for any text column.
+  if (sort) sort.sorter = typeOf(field) ? typedSorter : false
+  relayout(field)
+  if (!col._column.widthFixed) refit(col)
+  // Formulas read a typed column's values, so the same text can mean something new.
+  if (formulas.size) {
+    recompute()
+    for (const f of formulas.keys()) relayout(f)
+  }
+  if (props.rules.some((r) => r.field === field)) applyFilter()
+  const sorters = table.getSorters()
+  if (sorters.some((s) => s.field === field)) table.setSort(sorters.map((s) => ({ column: s.field, dir: s.dir })))
+  emitView()
+}
+
+/** Put the from or to text of each change into its cell, quietly (no history of its own); formulas follow. */
+function writeCells(field, changes, key) {
+  for (const c of changes) {
+    const cell = c.row.cells.find((x) => x.column.getField() === field)
+    if (cell) cell.setValueActual(c[key])
+    else c.row.data[field] = c[key]
+    markDirty(c.row)
+  }
+  if (props.lines > 1) table.rowManager.normalizeHeight(true)
+}
+
+// A type change with its rewritten cells is one step in the history: undoing it
+// puts the old text and the old type back.
+function replayType(data, key) {
+  // Deleting a column isn't undoable, so the type change can't be either.
+  if (!table || !titles.has(data.field)) return
+  setType(data.field, data[key], key === 'from' && data.wasChips)
+  writeCells(data.field, data.changes, key)
+}
+HistoryModule.undoers.fieldType = (action) => replayType(action.data, 'from')
+HistoryModule.redoers.fieldType = (action) => replayType(action.data, 'to')
+// Undoing a row's delete brings it back as a new row; the type changes' cells follow it there.
+const rebindRow = HistoryModule.prototype._rebindRow
+HistoryModule.prototype._rebindRow = function (oldRow, newRow) {
+  rebindRow.call(this, oldRow, newRow)
+  for (const action of this.history) {
+    if (action.type !== 'fieldType') continue
+    for (const c of action.data.changes) if (c.row === oldRow) c.row = newRow
+  }
+}
+
+/**
+ * How the number-style filters (greater than…) read a column's cells and a
+ * rule's value: a typed column by its type, a formula column with a format by
+ * its results. Null for text, which filter.js compares itself.
+ */
+function filterValues(field) {
+  if (isFormula(field)) {
+    const format = formulas.get(field)?.def.format
+    if (!format) return null
+    return { cell: (data) => types.resultValue(results.get(data)?.[field], format), value: (text) => types.read(text, format) }
+  }
+  const type = typeOf(field)
+  return type && { cell: (data) => types.read(data[field], type), value: (text) => types.read(text, type) }
 }
 
 // --- Freezing and moving -------------------------------------------------
@@ -1169,6 +1439,17 @@ function checkLabel(text, on) {
   return label
 }
 
+/** A menu label with a note on the right, such as the current setting. */
+function menuNote(text, note) {
+  const label = document.createElement('span')
+  label.className = 'menu-note'
+  const right = document.createElement('span')
+  right.className = 'note'
+  right.textContent = note
+  label.append(text, right)
+  return label
+}
+
 function headerMenu(e, col) {
   const title = titles.get(col.getField())
   const freeze = [
@@ -1200,6 +1481,7 @@ function headerMenu(e, col) {
     ...(props.doc.header ? [{ label: 'Rename column', action: (e, col) => rename(col) }, { separator: true }] : []),
     { label: checkLabel('Show as chips', isChips(col.getField())), action: (e, col) => toggleChips(col) },
     { label: 'Chip settings…', action: (e, col) => openChipSettings(col) },
+    { label: menuNote('Field type…', types.typeLabel(typeOf(col.getField())?.type)), action: (e, col) => openFieldType(col) },
     { label: 'Hide column', action: (e, col) => setColumnVisible(col.getField(), false) },
     { separator: true },
     ...freeze,
@@ -1532,7 +1814,7 @@ function applyFilter() {
   const q = props.filter.trim().toLowerCase()
   const fields = fieldsInOrder().filter((f) => table.getColumn(f).isVisible())
   const quick = q && ((data) => fields.some((f) => String(data[f] ?? '').toLowerCase().includes(q)))
-  const rules = compile(props.rules)
+  const rules = compile(props.rules, filterValues)
   if (!quick && !rules) return table.clearFilter()
   table.setFilter((data) => (!quick || quick(data)) && (!rules || rules(data)))
 }
@@ -1733,6 +2015,7 @@ function build() {
   nextField = 0
   chipColorCache.clear()
   editing.value = null
+  typing.value = null
   formulaEditing.value = null
   formulas.clear()
   results = new WeakMap()
@@ -1967,11 +2250,12 @@ defineExpose({
   showAllColumns,
   /** A column's distinct non-empty values in natural order, for filter suggestions. */
   columnValues: (field) => (table && ready ? columnValues(table, field).map(([value]) => value) : []),
-  /** Forget hidden, chip (and chip settings), sized, frozen and formula columns, for a newly opened file. Takes effect on the next build. */
+  /** Forget hidden, chip (and chip settings), typed, sized, frozen and formula columns, for a newly opened file. Takes effect on the next build. */
   resetColumns: () => {
     hidden.clear()
     chips.clear()
     chipSettings.clear()
+    fieldTypes.clear()
     widths.clear()
     frozenTo = null
     formulaDefs = []
@@ -2005,10 +2289,20 @@ defineExpose({
     @save="saveChipSettings"
     @close="editing = null"
   />
+  <FieldTypeDialog
+    v-if="typing"
+    :title="typing.title"
+    :settings="typing.settings"
+    :chips="typing.chips"
+    :preview="previewType"
+    @save="saveFieldType"
+    @close="typing = null"
+  />
   <FormulaDialog
     v-if="formulaEditing"
     :name="formulaEditing.name"
     :formula="formulaEditing.formula"
+    :format="formulaEditing.format"
     :focus="formulaEditing.focus"
     :is-new="!formulaEditing.field"
     :names="csvFields().map((f) => titles.get(f))"

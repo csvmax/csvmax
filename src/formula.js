@@ -9,7 +9,8 @@
 //   ROUND(Price * 1.2, 2)     Formula.js functions (Excel's), any case
 //   "a" & b, = and <>         Excel's text join, equal and not equal, beside Jexl's + == !=
 // A leading = is ignored, as typed in a spreadsheet. Number-like cells are
-// numbers, empty cells are blank (null): 0 in math, "" in text.
+// numbers, empty cells are blank (null): 0 in math, "" in text. Cells of typed
+// columns come as their values: $1,234.50 is 1234.5, 12.5% 0.125, a date a Date.
 //
 // Results are plain values: number, string, boolean, Date, null for blank, or a
 // FormulaError. display() turns one into the text a cell shows; typeOf() and
@@ -267,8 +268,8 @@ function syntaxMessage(e) {
   return message.replace(/ in expression: .*$|: .*$/s, '')
 }
 
-/** A cell's text as a formula sees it. */
-const cellValue = (text) => (isBlank(text) ? null : typed(String(text)))
+/** A cell as a formula sees it: its text, or a value a typed column already read from it (a number, a Date). */
+const cellValue = (cell) => (isBlank(cell) ? null : typeof cell === 'string' ? typed(cell) : cell)
 
 /** A result settled: Formula.js's errors, NaN and infinities become FormulaErrors. */
 function settle(v) {
@@ -285,7 +286,8 @@ function settle(v) {
 /**
  * Read a formula against the file's column names. Returns { refs, evaluate }:
  * refs are the indexes of the columns it uses, in names, and
- * evaluate(texts) — those columns' cell texts in the same order — gives the
+ * evaluate(texts) — those columns' cell texts in the same order, or the values
+ * of typed ones (a number, a Date) — gives the
  * result. A formula that can't be read gives { error } instead, a FormulaError.
  */
 export function compile(source, names) {

@@ -1,9 +1,13 @@
 <script setup>
 import { ref, computed, onMounted, nextTick } from 'vue'
+import FormatFields from './FormatFields.vue'
+import { TYPES, kindOf } from '../types.js'
 
 const props = defineProps({
   name: { type: String, default: '' },
   formula: { type: String, default: '' },
+  // How number or date results show: a types.js type, or null for as they are.
+  format: { type: Object, default: null },
   // Which box has the focus first: 'formula' or 'name'.
   focus: { type: String, default: 'formula' },
   isNew: { type: Boolean, default: false },
@@ -15,14 +19,20 @@ const props = defineProps({
   taken: { type: Array, default: () => [] },
   // Whether the formula engine has loaded; until then there is no preview.
   ready: { type: Boolean, default: false },
-  // formula → { error } or { type, sample, error }, or null; see CsvTable's previewFormula.
+  // (formula, format) → { error } or { type, sample, error }, or null; see CsvTable's previewFormula.
   preview: { type: Function, required: true },
   // () → example formulas for this file.
   examples: { type: Function, required: true },
 })
 const emit = defineEmits(['save', 'close'])
 
-const TYPES = { number: 'Number', date: 'Date', boolean: 'TRUE / FALSE', text: 'Text' }
+const RESULT_TYPES = { number: 'Number', date: 'Date', boolean: 'TRUE / FALSE', text: 'Text' }
+// The formats for each kind of result; the first shows results as they are.
+const AS_IS = { value: 'text', label: 'As is' }
+const pickTypes = (values) => [AS_IS, ...TYPES.filter((t) => values.includes(t.value))]
+const FORMATS = { number: pickTypes(['number', 'currency', 'percent']), date: pickTypes(['date', 'datetime']) }
+// A format's kind of value against a result type: Number, Currency and Percent are for numbers.
+const RESULT_KIND = { number: 'number', percent: 'number', date: 'date' }
 // Column names shown to click before asking for a search.
 const NAME_LIMIT = 40
 
@@ -31,13 +41,26 @@ const nameInput = ref(null)
 const formulaInput = ref(null)
 const name = ref(props.name)
 const formula = ref(props.formula)
+const format = ref(props.format)
 
 const nameError = computed(() => {
   if (!name.value.trim()) return 'Give the column a name.'
   if (props.taken.includes(name.value)) return 'Another column has this name.'
   return ''
 })
-const result = computed(() => (props.ready && formula.value.trim() ? props.preview(formula.value) : null))
+// What the results are, as they come: the format only applies to its kind.
+const resultType = computed(() =>
+  props.ready && formula.value.trim() ? props.preview(formula.value)?.type ?? null : null
+)
+const formats = computed(() => FORMATS[resultType.value] ?? null)
+// The format for these results; another kind's is kept until saved, in case the formula goes back.
+const shownFormat = computed({
+  get: () => (format.value && RESULT_KIND[kindOf(format.value)] === resultType.value ? format.value : null),
+  set: (value) => (format.value = value),
+})
+const result = computed(() =>
+  props.ready && formula.value.trim() ? props.preview(formula.value, shownFormat.value) : null
+)
 const exampleList = computed(() => (props.ready ? props.examples() : []))
 
 /** Put text in the formula where the caret is, replacing any selection. */
@@ -55,7 +78,9 @@ function useExample(text) {
 
 function save() {
   if (nameError.value) return
-  emit('save', { name: name.value, formula: formula.value.trim() })
+  // A format for another kind of result is dropped; with no rows to tell, it is kept.
+  const kept = !resultType.value || !result.value?.sample?.length ? format.value : shownFormat.value
+  emit('save', { name: name.value, formula: formula.value.trim(), format: kept })
   dialog.value.close()
 }
 
@@ -114,10 +139,15 @@ onMounted(() => {
           <span class="dot" /><span class="bad">{{ result.error }}</span>
         </template>
         <template v-else-if="result">
-          <span class="type">{{ TYPES[result.type] }}</span>
+          <span class="type">{{ RESULT_TYPES[result.type] }}</span>
           <span class="sample mono">{{ result.sample.length ? result.sample.join(' · ') : 'No rows' }}</span>
           <span v-if="result.error" class="bad row-error"><span class="dot" />{{ result.error }}</span>
         </template>
+      </div>
+
+      <div v-if="formats && result?.sample" class="format">
+        <span class="label">Format</span>
+        <FormatFields :key="resultType" v-model="shownFormat" :types="formats" />
       </div>
 
       <div v-if="ready && names.length" class="pick">
@@ -224,6 +254,7 @@ code {
 }
 .token:hover { background: var(--hover); }
 .muted { color: var(--muted); font-size: 12px; }
+.format { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .note { margin: 6px 0 0; color: var(--muted); font-size: 12.5px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 .actions button { padding: 6px 16px; border: 1px solid var(--edge); background: transparent; }
