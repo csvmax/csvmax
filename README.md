@@ -27,8 +27,18 @@ for Run SQL another 120 KB, fetched when that is first opened.
   cancels. Delete clears the selection; copy and paste work on ranges; ⌘Z / ⌘Y
   undo and redo.
 - **Rows and columns**: right-click a row to insert or delete rows (or every
-  selected row at once), right-click a header to insert, delete or rename a
-  column. Double-click a header to rename it.
+  selected or ticked row at once), right-click a header to insert, delete or
+  rename a column. Double-click a header to rename it.
+- **Tick rows** with the checkbox next to the row number (it shows on hover).
+  Shift-click ticks or unticks every row in between, and the box above the row
+  numbers ticks all shown rows, or clears them. Right-click a ticked row to
+  delete all the ticked ones. Ticks only mark rows: they aren't saved, and are
+  forgotten when the text is edited or another file is opened.
+- **Move rows** by dragging the grip left of a row's checkbox; dragging a ticked
+  row takes every ticked row along, in their order. As with columns, the file
+  itself changes and ⌘Z undoes it. The header row always stays first. With a
+  filter on, the rows it hides keep their places. Rows can't be dragged while
+  the table is sorted: clear the sort to go back to file order first.
 - **Move columns** by dragging their headers: click a header to select the
   column, then drag it. The file itself changes: the Text tab, the download and
   the saved copy all follow the new order. ⌘Z undoes a move like any edit.
@@ -128,7 +138,7 @@ src/
   style.css                 CSS-variable palette for both themes
   table.css                 Tabulator restyled with that palette
   components/
-    CsvTable.vue            the Tabulator table: editors, chips, invalid cells, menus, rename, move, freeze, filter, zoom, visibility
+    CsvTable.vue            the Tabulator table: editors, chips, invalid cells, menus, rename, move, freeze, filter, zoom, visibility, row ticks and drag
     ChipSettings.vue        the Chip settings dialog: single/multi-select, dictionary
     ColumnsMenu.vue         the Hide columns dropdown
     FilterMenu.vue          the Filter dropdown: column conditions joined by AND / OR

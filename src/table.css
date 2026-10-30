@@ -125,6 +125,125 @@
 .tabulator-row .tabulator-cell.tabulator-frozen.tabulator-frozen-left {
   border-right: 1px solid var(--line);
 }
+
+/* The gutter: drag grip, checkbox, then the number. Must stay inline-flex: it
+   needs .tabulator-row to beat Tabulator's inline-block, and plain flex would
+   put the cell on a line of its own. The right padding is the other cells', so
+   numbers sit where Copy as SVG draws them. */
+.tabulator-row .tabulator-cell.row-gutter {
+  display: inline-flex;
+  vertical-align: top;
+  align-items: flex-start;
+  gap: calc(4px * var(--gs));
+  padding-left: calc(6px * var(--gs));
+}
+.row-gutter .row-num { margin-left: auto; }
+/* Grip and box show on hover, the box also on a ticked row, or on every row once any is ticked. */
+.row-gutter .row-grip,
+.row-gutter .row-check { visibility: hidden; }
+.rows-movable .tabulator-row:hover .row-grip,
+.tabulator-row:hover .row-check,
+.tabulator-row.row-checked .row-check,
+.has-checked .tabulator-row .row-check,
+.tabulator-col.row-gutter .row-check { visibility: visible; }
+/* Two columns of three dots. */
+.row-grip {
+  flex: none;
+  width: calc(8px * var(--gs));
+  height: calc(18px * var(--gs));
+  padding: calc(3px * var(--gs)) 0;
+  background: radial-gradient(circle, currentColor calc(1px * var(--gs)), transparent calc(1.4px * var(--gs)));
+  background-size: calc(4px * var(--gs)) calc(4px * var(--gs));
+  background-clip: content-box;
+  background-origin: content-box;
+  cursor: grab;
+}
+.row-grip:hover { color: var(--ink); }
+/* Square, like the toolbar's Header row box: filled blue when ticked, a dash when some are. */
+.row-check {
+  position: relative;
+  flex: none;
+  width: calc(12px * var(--gs));
+  height: calc(12px * var(--gs));
+  margin-top: calc(3px * var(--gs));
+  border: 1px solid var(--muted);
+  background: var(--surface);
+  cursor: pointer;
+}
+.row-check:hover { border-color: var(--ink); }
+.row-check.on,
+.row-check.mixed {
+  background: var(--blue);
+  border-color: var(--blue);
+}
+.row-check.mixed::after {
+  content: '';
+  position: absolute;
+  inset: calc(50% - 1px) 2px;
+  background: #fff;
+}
+/* The header's box, above the rows' boxes. */
+.tabulator .tabulator-header .tabulator-col.row-gutter .tabulator-col-content {
+  padding-left: calc(18px * var(--gs));
+}
+.tabulator .tabulator-header .tabulator-col.row-gutter .tabulator-col-title {
+  display: flex;
+  align-items: center;
+  overflow: visible;
+}
+.tabulator .tabulator-header .tabulator-col.row-gutter .tabulator-col-title::after {
+  /* A line of header text, so the box sits where a title would. */
+  content: '\200b';
+}
+.tabulator .tabulator-header .tabulator-col.row-gutter .row-check { margin-top: 0; }
+
+/* Ticked rows: tinted across, gutter included. */
+.tabulator-row.row-checked,
+.tabulator-row.row-checked .tabulator-cell.row-gutter {
+  background: color-mix(in srgb, var(--blue) 9%, var(--surface));
+}
+
+/* Dragging rows: the rows being moved fade, a copy of the grabbed one follows
+   the pointer, and a line shows where they land. Both are in <body>. */
+.tabulator-row.row-drag-source { opacity: 0.35; }
+.row-drop-line {
+  position: fixed;
+  z-index: 10002;
+  height: 2px;
+  background: var(--blue);
+  pointer-events: none;
+}
+.row-drag-ghost {
+  --gs: 1;
+  position: fixed;
+  z-index: 10001;
+  overflow: hidden;
+  border: 2px solid var(--edge);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: calc(13px * var(--gs));
+  white-space: nowrap;
+  pointer-events: none;
+}
+.row-drag-ghost .tabulator-row { background: var(--surface); }
+.row-drag-ghost .row-check { visibility: visible; }
+.row-drag-count {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  padding: 1px 8px;
+  background: var(--blue);
+  color: #fff;
+  font-family: 'Jost', Helvetica, Arial, sans-serif;
+  font-size: 12px;
+}
+body.row-dragging,
+body.row-dragging * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
 .tabulator-row.tabulator-range-highlight .tabulator-cell.tabulator-range-row-header {
   background: var(--hover);
   color: var(--ink);

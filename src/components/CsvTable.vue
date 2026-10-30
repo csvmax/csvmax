@@ -69,6 +69,8 @@ const CHIP_DEFAULTS = { multi: false, dictionary: null, strict: false }
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 // Rows past this are left out of Copy as SVG: a picture of more is too big to paste anywhere.
 const SVG_ROWS = 1000
+// Width the gutter's drag grip and checkbox add to the row numbers, at 100% zoom.
+const GUTTER_CONTROLS = 28
 
 const props = defineProps({
   // { columns: string[], rows: string[][], header: boolean }, or null for nothing loaded.
@@ -913,8 +915,12 @@ function headerMenu(e, col) {
 
 // --- Rows ----------------------------------------------------------------
 
-/** The rows a right-click acts on: the selected ones if it landed inside the selection. */
+/**
+ * The rows a right-click acts on: the ticked ones if it landed on one of them,
+ * else the selected ones if it landed inside the selection.
+ */
 function targetRows(row) {
+  if (checked.has(row._getSelf())) return table.getRows('active').filter((r) => checked.has(r._getSelf()))
   const selected = table.getRanges().flatMap((r) => r.getRows())
   return selected.includes(row) ? [...new Set(selected)] : [row]
 }
@@ -945,6 +951,273 @@ async function addRow() {
   table.scrollToRow(row, 'bottom', false)
 }
 
+// --- Ticking and dragging rows ------------------------------------------
+//
+// The gutter holds a drag grip, a checkbox and the row number. Neither is
+// Tabulator's: selectableRows fights selectableRange, and movableRows makes the
+// whole gutter cell the handle. Ticks are kept here, by Tabulator's internal
+// row, and a drag reorders its rows directly; the CSV follows through toRows.
+
+// Ticked rows. Rows are virtual, so a row drawn later reads its tick from here.
+const checked = new Set()
+let lastChecked = null
+// Gutter row element → its row, for the grip and the drop target.
+const rowOfElement = new WeakMap()
+let selectAll = null
+// A manual order can't show through a sort, so dragging is off while sorted.
+let sorted = false
+// The drag in progress: { row, rows, order, shown, startY, y, grab, ghost, line, target, raf }, or null.
+let drag = null
+
+function gutterNode(cell) {
+  const row = cell.getRow()._getSelf()
+  rowOfElement.set(row.getElement(), row)
+  const grip = document.createElement('span')
+  grip.className = 'row-grip'
+  grip.title = 'Drag to move'
+  const box = document.createElement('span')
+  box.className = 'row-check'
+  box.setAttribute('role', 'checkbox')
+  paintBox(box, checked.has(row))
+  const num = document.createElement('span')
+  num.className = 'row-num'
+  row.watchPosition((position) => (num.textContent = position))
+  const frag = document.createDocumentFragment()
+  frag.append(grip, box, num)
+  return frag
+}
+
+function paintBox(box, on, mixed = false) {
+  box.classList.toggle('on', on)
+  box.classList.toggle('mixed', mixed)
+  box.setAttribute('aria-checked', mixed ? 'mixed' : String(on))
+}
+
+/** Draw ticks onto rows already rendered; the others pick theirs up when they are. */
+function paintChecked(rows) {
+  for (const row of rows) {
+    const el = row.getElement()
+    el.classList.toggle('row-checked', checked.has(row))
+    const box = el.querySelector('.row-check')
+    if (box) paintBox(box, checked.has(row))
+  }
+  syncChecked()
+}
+
+/** The header's box (all, some or none of the shown rows ticked), and every box shown while any is. */
+function syncChecked(shown = table?.rowManager.getRows('active')) {
+  if (!table) return
+  host.value.classList.toggle('has-checked', checked.size > 0)
+  if (!selectAll || !ready) return
+  const n = shown.filter((r) => checked.has(r)).length
+  paintBox(selectAll, n > 0 && n === shown.length, n > 0 && n < shown.length)
+}
+
+/** Shift-click ticks or unticks every shown row from the last one clicked to this one, the way this one goes. */
+function toggleRow(row, extend) {
+  let rows = [row]
+  if (extend && lastChecked && lastChecked !== row) {
+    const order = table.rowManager.getRows('active')
+    const a = order.indexOf(lastChecked)
+    const b = order.indexOf(row)
+    if (a > -1 && b > -1) rows = order.slice(Math.min(a, b), Math.max(a, b) + 1)
+  }
+  const on = !checked.has(row)
+  for (const r of rows) on ? checked.add(r) : checked.delete(r)
+  lastChecked = row
+  paintChecked(rows)
+}
+
+/** Tick every shown row, or, when they all are already, untick everything. */
+function toggleAll() {
+  const shown = table.rowManager.getRows('active')
+  const all = shown.length > 0 && shown.every((r) => checked.has(r))
+  const changed = all ? [...checked] : shown
+  if (all) checked.clear()
+  else for (const r of shown) checked.add(r)
+  lastChecked = null
+  paintChecked(changed)
+}
+
+/** The gutter's grip and boxes are ours: a press on them never starts a range selection or a column drag. */
+function onGutterPress(e) {
+  const control = e.target.closest?.('.row-check, .row-grip')
+  if (!control || !table) return
+  e.stopPropagation()
+  if (e.type !== 'mousedown' || e.button !== 0) return
+  // No text selection while dragging, and no focus change.
+  e.preventDefault()
+  if (control.classList.contains('row-grip')) startDrag(e, rowOfElement.get(control.closest('.tabulator-row')))
+}
+
+function onGutterClick(e) {
+  const box = e.target.closest?.('.row-check')
+  if (!box || !table) return
+  e.stopPropagation()
+  if (box === selectAll) return toggleAll()
+  const row = rowOfElement.get(box.closest('.tabulator-row'))
+  if (row) toggleRow(row, e.shiftKey)
+}
+
+/** Dragging a ticked row carries every shown ticked row with it. Nothing moves until the pointer has gone a few pixels. */
+function startDrag(e, row) {
+  if (!row || sorted || drag) return
+  const order = table.rowManager.getRows('active')
+  const rows = checked.has(row) ? order.filter((r) => checked.has(r)) : [row]
+  drag = { row, rows, order, shown: new Set(order), startY: e.clientY, y: e.clientY, active: false, target: null }
+  document.addEventListener('mousemove', onDragMove)
+  document.addEventListener('mouseup', onDragEnd)
+}
+
+function onDragMove(e) {
+  if (!drag) return
+  drag.y = e.clientY
+  if (!drag.active) {
+    if (Math.abs(drag.y - drag.startY) < 4) return
+    beginDrag()
+  }
+  trackDrag()
+}
+
+function beginDrag() {
+  const d = drag
+  d.active = true
+  // A selection is kept by position, so it would land on other rows.
+  deselect()
+  const holder = table.rowManager.element
+  const source = d.row.getElement()
+  d.grab = d.startY - source.getBoundingClientRect().top
+  // The lifted row follows the pointer; several show as a count.
+  d.ghost = document.createElement('div')
+  d.ghost.className = 'row-drag-ghost'
+  d.ghost.style.setProperty('--gs', String(props.scale))
+  d.ghost.style.setProperty('--row-lines', String(props.lines))
+  d.ghost.style.width = `${Math.min(holder.clientWidth, source.offsetWidth)}px`
+  d.ghost.style.left = `${holder.getBoundingClientRect().left}px`
+  d.ghost.append(source.cloneNode(true))
+  if (d.rows.length > 1) {
+    const count = document.createElement('span')
+    count.className = 'row-drag-count'
+    count.textContent = `${d.rows.length} rows`
+    d.ghost.append(count)
+  }
+  // Where the rows will land. Drawn over the ghost, which sits right where the pointer, and so the line, is.
+  d.line = document.createElement('div')
+  d.line.className = 'row-drop-line'
+  document.body.append(d.ghost, d.line)
+  for (const r of d.rows) r.getElement().classList.add('row-drag-source')
+  document.body.classList.add('row-dragging')
+  // Holding the pointer near the top or bottom edge scrolls.
+  const tick = () => {
+    if (drag !== d) return
+    const r = holder.getBoundingClientRect()
+    const edge = 40
+    const dy = d.y < r.top + edge ? d.y - r.top - edge : d.y > r.bottom - edge ? d.y - r.bottom + edge : 0
+    if (dy) {
+      holder.scrollTop += Math.max(-24, Math.min(24, Math.round(dy / 3)))
+      trackDrag()
+    }
+    d.raf = requestAnimationFrame(tick)
+  }
+  d.raf = requestAnimationFrame(tick)
+}
+
+/** Find the row under the pointer (probed in the frozen gutter) and whether the drop goes above or below it. */
+function trackDrag() {
+  const d = drag
+  const holder = table.rowManager.element
+  const box = holder.getBoundingClientRect()
+  d.ghost.style.top = `${d.y - d.grab}px`
+  const y = Math.min(Math.max(d.y, box.top + 1), box.bottom - 1)
+  const hit = document.elementFromPoint(box.left + 4, y)?.closest('.tabulator-row')
+  let row = hit && holder.contains(hit) ? rowOfElement.get(hit) : null
+  let after
+  if (row && d.shown.has(row)) {
+    const rect = hit.getBoundingClientRect()
+    after = y > rect.top + rect.height / 2
+  } else {
+    // Below the last row.
+    row = d.order.at(-1)
+    after = true
+  }
+  d.target = { row, after }
+  const el = row.getElement()
+  if (!el.isConnected) return (d.line.style.display = 'none')
+  const rect = el.getBoundingClientRect()
+  d.line.style.display = ''
+  d.line.style.top = `${Math.min(Math.max(after ? rect.bottom : rect.top, box.top), box.bottom) - 1}px`
+  d.line.style.left = `${box.left}px`
+  d.line.style.width = `${Math.min(el.offsetWidth, holder.clientWidth)}px`
+}
+
+function endDrag() {
+  const d = drag
+  if (!d) return null
+  drag = null
+  document.removeEventListener('mousemove', onDragMove)
+  document.removeEventListener('mouseup', onDragEnd)
+  if (!d.active) return null
+  cancelAnimationFrame(d.raf)
+  d.ghost.remove()
+  d.line.remove()
+  for (const r of d.rows) r.getElement().classList.remove('row-drag-source')
+  document.body.classList.remove('row-dragging')
+  return d
+}
+
+function onDragEnd() {
+  const d = endDrag()
+  if (!d?.target) return
+  moveRows(d.rows, d.order, d.target)
+  // So ⌘Z reaches the table.
+  table.rowManager.element.focus({ preventScroll: true })
+}
+
+/**
+ * Put rows (in shown order) above or below the target row. They go next to a
+ * row that isn't moving, so rows a filter hides keep their places.
+ */
+function moveRows(rows, order, { row, after }) {
+  const moving = new Set(rows)
+  const rest = order.filter((r) => !moving.has(r))
+  if (!rest.length) return
+  const dropAt = order.indexOf(row) + (after ? 1 : 0)
+  const at = order.slice(0, dropAt).filter((r) => !moving.has(r)).length
+  const shown = [...rest.slice(0, at), ...rows, ...rest.slice(at)]
+  if (shown.every((r, i) => r === order[i])) return
+  const all = table.rowManager.rows.filter((r) => !moving.has(r))
+  const i = at > 0 ? all.indexOf(rest[at - 1]) + 1 : all.indexOf(rest[0])
+  reorder([...all.slice(0, i), ...rows, ...all.slice(i)], true)
+}
+
+/**
+ * Give the table's rows a new order and redraw; the row numbers follow. An
+ * undoable one is kept as the permutation from the old order, not the rows
+ * themselves: undoing a delete brings a row back as a new one.
+ */
+function reorder(next, record = false) {
+  const rm = table.rowManager
+  if (record) {
+    const was = new Map(rm.rows.map((r, i) => [r, i]))
+    table.modules.history.action('rowOrder', next[0], { from: next.map((r) => was.get(r)) })
+  }
+  rm.rows = next
+  // From the start of the pipeline, so filters apply to the new order, keeping the scroll position.
+  rm.refreshActiveData(undefined, false, true)
+  emit('change')
+}
+
+HistoryModule.undoers.rowOrder = function (action) {
+  const rows = this.table.rowManager.rows
+  const next = new Array(rows.length)
+  action.data.from.forEach((was, i) => (next[was] = rows[i]))
+  reorder(next)
+}
+HistoryModule.redoers.rowOrder = function (action) {
+  const rows = this.table.rowManager.rows
+  reorder(action.data.from.map((was) => rows[was]))
+}
+
 // --- Table ---------------------------------------------------------------
 
 function report(shown) {
@@ -967,7 +1240,10 @@ function applyFilter() {
   table.setFilter((data) => (!quick || quick(data)) && (!rules || rules(data)))
 }
 
-const rowHeaderWidth = (n) => Math.round(Math.max(44, String(n).length * 8 + 24) * props.scale)
+/** Room for the longest row number; Copy as SVG draws just that. */
+const numberWidth = (n) => Math.round(Math.max(44, String(n).length * 8 + 24) * props.scale)
+/** The gutter: the grip and the checkbox, then the number. */
+const rowHeaderWidth = (n) => numberWidth(n) + Math.round(GUTTER_CONTROLS * props.scale)
 
 /**
  * Room for the longest row number. That column isn't in getColumns(), so this
@@ -1145,7 +1421,7 @@ function toSvg() {
       invalid: (value) => !!cellProblem(fields[i], String(value)),
     })),
     rows: look.cell ? rows : [],
-    numberWidth: table.columnManager.rowHeader?.getWidth() ?? 0,
+    numberWidth: numberWidth(table.getDataCount()),
     look,
   })
   return { svg, rows: look.cell ? rows.length : 0, total: all.length }
@@ -1160,6 +1436,13 @@ function build() {
   nextField = 0
   chipColorCache.clear()
   editing.value = null
+  endDrag()
+  checked.clear()
+  lastChecked = null
+  selectAll = null
+  sorted = false
+  host.value.classList.remove('has-checked')
+  host.value.classList.add('rows-movable')
   const doc = props.doc
   if (!doc) {
     emit('count', null)
@@ -1183,17 +1466,27 @@ function build() {
     layout: 'fitData',
     height: '100%',
     placeholder: 'No rows',
+    // Grip, checkbox and number; see Ticking and dragging rows.
     rowHeader: {
-      formatter: 'rownum',
+      formatter: gutterNode,
+      titleFormatter: () => {
+        selectAll = document.createElement('span')
+        selectAll.className = 'row-check'
+        selectAll.setAttribute('role', 'checkbox')
+        selectAll.title = 'Tick all rows'
+        paintBox(selectAll, false)
+        return selectAll
+      },
       headerSort: false,
-      hozAlign: 'right',
       resizable: false,
       frozen: true,
       editor: false,
       tooltip: false,
       width: rowHeaderWidth(data.length),
-      cssClass: 'rownum',
+      cssClass: 'row-gutter',
     },
+    // Rows are drawn as they scroll into view; ticks come from the checked set.
+    rowFormatter: (row) => row.getElement().classList.toggle('row-checked', checked.has(row._getSelf())),
     columnDefaults: {
       editor: textEditor,
       // Third click on the sort arrow goes back to file order.
@@ -1248,25 +1541,41 @@ function build() {
     applyFilter()
     report()
     emitColumns()
+    syncChecked()
   })
   table.on('dataChanged', () => {
     recolorChips()
     changed()
   })
-  table.on('historyUndo', changed)
-  table.on('historyRedo', changed)
-  table.on('dataFiltered', (filters, rows) => report(rows.length))
+  // Undoing a delete puts the row back without renumbering the rows.
+  const replayed = () => {
+    table.rowManager.regenerateRowPositions()
+    changed()
+  }
+  table.on('historyUndo', replayed)
+  table.on('historyRedo', replayed)
+  table.on('dataFiltered', (filters, rows) => {
+    report(rows.length)
+    // Fired before the table takes the rows as its shown ones.
+    syncChecked(rows.map((r) => r._getSelf()))
+  })
   table.on('dataSorted', (sorters) => {
     const s = sorters[0]
+    sorted = !!s
+    host.value.classList.toggle('rows-movable', !sorted)
     emit('sort', s ? { title: titles.get(s.field) ?? '', dir: s.dir } : null)
   })
   table.on('rowAdded', () => {
     fitRowHeader()
     report()
+    syncChecked()
   })
-  table.on('rowDeleted', () => {
+  table.on('rowDeleted', (row) => {
+    checked.delete(row._getSelf())
+    if (lastChecked === row._getSelf()) lastChecked = null
     fitRowHeader()
     report()
+    syncChecked()
   })
   table.on('columnMoved', columnMoved)
   table.on('headerDblClick', (e, col) => props.doc.header && rename(col))
@@ -1297,11 +1606,14 @@ watch(
 onMounted(() => {
   host.value.addEventListener('keydown', reselect, true)
   host.value.addEventListener('keydown', typeToEdit)
+  for (const type of ['pointerdown', 'mousedown']) host.value.addEventListener(type, onGutterPress, true)
+  host.value.addEventListener('click', onGutterClick, true)
   document.addEventListener('pointerdown', clickAway)
   rebuild()
 })
 onUnmounted(() => {
   document.removeEventListener('pointerdown', clickAway)
+  endDrag()
   table?.destroy()
 })
 
