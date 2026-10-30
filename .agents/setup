@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Prepares a fresh Amp orb: installs npm dependencies from package-lock.json.
+# Node.js and npm come preinstalled in the orb image.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+step() { echo "==> $*"; }
+
+step "node $(node --version), npm $(npm --version)"
+
+step "npm dependencies"
+start=$SECONDS
+# npm ci reinstalls exactly what package-lock.json lists; it is fast enough
+# here that a warm run needs no cache marker.
+npm ci --no-audit --no-fund
+echo "    took $((SECONDS - start))s"

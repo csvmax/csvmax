@@ -5,3 +5,4 @@ dist
 .vite
 .firebase
 *.log
+.amp/portals/*
