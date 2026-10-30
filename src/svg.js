@@ -110,13 +110,14 @@ function baseline(font, height) {
 }
 
 /**
- * columns: [{ title, width, sort: 'asc' | 'desc' | null, chip }], chip being
- *   null, or for a chips column value → { fill, ink }
+ * columns: [{ title, width, sort: 'asc' | 'desc' | null, chip, invalid }], chip
+ *   being null, or for a chips column value → [{ text, fill, ink }], one per
+ *   chip; invalid being value → whether the cell is shaded as invalid.
  * rows: string[][], in the order shown; they are numbered from 1.
  * numberWidth: width of the row-number column.
  * look: colours, fonts and box sizes read off the rendered grid. Its cell and
  * number parts are only needed when there are rows, and its chip part
- * ({ padX, radius }) only when a column has chips. cell.height is a one-line
+ * ({ padX, radius, gap }) only when a column has chips. cell.height is a one-line
  * row's; with cell.lines above 1, text wraps and a row grows to its tallest cell.
  */
 export function tableToSvg({ columns, rows, numberWidth, look }) {
@@ -192,6 +193,16 @@ export function tableToSvg({ columns, rows, numberWidth, look }) {
     const rowY = baseline(cell.font, cell.height - cell.rule)
     const numberY = baseline(number.font, cell.height - cell.rule)
 
+    // Invalid cells' shading, under their text.
+    columns.forEach((col, j) => {
+      rows.forEach((row, i) => {
+        if (!col.invalid?.(row[j] ?? '')) return
+        const y = px(rowTops[i])
+        const h = px(rowTops[i + 1] - rowTops[i] - cell.rule)
+        out.push(`<rect x="${px(xs[j])}" y="${y}" width="${px(col.width - 1)}" height="${h}" fill="${c.invalid}"/>`)
+      })
+    })
+
     out.push(`<g ${attrs(number.font)} fill="${c.muted}" text-anchor="end">`)
     const numberX = px(numberWidth - 1 - number.padRight)
     rows.forEach((_, i) => out.push(`<text x="${numberX}" y="${px(rowTops[i] + numberY)}">${i + 1}</text>`))
@@ -203,14 +214,21 @@ export function tableToSvg({ columns, rows, numberWidth, look }) {
       out.push(`<g clip-path="url(#csv-col-${j})">`)
       rows.forEach((row, i) => {
         const textY = px(rowTops[i] + rowY)
-        // A chip is a one-line box at the cell's padding, its text cut to fit inside it.
+        // Chips are one-line boxes in a row from the cell's padding; the one that
+        // reaches the cell's edge has its text cut to fit.
         if (col.chip && String(row[j] ?? '')) {
-          const text = fitCell(shown(row[j]), room(col) - 2 * chip.padX)
-          const w = Math.min(measure(cell.font, text) + 2 * chip.padX, room(col))
-          const { fill, ink } = col.chip(row[j])
+          const parts = col.chip(row[j])
+          const end = xs[j] + cell.padLeft + room(col)
           const boxY = px(rowTops[i] + cell.padTop)
-          out.push(`<rect x="${x}" y="${boxY}" width="${px(w)}" height="${px(cell.lineHeight)}" rx="${px(chip.radius)}" fill="${fill}"/>`)
-          if (text) out.push(`<text x="${px(xs[j] + cell.padLeft + chip.padX)}" y="${textY}" fill="${ink}">${escape(text)}</text>`)
+          let left = xs[j] + cell.padLeft
+          for (const { text: value, fill, ink } of parts) {
+            if (left >= end) break
+            const text = fitCell(shown(value), end - left - 2 * chip.padX)
+            const w = Math.min(measure(cell.font, text) + 2 * chip.padX, end - left)
+            out.push(`<rect x="${px(left)}" y="${boxY}" width="${px(w)}" height="${px(cell.lineHeight)}" rx="${px(chip.radius)}" fill="${fill}"/>`)
+            if (text) out.push(`<text x="${px(left + chip.padX)}" y="${textY}" fill="${ink}">${escape(text)}</text>`)
+            left += w + chip.gap
+          }
           return
         }
         texts[i][j].forEach((text, k) => {

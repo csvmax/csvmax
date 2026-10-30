@@ -33,6 +33,20 @@ for Run SQL another 120 KB, fetched when that is first opened.
   A, B, C…
 - **Delimiter**: detected automatically (comma, semicolon, tab, pipe), or set
   by hand. Downloads keep the delimiter and line endings the file came with.
+- **Chips**: right-click a header and pick "Show as chips" to show a column's
+  values as coloured tags. Common words get the colour you'd expect, whatever
+  their case: yes, true, done, approved in green; no, false, failed, blocked in
+  red; critical → high → medium → low from red through orange and amber to
+  gray-blue; todo / open in blue, in progress / review in purple, pending / on
+  hold in orange, closed / archived in gray; hot, warm, cold, cool; n/a,
+  unknown, none in gray. Other values get a colour of their own. A column of
+  comma-separated lists ("frontend, auth") becomes multi-select, one chip per
+  item. "Chip settings…" in the same menu switches between single and
+  multi-select, edits the column's dictionary (one value per line, filled in
+  from the column; the cell editor suggests these), and can refuse values
+  outside it. Then cells holding other values are shaded red, with a tooltip
+  saying which. The settings are part of the view, kept in this browser; the
+  file only ever holds the cell text.
 - **Hide columns** from a checkbox list in the toolbar (with a search box on
   wide files). Hidden columns are still saved and downloaded; they stay hidden
   while you edit the text, and reset when another file is opened.
@@ -96,6 +110,7 @@ src/
   App.vue                   layout, tabs, toolbar, file open/drop/download, persistence
   csv.js                    parse and serialize (Papa Parse), delimiter names
   filter.js                 column filter conditions and how they combine
+  chips.js                  chip colours for common words, multi-select lists
   svg.js                    draw the grid as SVG for Copy as SVG
   editor.js                 CodeMirror setup for the Text tab: search panel, theme, line endings
   sql.js                    Run SQL: AlaSQL over the parsed rows, example queries, SQL editor (lazy)
@@ -103,7 +118,8 @@ src/
   style.css                 CSS-variable palette for both themes
   table.css                 Tabulator restyled with that palette
   components/
-    CsvTable.vue            the Tabulator table: editor, menus, rename, filter, zoom, visibility
+    CsvTable.vue            the Tabulator table: editors, chips, invalid cells, menus, rename, filter, zoom, visibility
+    ChipSettings.vue        the Chip settings dialog: single/multi-select, dictionary
     ColumnsMenu.vue         the Hide columns dropdown
     FilterMenu.vue          the Filter dropdown: column conditions joined by AND / OR
     TextPane.vue            Text tab toolbar around the editor

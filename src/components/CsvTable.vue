@@ -24,6 +24,8 @@ import {
 import { letters } from '../csv.js'
 import { tableToSvg } from '../svg.js'
 import { compile } from '../filter.js'
+import { chipParts, joinParts, looksMulti, wordColor } from '../chips.js'
+import ChipSettings from './ChipSettings.vue'
 
 Tabulator.registerModule([
   AccessorModule,
@@ -54,9 +56,12 @@ const MIN_WIDTH = 48
 const TIP_LIMIT = 2000
 // Options a chip editor lists before asking for more letters.
 const SUGGEST_LIMIT = 200
-// Chip colours: this many hues in even steps round the wheel. A value's colour
-// starts from a hash of it, so it rarely changes; see chipColors.
+// Chip colours: common words have their own (see chips.js); other values get
+// one of this many hues in even steps round the wheel, starting from a hash of
+// the value so it rarely changes; see chipColors.
 const CHIP_HUES = 12
+// A chips column's settings until the user saves some: one value per cell, any value allowed.
+const CHIP_DEFAULTS = { multi: false, dictionary: null, strict: false }
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 // Rows past this are left out of Copy as SVG: a picture of more is too big to paste anywhere.
 const SVG_ROWS = 1000
@@ -74,7 +79,7 @@ const props = defineProps({
   scale: { type: Number, default: 1 },
   // Most lines a cell shows. At 1 text stays on one line; above it, long text wraps.
   lines: { type: Number, default: 1 },
-  // Hidden, chips and widths from last time, as the view event gives them. Read once, when mounted.
+  // Hidden, chips, chip settings and widths from last time, as the view event gives them. Read once, when mounted.
   saved: { type: Object, default: null },
 })
 const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view'])
@@ -91,20 +96,27 @@ let titles = new Map()
 const hidden = new Set()
 // Names of columns shown as chips, kept the same way.
 const chips = new Set()
+// Name → { multi, dictionary, strict } for chips columns, kept the same way and
+// kept while chips are off, so turning them back on restores them.
+const chipSettings = new Map()
 // Name → width at 100% zoom, for columns the user sized. Kept the same way.
 const widths = new Map()
 for (const title of props.saved?.hidden ?? []) hidden.add(title)
 for (const title of props.saved?.chips ?? []) chips.add(title)
+for (const [title, settings] of props.saved?.chipSettings ?? []) chipSettings.set(title, settings)
 for (const [title, width] of props.saved?.widths ?? []) widths.set(title, width)
-// Field → (value → colour index) for chips columns; worked out when first needed
+// Field → (value → colour) for chips columns; worked out when first needed
 // and dropped whenever the data changes.
 const chipColorCache = new Map()
 let nextField = 0
+// The open Chip settings dialog: { field, title, settings }, or null.
+const editing = ref(null)
 
 const fieldsInOrder = () =>
   table.getColumns().map((c) => c.getField()).filter((f) => titles.has(f))
 
 const isChips = (field) => chips.has(titles.get(field))
+const settingsOf = (field) => chipSettings.get(titles.get(field)) ?? CHIP_DEFAULTS
 
 // --- Cells ---------------------------------------------------------------
 
@@ -162,22 +174,36 @@ function textEditor(cell, onRendered, success, cancel) {
 }
 
 /**
- * The editor for a chips column: a text box that lists the column's other values,
- * narrowed as you type. Up/Down pick one; Enter takes it, or the typed text if
- * none is picked, so new values can still be entered.
+ * The editor for a chips column: a text box that lists the values it can take
+ * (see chipOptions), narrowed as you type. Up/Down pick one; Enter takes it, or
+ * the typed text if none is picked. In a multi-select column the list applies
+ * to the part after the last comma, and picking one adds it and keeps the
+ * editor open for the next. When values outside the dictionary aren't allowed,
+ * typed text must match one (case aside); Enter on anything else is refused.
  */
 function chipEditor(cell, onRendered, success, cancel) {
   const start = String(cell.getValue() ?? '')
   // A one-line input would drop the line breaks.
   if (start.includes('\n')) return textEditor(cell, onRendered, success, cancel)
   const field = cell.getField()
-  const options = columnValues(table, field)
+  const { multi, strict } = settingsOf(field)
+  const options = chipOptions(table, field)
   const input = document.createElement('input')
   input.className = 'cell-editor'
-  input.value = start
+  // Ready for the next value after the ones there.
+  input.value = multi && start.trim() ? `${joinParts(chipParts(start, true))}, ` : start
   input.spellcheck = false
   input.setAttribute('role', 'combobox')
   input.setAttribute('aria-autocomplete', 'list')
+
+  // Typed text as a dictionary value: exact, else the one it matches case aside; null if none.
+  const byCase = new Map(options.map(([v]) => [v.toLowerCase(), v]))
+  const resolve = (part) => (!strict || !part ? part : byCase.get(part.trim().toLowerCase()) ?? null)
+  // The parts before the one being typed, and that one.
+  const split = () => {
+    const i = multi ? input.value.lastIndexOf(',') : -1
+    return { before: i < 0 ? '' : input.value.slice(0, i), token: input.value.slice(i + 1) }
+  }
 
   const list = document.createElement('div')
   list.className = 'chip-options'
@@ -191,12 +217,14 @@ function chipEditor(cell, onRendered, success, cancel) {
   let items = []
   let active = -1
   // Until something is typed every option is offered, not just those matching the value.
-  let typed = false
+  let typed = multi
 
   const render = () => {
-    const q = typed ? input.value.trim().toLowerCase() : ''
-    shown = (q ? options.filter(([v]) => v.toLowerCase().includes(q)) : options).slice(0, SUGGEST_LIMIT)
-    const total = q ? options.filter(([v]) => v.toLowerCase().includes(q)).length : options.length
+    const { before, token } = split()
+    const taken = new Set(chipParts(before, multi))
+    const q = typed ? token.trim().toLowerCase() : ''
+    const matches = options.filter(([v]) => !taken.has(v) && (!q || v.toLowerCase().includes(q)))
+    shown = matches.slice(0, SUGGEST_LIMIT)
     active = -1
     items = shown.map(([value, count]) => {
       const item = document.createElement('div')
@@ -205,15 +233,15 @@ function chipEditor(cell, onRendered, success, cancel) {
       item.classList.toggle('current', value === start)
       const n = document.createElement('span')
       n.className = 'count'
-      n.textContent = count
+      n.textContent = count || ''
       item.append(chipNode(value, chipColor(table, field, value)), n)
-      item.addEventListener('click', () => finish(true, value))
+      item.addEventListener('click', () => pick(value))
       return item
     })
-    if (total > shown.length) {
+    if (matches.length > shown.length) {
       const more = document.createElement('div')
       more.className = 'more'
-      more.textContent = `${total - shown.length} more — type to narrow`
+      more.textContent = `${matches.length - shown.length} more — type to narrow`
       items.push(more)
     }
     popup.hide(true)
@@ -230,17 +258,39 @@ function chipEditor(cell, onRendered, success, cancel) {
     items[active]?.scrollIntoView({ block: 'nearest' })
   }
 
+  const pick = (value) => {
+    if (!multi) return finish(true, value)
+    input.value = `${joinParts([...chipParts(split().before, true), value])}, `
+    render()
+  }
+
   // The list is placed once; rather than float off the cell, it closes until the next key.
   const onScroll = () => popup.hide(true)
   holder.addEventListener('scroll', onScroll)
 
   let done = false
-  const finish = (save, value = input.value) => {
+  // Enter (not blur) refuses a value outside the dictionary and says why, rather than lose it.
+  const finish = (save, value = input.value, enter = false) => {
     if (done) return
+    let next = value
+    if (save) {
+      const parts = multi ? chipParts(value, true) : [value]
+      const resolved = parts.map(resolve)
+      const bad = parts.filter((p, i) => resolved[i] === null)
+      if (bad.length && enter) {
+        input.classList.add('cell-invalid')
+        input.title = notInDictionary(bad)
+        return
+      }
+      if (bad.length) save = false
+      next = multi ? joinParts(resolved) : resolved[0]
+    }
     done = true
     holder.removeEventListener('scroll', onScroll)
     popup.hide(true)
-    save && value !== start ? success(value) : cancel()
+    // An untouched multi-select cell keeps its text as it was, "a,b" not "a, b".
+    const same = multi ? next === joinParts(chipParts(start, true)) : next === start
+    save && !same ? success(next) : cancel()
   }
 
   onRendered(() => {
@@ -250,6 +300,8 @@ function chipEditor(cell, onRendered, success, cancel) {
   })
   input.addEventListener('input', () => {
     typed = true
+    input.classList.remove('cell-invalid')
+    input.removeAttribute('title')
     render()
   })
   input.addEventListener('blur', () => finish(true))
@@ -265,7 +317,8 @@ function chipEditor(cell, onRendered, success, cancel) {
       // Kept from the table, or the range module would reopen the editor.
       e.stopPropagation()
       e.preventDefault()
-      finish(true, shown[active]?.[0] ?? input.value)
+      if (shown[active]) pick(shown[active][0])
+      else finish(true, input.value, true)
     } else if (e.key === 'Escape') {
       e.stopPropagation()
       finish(false)
@@ -276,14 +329,32 @@ function chipEditor(cell, onRendered, success, cancel) {
   return input
 }
 
-/** Each distinct non-empty value in a column with how often it occurs, in natural order. */
-function columnValues(t, field) {
+/**
+ * Each distinct non-empty value in a column with how often it occurs, in natural
+ * order. With multi, the parts of comma-separated lists count as values.
+ */
+function columnValues(t, field, multi = false) {
   const counts = new Map()
   for (const row of t.getData()) {
-    const v = String(row[field] ?? '')
-    if (v) counts.set(v, (counts.get(v) ?? 0) + 1)
+    for (const v of chipParts(String(row[field] ?? ''), multi)) counts.set(v, (counts.get(v) ?? 0) + 1)
   }
   return [...counts].sort((a, b) => collator.compare(a[0], b[0]))
+}
+
+/**
+ * What a chip editor offers, as [value, count]: the column's values, or once a
+ * dictionary is saved, its values in its order, then — if values outside it
+ * are allowed — the column's other values.
+ */
+function chipOptions(t, field) {
+  const { multi, dictionary, strict } = settingsOf(field)
+  const used = columnValues(t, field, multi)
+  if (!dictionary) return used
+  const counts = new Map(used)
+  const listed = dictionary.map((v) => [v, counts.get(v) ?? 0])
+  if (strict) return listed
+  const known = new Set(dictionary)
+  return [...listed, ...used.filter(([v]) => !known.has(v))]
 }
 
 function hashColor(value) {
@@ -292,46 +363,86 @@ function hashColor(value) {
   return (h >>> 0) % CHIP_HUES
 }
 
+const hue = (i) => ({ hue: i * (360 / CHIP_HUES), sat: 1 })
+
 /**
- * Colour for each value in a column. Hashing alone often gives two of a handful
- * of values the same colour, so a value whose colour is taken moves on to a
- * free one: a column's first CHIP_HUES values all differ, and a new value
- * recolours at most the ones it collides with.
+ * Colour for each value in a column, as { hue, sat }. Common words have their
+ * own (chips.js). For the rest, hashing alone often gives two of a handful of
+ * values the same colour, so a value whose colour is taken moves on to a free
+ * one: a column's first CHIP_HUES values all differ, and a new value recolours
+ * at most the ones it collides with. Dictionary values go first, so their
+ * colours don't depend on what the cells hold.
  */
 function chipColors(t, field) {
   let colors = chipColorCache.get(field)
   if (colors) return colors
   colors = new Map()
   const used = new Set()
-  for (const [value] of columnValues(t, field)) {
+  const { multi, dictionary } = settingsOf(field)
+  const values = [...(dictionary ?? []), ...columnValues(t, field, multi).map(([v]) => v)]
+  for (const value of values) {
+    if (colors.has(value) || wordColor(value)) continue
     let i = hashColor(value)
     // Steps of 5 visit every hue, landing far round the wheel rather than on a look-alike neighbour.
     if (used.size < CHIP_HUES) while (used.has(i)) i = (i + 5) % CHIP_HUES
     used.add(i)
-    colors.set(value, i)
+    colors.set(value, hue(i))
   }
   chipColorCache.set(field, colors)
   return colors
 }
 
-/** Which of the CHIP_HUES colours a value gets in a column. */
-const chipColor = (t, field, value) => chipColors(t, field).get(value) ?? hashColor(value)
+/** The colour a value gets in a column. */
+const chipColor = (t, field, value) => wordColor(value) ?? chipColors(t, field).get(value) ?? hue(hashColor(value))
 
 /** A value as a coloured chip. Built as text: CSV is untrusted. */
 function chipNode(value, color) {
   const chip = document.createElement('span')
   chip.className = 'chip'
-  chip.style.setProperty('--hue', color * (360 / CHIP_HUES))
+  chip.style.setProperty('--hue', color.hue)
+  chip.style.setProperty('--sat', color.sat)
   chip.textContent = value
   return chip
+}
+
+/** A chips column's cell: one chip, or in a multi-select column one per part, in a row. */
+function chipsNode(t, field, value) {
+  if (!settingsOf(field).multi) return chipNode(value, chipColor(t, field, value))
+  const list = document.createElement('span')
+  list.className = 'chip-list'
+  list.append(...chipParts(value, true).map((part) => chipNode(part, chipColor(t, field, part))))
+  return list
+}
+
+/** Draw a column's cells again, after its chips or settings changed. */
+function relayout(field) {
+  for (const cell of table.getColumn(field)._column.cells) if (cell.loaded) cell.layoutElement()
 }
 
 /** Redraw the chips columns' cells after their colours were worked out again. */
 function recolorChips() {
   chipColorCache.clear()
-  for (const field of fieldsInOrder().filter(isChips)) {
-    for (const cell of table.getColumn(field)._column.cells) if (cell.loaded) cell.layoutElement()
-  }
+  for (const field of fieldsInOrder().filter(isChips)) relayout(field)
+}
+
+// --- Invalid cells -------------------------------------------------------
+//
+// One way to flag a cell whose value is wrong for its column, for every check
+// that needs it. cellProblem(field, value) says what is wrong, in a sentence,
+// or '' if nothing is. The column formatter puts .cell-invalid on such a cell
+// (light red, table.css), the tooltip leads with the message, and Copy as SVG
+// shades it too. A new check (formula errors, a value that doesn't fit a
+// column's date or number format) is one more line in cellProblem.
+
+const notInDictionary = (parts) => `Not in dictionary: ${parts.join(', ')}`
+
+function cellProblem(field, value) {
+  if (!value || !isChips(field)) return ''
+  const { multi, dictionary, strict } = settingsOf(field)
+  if (!strict || !dictionary) return ''
+  const known = new Set(dictionary)
+  const bad = chipParts(value, multi).filter((part) => !known.has(part.trim()))
+  return bad.length ? notInDictionary(bad) : ''
 }
 
 /** Wrapped text: the cell shows up to props.lines of it. Built as text: CSV is untrusted. */
@@ -343,18 +454,25 @@ function linesNode(value) {
   return div
 }
 
-/** The whole value, but only for cells that are cut off. Built as text: CSV is untrusted. */
+/** What is wrong with the cell (see cellProblem), and the whole value if it is cut off. Built as text: CSV is untrusted. */
 function overflowTip(e, cell) {
-  const el = cell.getElement().querySelector('.chip, .cell-lines') ?? cell.getElement()
+  const el = cell.getElement().querySelector('.chip-list, .chip, .cell-lines') ?? cell.getElement()
   const value = String(cell.getValue() ?? '')
+  const problem = cellProblem(cell.getField(), value)
   // On one line, line breaks show as spaces, so the cell never shows all of a value that has them.
   const cut =
     el.scrollWidth > el.clientWidth ||
     el.scrollHeight > el.clientHeight ||
     (props.lines === 1 && value.includes('\n'))
-  if (!cut) return ''
+  if (!cut && !problem) return ''
   const tip = document.createElement('div')
-  tip.textContent = value.length > TIP_LIMIT ? `${value.slice(0, TIP_LIMIT)}…` : value
+  if (problem) {
+    const line = document.createElement('div')
+    line.className = 'tip-problem'
+    line.textContent = problem
+    tip.append(line)
+  }
+  if (cut) tip.append(value.length > TIP_LIMIT ? `${value.slice(0, TIP_LIMIT)}…` : value)
   return tip
 }
 
@@ -440,8 +558,9 @@ function column(field) {
     // Both look the mode up on each call, so toggling it needs no new definition.
     formatter(cell, params, onRendered) {
       const value = String(cell.getValue() ?? '')
+      cell.getElement().classList.toggle('cell-invalid', !!cellProblem(field, value))
       // Not the outer table: the first cells are drawn before it is assigned.
-      if (value && isChips(field)) return chipNode(value, chipColor(cell.getTable(), field, value))
+      if (value && isChips(field)) return chipsNode(cell.getTable(), field, value)
       if (props.lines > 1) return linesNode(value)
       return FormatModule.formatters.plaintext.call(this, cell, params, onRendered)
     },
@@ -461,10 +580,12 @@ function relabel() {
   // Settings follow the column, not the letter it used to have.
   const kept = fieldsInOrder().map((field) => {
     const title = titles.get(field)
-    return { field, hidden: hidden.has(title), chips: chips.has(title), width: widths.get(title) }
+    const settings = chipSettings.get(title)
+    return { field, hidden: hidden.has(title), chips: chips.has(title), settings, width: widths.get(title) }
   })
   hidden.clear()
   chips.clear()
+  chipSettings.clear()
   widths.clear()
   kept.forEach((k, i) => {
     const title = letters(i)
@@ -472,6 +593,7 @@ function relabel() {
     table.getColumn(k.field).getElement().querySelector('.title-text')?.replaceWith(titleNode(k.field))
     if (k.hidden) hidden.add(title)
     if (k.chips) chips.add(title)
+    if (k.settings) chipSettings.set(title, k.settings)
     if (k.width) widths.set(title, k.width)
   })
 }
@@ -480,6 +602,10 @@ function relabel() {
 function retitle(from, to) {
   if (hidden.delete(from)) hidden.add(to)
   if (chips.delete(from)) chips.add(to)
+  if (chipSettings.has(from)) {
+    chipSettings.set(to, chipSettings.get(from))
+    chipSettings.delete(from)
+  }
   if (widths.has(from)) {
     widths.set(to, widths.get(from))
     widths.delete(from)
@@ -543,6 +669,7 @@ async function deleteColumn(col) {
   await col.delete()
   if (props.doc.header) {
     chips.delete(titles.get(field))
+    chipSettings.delete(titles.get(field))
     widths.delete(titles.get(field))
   }
   titles.delete(field)
@@ -565,7 +692,8 @@ function columnList() {
 const emitColumns = () => emit('columns', table && ready ? columnList() : [])
 
 /** The column settings worth keeping for next time, by name. */
-const emitView = () => emit('view', { hidden: [...hidden], chips: [...chips], widths: [...widths] })
+const emitView = () =>
+  emit('view', { hidden: [...hidden], chips: [...chips], chipSettings: [...chipSettings], widths: [...widths] })
 
 /** Give the columns the user sized their widths back, after a build. */
 function restoreWidths() {
@@ -608,15 +736,43 @@ function visibilityChanged() {
   emitView()
 }
 
-/** Switch a column between plain text and chips. View-only: the data is untouched. */
+/**
+ * Switch a column between plain text and chips. View-only: the data is untouched.
+ * The first time, a column holding comma-separated lists becomes multi-select.
+ */
 function toggleChips(col) {
-  const title = titles.get(col.getField())
+  const field = col.getField()
+  const title = titles.get(field)
   if (!chips.delete(title)) chips.add(title)
-  const c = col._column
-  for (const cell of c.cells) if (cell.loaded) cell.layoutElement()
+  if (chips.has(title) && !chipSettings.has(title)) {
+    const multi = looksMulti(columnValues(table, field).map(([v]) => v))
+    chipSettings.set(title, { ...CHIP_DEFAULTS, multi })
+  }
+  chipsChanged(col)
+}
+
+/** Redraw a column after its chips were turned on or off or its settings changed. */
+function chipsChanged(col) {
+  chipColorCache.delete(col.getField())
+  relayout(col.getField())
   // Chips are wider than their text; a column the user sized keeps its width.
-  if (!c.widthFixed) refit(col)
+  if (!col._column.widthFixed) refit(col)
   emitView()
+}
+
+function openChipSettings(col) {
+  const field = col.getField()
+  editing.value = { field, title: titles.get(field), settings: settingsOf(field) }
+}
+
+/** Saved from the dialog: the column shows as chips with these settings. */
+function saveChipSettings(settings) {
+  const col = table?.getColumn(editing.value.field)
+  if (!col) return
+  const title = titles.get(col.getField())
+  chips.add(title)
+  chipSettings.set(title, settings)
+  chipsChanged(col)
 }
 
 /** A menu label with a checkbox, for on/off items. */
@@ -633,6 +789,7 @@ function headerMenu(e, col) {
   return [
     ...(props.doc.header ? [{ label: 'Rename column', action: (e, col) => rename(col) }, { separator: true }] : []),
     { label: checkLabel('Show as chips', isChips(col.getField())), action: (e, col) => toggleChips(col) },
+    { label: 'Chip settings…', action: (e, col) => openChipSettings(col) },
     { label: 'Hide column', action: (e, col) => setColumnVisible(col.getField(), false) },
     { separator: true },
     { label: 'Insert column left', action: (e, col) => insertColumn(col, true) },
@@ -766,18 +923,36 @@ function styleOf(selector) {
 }
 const fontOf = (s) => ({ family: s.fontFamily, size: parseFloat(s.fontSize), weight: s.fontWeight })
 
-/** Chip padding, corners and every colour, read off a probe chip in the grid so zoom and theme apply. */
+/**
+ * Chip padding, corners and spacing, and paint(colour) → { fill, ink }, read off
+ * probe chips in the grid so zoom and theme apply.
+ */
 function chipLook() {
-  const probe = chipNode('', 0)
-  host.value.querySelector('.tabulator-tableholder').append(probe)
+  const holder = host.value.querySelector('.tabulator-tableholder')
+  const list = document.createElement('span')
+  list.className = 'chip-list'
+  const probe = chipNode('', hue(0))
+  list.append(probe)
+  holder.append(list)
   const s = getComputedStyle(probe)
-  const look = { padX: parseFloat(s.paddingLeft), radius: parseFloat(s.borderTopLeftRadius) }
-  const colors = Array.from({ length: CHIP_HUES }, (_, i) => {
-    probe.style.setProperty('--hue', i * (360 / CHIP_HUES))
-    return { fill: s.backgroundColor, ink: s.color }
-  })
-  probe.remove()
-  look.colors = colors
+  const look = {
+    padX: parseFloat(s.paddingLeft),
+    radius: parseFloat(s.borderTopLeftRadius),
+    gap: parseFloat(getComputedStyle(list).columnGap) || 0,
+  }
+  list.remove()
+  const paints = new Map()
+  look.paint = (color) => {
+    const key = `${color.hue}/${color.sat}`
+    if (!paints.has(key)) {
+      const chip = chipNode('', color)
+      holder.append(chip)
+      const cs = getComputedStyle(chip)
+      paints.set(key, { fill: cs.backgroundColor, ink: cs.color })
+      chip.remove()
+    }
+    return paints.get(key)
+  }
   return look
 }
 
@@ -812,6 +987,7 @@ function toSvg() {
       edge: color('edge'),
       blue: color('blue'),
       red: color('red'),
+      invalid: color('invalid'),
     },
     header: {
       font: fontOf(title),
@@ -847,7 +1023,14 @@ function toSvg() {
       title: titles.get(fields[i]),
       width: c.getWidth(),
       sort: sorter?.field === fields[i] ? sorter.dir : null,
-      chip: isChips(fields[i]) ? (value) => look.chip.colors[chipColor(table, fields[i], String(value))] : null,
+      chip: isChips(fields[i])
+        ? (value) =>
+            chipParts(String(value), settingsOf(fields[i]).multi).map((part) => ({
+              text: part,
+              ...look.chip.paint(chipColor(table, fields[i], part)),
+            }))
+        : null,
+      invalid: (value) => !!cellProblem(fields[i], String(value)),
     })),
     rows: look.cell ? rows : [],
     numberWidth: table.columnManager.rowHeader?.getWidth() ?? 0,
@@ -864,6 +1047,7 @@ function build() {
   titles = new Map()
   nextField = 0
   chipColorCache.clear()
+  editing.value = null
   const doc = props.doc
   if (!doc) {
     emit('count', null)
@@ -1001,10 +1185,11 @@ defineExpose({
   showAllColumns,
   /** A column's distinct non-empty values in natural order, for filter suggestions. */
   columnValues: (field) => (table && ready ? columnValues(table, field).map(([value]) => value) : []),
-  /** Forget hidden, chip and sized columns, for a newly opened file. Takes effect on the next build. */
+  /** Forget hidden, chip (and chip settings) and sized columns, for a newly opened file. Takes effect on the next build. */
   resetColumns: () => {
     hidden.clear()
     chips.clear()
+    chipSettings.clear()
     widths.clear()
   },
   undo: () => table?.undo(),
@@ -1014,6 +1199,14 @@ defineExpose({
 
 <template>
   <div ref="host" class="csv-table" />
+  <ChipSettings
+    v-if="editing"
+    :title="editing.title"
+    :settings="editing.settings"
+    :values="(multi) => columnValues(table, editing.field, multi).map(([v]) => v)"
+    @save="saveChipSettings"
+    @close="editing = null"
+  />
 </template>
 
 <style scoped>

@@ -168,6 +168,19 @@
   overflow: hidden;
 }
 
+/* Invalid cells: a value that is wrong for its column, with the reason in the
+   tooltip (.tip-problem). One look for every check; see cellProblem in CsvTable.
+   The editor uses it too, for a value it refuses. Selection still shows over it. */
+.tabulator-row .tabulator-cell.cell-invalid,
+.tabulator-row .tabulator-cell .cell-editor.cell-invalid {
+  background: var(--invalid);
+}
+.tabulator-tooltip .tip-problem {
+  color: var(--red);
+  font-weight: 600;
+}
+[data-theme='dark'] .tabulator-tooltip .tip-problem { color: #f08a80; }
+
 /* --- Popups ------------------------------------------------------------ */
 
 .tabulator-popup-container {
@@ -211,24 +224,32 @@
 
 /* --- Chips ------------------------------------------------------------- */
 
-/* A value in a chips column. --hue is set per value (see chipNode). The box is
-   one line tall so a chips row is as high as any other. */
+/* A value in a chips column. --hue and --sat (1 for a full colour, near 0 for
+   gray) are set per value (see chipNode). The box is one line tall so a chips
+   row is as high as any other. */
 .chip {
   display: inline-block;
   max-width: 100%;
   padding: 0 calc(6px * var(--gs, 1));
   border-radius: calc(3px * var(--gs, 1));
-  background: hsl(var(--hue) 65% 88%);
-  color: hsl(var(--hue) 55% 24%);
+  background: hsl(var(--hue) calc(65% * var(--sat, 1)) 88%);
+  color: hsl(var(--hue) calc(55% * var(--sat, 1)) 24%);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   vertical-align: top;
 }
 [data-theme='dark'] .chip {
-  background: hsl(var(--hue) 28% 27%);
-  color: hsl(var(--hue) 50% 84%);
+  background: hsl(var(--hue) calc(28% * var(--sat, 1)) 27%);
+  color: hsl(var(--hue) calc(50% * var(--sat, 1)) 84%);
 }
+/* A multi-select cell's chips, on one line; those past the edge are cut off. */
+.chip-list {
+  display: flex;
+  gap: calc(4px * var(--gs, 1));
+  overflow: hidden;
+}
+.chip-list .chip { flex: none; max-width: none; }
 
 /* The chip editor's list of the column's values. */
 .tabulator-popup-container.chip-options {
