@@ -29,6 +29,15 @@ for Run SQL another 120 KB, fetched when that is first opened.
 - **Rows and columns**: right-click a row to insert or delete rows (or every
   selected row at once), right-click a header to insert, delete or rename a
   column. Double-click a header to rename it.
+- **Move columns** by dragging their headers: click a header to select the
+  column, then drag it. The file itself changes: the Text tab, the download and
+  the saved copy all follow the new order. ⌘Z undoes a move like any edit.
+  Hidden columns stay where they are among the rest.
+- **Freeze columns**: "Freeze up to here" in a header's right-click menu keeps
+  that column and those left of it in place while the rest scroll sideways;
+  click it again, or "Unfreeze columns", to let them go. Row numbers are always
+  frozen. Columns can't be dragged across the freeze line. Like hidden columns,
+  freezing is remembered for the open file and resets when another is opened.
 - **Header row** toggle. Off, the first row becomes data and columns are named
   A, B, C…
 - **Delimiter**: detected automatically (comma, semicolon, tab, pipe), or set
@@ -68,9 +77,10 @@ for Run SQL another 120 KB, fetched when that is first opened.
   only SELECT runs, so a query never changes the file. About 120 KB gzipped,
   loaded the first time the popup opens.
 - **Copy as SVG** puts the table on the clipboard as a picture, as it is
-  shown: filtered rows in sorted order, visible columns at their widths, in
-  the current zoom and theme. Paste it into a design tool or a document. Up to
-  the first 1,000 rows; the button says when there were more.
+  shown: filtered rows in sorted order, visible columns in their order and at
+  their widths, in the current zoom and theme. Freezing doesn't matter to it;
+  the picture is never scrolled. Paste it into a design tool or a document. Up
+  to the first 1,000 rows; the button says when there were more.
 - **Text tab** with the raw CSV in a [CodeMirror](https://codemirror.net)
   editor: find, replace and replace all (⌘F, ⌘⌥F) with match case, regex and
   whole word; paste, copy, clear, open from file. Edits in either tab show up
@@ -118,7 +128,7 @@ src/
   style.css                 CSS-variable palette for both themes
   table.css                 Tabulator restyled with that palette
   components/
-    CsvTable.vue            the Tabulator table: editors, chips, invalid cells, menus, rename, filter, zoom, visibility
+    CsvTable.vue            the Tabulator table: editors, chips, invalid cells, menus, rename, move, freeze, filter, zoom, visibility
     ChipSettings.vue        the Chip settings dialog: single/multi-select, dictionary
     ColumnsMenu.vue         the Hide columns dropdown
     FilterMenu.vue          the Filter dropdown: column conditions joined by AND / OR

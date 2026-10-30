@@ -13,6 +13,7 @@ import {
   InteractionModule,
   KeybindingsModule,
   MenuModule,
+  MoveColumnsModule,
   MutatorModule,
   PopupModule,
   ResizeColumnsModule,
@@ -39,6 +40,7 @@ Tabulator.registerModule([
   InteractionModule,
   KeybindingsModule,
   MenuModule,
+  MoveColumnsModule,
   MutatorModule,
   PopupModule,
   ResizeColumnsModule,
@@ -81,7 +83,7 @@ const props = defineProps({
   scale: { type: Number, default: 1 },
   // Most lines a cell shows. At 1 text stays on one line; above it, long text wraps.
   lines: { type: Number, default: 1 },
-  // Hidden, chips, chip settings and widths from last time, as the view event gives them. Read once, when mounted.
+  // Hidden, chips, chip settings, widths and frozen from last time, as the view event gives them. Read once, when mounted.
   saved: { type: Object, default: null },
 })
 const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view'])
@@ -107,6 +109,11 @@ for (const title of props.saved?.hidden ?? []) hidden.add(title)
 for (const title of props.saved?.chips ?? []) chips.add(title)
 for (const [title, settings] of props.saved?.chipSettings ?? []) chipSettings.set(title, settings)
 for (const [title, width] of props.saved?.widths ?? []) widths.set(title, width)
+// Name of the last frozen column: it and every column left of it stay put when
+// scrolling sideways. Null for none. Kept the same way.
+let frozenTo = props.saved?.frozen ?? null
+// Fields in order as last reported, so a move can tell where its column came from.
+let order = []
 // Field → (value → colour) for chips columns; worked out when first needed
 // and dropped whenever the data changes.
 const chipColorCache = new Map()
@@ -586,10 +593,12 @@ function relabel() {
     const settings = chipSettings.get(title)
     return { field, hidden: hidden.has(title), chips: chips.has(title), settings, width: widths.get(title) }
   })
+  const frozenField = fieldsInOrder().find((f) => titles.get(f) === frozenTo)
   hidden.clear()
   chips.clear()
   chipSettings.clear()
   widths.clear()
+  frozenTo = null
   kept.forEach((k, i) => {
     const title = letters(i)
     titles.set(k.field, title)
@@ -598,11 +607,13 @@ function relabel() {
     if (k.chips) chips.add(title)
     if (k.settings) chipSettings.set(title, k.settings)
     if (k.width) widths.set(title, k.width)
+    if (k.field === frozenField) frozenTo = title
   })
 }
 
 /** A renamed column keeps its settings. */
 function retitle(from, to) {
+  if (frozenTo === from) frozenTo = to
   if (hidden.delete(from)) hidden.add(to)
   if (chips.delete(from)) chips.add(to)
   if (chipSettings.has(from)) {
@@ -660,6 +671,7 @@ async function insertColumn(col, before) {
   const field = addTitle('')
   const added = await table.addColumn(column(field), before, col)
   relabel()
+  applyFreeze()
   report()
   emitColumns()
   emitView()
@@ -669,6 +681,12 @@ async function insertColumn(col, before) {
 
 async function deleteColumn(col) {
   const field = col.getField()
+  const fields = fieldsInOrder()
+  // Deleting the last frozen column leaves the ones left of it frozen.
+  if (titles.get(field) === frozenTo) {
+    const i = fields.indexOf(field)
+    frozenTo = i > 0 ? titles.get(fields[i - 1]) : null
+  }
   await col.delete()
   if (props.doc.header) {
     chips.delete(titles.get(field))
@@ -692,11 +710,20 @@ function columnList() {
   }))
 }
 
-const emitColumns = () => emit('columns', table && ready ? columnList() : [])
+function emitColumns() {
+  order = table && ready ? fieldsInOrder() : []
+  emit('columns', table && ready ? columnList() : [])
+}
 
 /** The column settings worth keeping for next time, by name. */
 const emitView = () =>
-  emit('view', { hidden: [...hidden], chips: [...chips], chipSettings: [...chipSettings], widths: [...widths] })
+  emit('view', {
+    hidden: [...hidden],
+    chips: [...chips],
+    chipSettings: [...chipSettings],
+    widths: [...widths],
+    frozen: frozenTo,
+  })
 
 /** Give the columns the user sized their widths back, after a build. */
 function restoreWidths() {
@@ -778,6 +805,81 @@ function saveChipSettings(settings) {
   chipsChanged(col)
 }
 
+// --- Freezing and moving -------------------------------------------------
+
+/** Undo a frozen column's sticky placement; Tabulator only ever adds it. */
+function unstick(el) {
+  if (!el) return
+  el.style.position = ''
+  el.style.left = ''
+  el.classList.remove('tabulator-frozen', 'tabulator-frozen-left')
+}
+
+/**
+ * Freeze the columns up to frozenTo and unfreeze the rest. Done in place on the
+ * built columns: rebuilding them would lose the undo history, and a column that
+ * is frozen when it is built can never be dragged.
+ */
+function applyFreeze() {
+  const fields = fieldsInOrder()
+  const last = fields.findIndex((f) => titles.get(f) === frozenTo)
+  fields.forEach((field, i) => {
+    const c = table.getColumn(field)._column
+    c.definition.frozen = i <= last
+    if (i > last && c.modules.frozen) {
+      delete c.modules.frozen
+      unstick(c.getElement())
+      for (const cell of c.cells) unstick(cell.element)
+    }
+  })
+  table.modules.frozenColumns.reinitializeColumns()
+}
+
+function setFreeze(title) {
+  frozenTo = title
+  applyFreeze()
+  emitView()
+}
+
+/** Move a column so it ends up at index among the data columns. */
+function moveTo(col, index) {
+  const others = table.columnManager.columnsByIndex.filter((c) => c !== col && titles.has(c.getField()))
+  if (others[index]) table.columnManager.moveColumn(col, others[index], false)
+  else if (others.length) table.columnManager.moveColumn(col, others.at(-1), true)
+}
+
+// A move is undone like an edit: by moving the column back to where it was.
+let replaying = false
+function replayMove(col, index) {
+  // Deleting a column isn't undoable, so its moves can't be either.
+  if (!titles.has(col.getField())) return
+  replaying = true
+  moveTo(col, index)
+  replaying = false
+}
+HistoryModule.undoers.columnMove = (action) => replayMove(action.component, action.data.from)
+HistoryModule.redoers.columnMove = (action) => replayMove(action.component, action.data.to)
+
+/** After a column was dragged, or its move undone or redone. The CSV follows the new order. */
+function columnMoved(col) {
+  const field = col.getField()
+  const from = order.indexOf(field)
+  const to = fieldsInOrder().indexOf(field)
+  // Dropped back where it started.
+  if (from === to) return
+  if (!replaying) table.modules.history.action('columnMove', col._column, { from, to })
+  // Moves stay on their side of the freeze line, but the last frozen column may have changed.
+  if (frozenTo !== null) {
+    const last = fieldsInOrder().findLast((f) => table.getColumn(f)._column.modules.frozen)
+    frozenTo = last ? titles.get(last) : null
+  }
+  relabel()
+  applyFreeze()
+  emitColumns()
+  emitView()
+  emit('change')
+}
+
 /** A menu label with a checkbox, for on/off items. */
 function checkLabel(text, on) {
   const label = document.createElement('span')
@@ -789,11 +891,18 @@ function checkLabel(text, on) {
 }
 
 function headerMenu(e, col) {
+  const title = titles.get(col.getField())
   return [
     ...(props.doc.header ? [{ label: 'Rename column', action: (e, col) => rename(col) }, { separator: true }] : []),
     { label: checkLabel('Show as chips', isChips(col.getField())), action: (e, col) => toggleChips(col) },
     { label: 'Chip settings…', action: (e, col) => openChipSettings(col) },
     { label: 'Hide column', action: (e, col) => setColumnVisible(col.getField(), false) },
+    { separator: true },
+    {
+      label: checkLabel('Freeze up to here', title === frozenTo),
+      action: () => setFreeze(title === frozenTo ? null : title),
+    },
+    ...(frozenTo !== null && title !== frozenTo ? [{ label: 'Unfreeze columns', action: () => setFreeze(null) }] : []),
     { separator: true },
     { label: 'Insert column left', action: (e, col) => insertColumn(col, true) },
     { label: 'Insert column right', action: (e, col) => insertColumn(col, false) },
@@ -1108,12 +1217,34 @@ function build() {
     clipboardPasteParser: 'range',
     clipboardPasteAction: 'range',
     history: true,
+    // Select a column by its header, then drag it.
+    movableColumns: true,
   })
+
+  // While a column is dragged, only those on its side of the freeze line take the drop.
+  const mover = table.modules.moveColumn
+  mover._bindMouseMove = function () {
+    const frozen = !!this.moving.modules.frozen
+    const holder = this.table.columnManager.contentsElement
+    for (const c of this.table.columnManager.columnsByIndex) {
+      const config = c.modules.moveColumn
+      if (!config?.mousemove || !!c.modules.frozen !== frozen) continue
+      // Tabulator adds the scroll offset to where the pointer is, which is wrong over columns that don't scroll.
+      config.bound = frozen ? (e) => config.mousemove({ pageX: e.pageX - holder.scrollLeft }) : config.mousemove
+      c.getElement().addEventListener('mousemove', config.bound)
+    }
+  }
+  mover._unbindMouseMove = function () {
+    for (const c of this.table.columnManager.columnsByIndex) {
+      c.getElement().removeEventListener('mousemove', c.modules.moveColumn?.bound)
+    }
+  }
 
   const changed = () => emit('change')
   table.on('tableBuilt', () => {
     ready = true
     restoreWidths()
+    applyFreeze()
     applyFilter()
     report()
     emitColumns()
@@ -1137,6 +1268,7 @@ function build() {
     fitRowHeader()
     report()
   })
+  table.on('columnMoved', columnMoved)
   table.on('headerDblClick', (e, col) => props.doc.header && rename(col))
   // Dragged, or double-clicked on the edge to fit.
   table.on('columnResized', (col) => {
@@ -1188,12 +1320,13 @@ defineExpose({
   showAllColumns,
   /** A column's distinct non-empty values in natural order, for filter suggestions. */
   columnValues: (field) => (table && ready ? columnValues(table, field).map(([value]) => value) : []),
-  /** Forget hidden, chip (and chip settings) and sized columns, for a newly opened file. Takes effect on the next build. */
+  /** Forget hidden, chip (and chip settings), sized and frozen columns, for a newly opened file. Takes effect on the next build. */
   resetColumns: () => {
     hidden.clear()
     chips.clear()
     chipSettings.clear()
     widths.clear()
+    frozenTo = null
   },
   undo: () => table?.undo(),
   redo: () => table?.redo(),
