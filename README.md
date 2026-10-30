@@ -9,7 +9,8 @@ Vue 3, Vite, [Tabulator](https://tabulator.info) for the table,
 [CodeMirror](https://codemirror.net) for the text editor and
 [Papa Parse](https://www.papaparse.com) for reading and writing CSV. The page
 is about 120 KB gzipped, most of it Tabulator; the editor is another 100 KB,
-fetched when the Text tab is first opened.
+fetched when the Text tab is first opened, and [AlaSQL](https://alasql.org)
+for Run SQL another 120 KB, fetched when that is first opened.
 
 ## Features
 
@@ -42,6 +43,16 @@ fetched when the Text tab is first opened.
   tighter, so a AND b OR c is (a AND b) OR c. The value box suggests the
   column's values. Works together with the quick filter, and resets when
   another file is opened.
+- **Run SQL** on the file with [AlaSQL](https://alasql.org), in a popup with
+  its own editor (⌘Enter runs). The table is `data` and its columns are the
+  headers, bracketed when they have spaces or clash with a keyword:
+  `SELECT Region, SUM([Unit price]) FROM data GROUP BY Region`. Number-like
+  values are numbers, so SUM and > work; ones with a leading zero (007) stay
+  text. Queries see every row in file order, whatever the filters and sorting.
+  Example queries built from the file's own columns are a click away, the
+  result shows in a table below, and the last query is remembered. Read-only:
+  only SELECT runs, so a query never changes the file. About 120 KB gzipped,
+  loaded the first time the popup opens.
 - **Copy as SVG** puts the table on the clipboard as a picture, as it is
   shown: filtered rows in sorted order, visible columns at their widths, in
   the current zoom and theme. Paste it into a design tool or a document. Up to
@@ -87,6 +98,7 @@ src/
   filter.js                 column filter conditions and how they combine
   svg.js                    draw the grid as SVG for Copy as SVG
   editor.js                 CodeMirror setup for the Text tab: search panel, theme, line endings
+  sql.js                    Run SQL: AlaSQL over the parsed rows, example queries, SQL editor (lazy)
   theme.js                  auto/light/dark, persisted
   style.css                 CSS-variable palette for both themes
   table.css                 Tabulator restyled with that palette
@@ -95,6 +107,7 @@ src/
     ColumnsMenu.vue         the Hide columns dropdown
     FilterMenu.vue          the Filter dropdown: column conditions joined by AND / OR
     TextPane.vue            Text tab toolbar around the editor
+    SqlDialog.vue           the Run SQL popup: examples, editor, results table
 ```
 
 ## License

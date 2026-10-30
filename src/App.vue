@@ -1,11 +1,14 @@
 <script setup>
-import { ref, computed, shallowRef, watch, onUnmounted } from 'vue'
+import { ref, computed, shallowRef, watch, onUnmounted, defineAsyncComponent } from 'vue'
 import CsvTable from './components/CsvTable.vue'
 import ColumnsMenu from './components/ColumnsMenu.vue'
 import FilterMenu from './components/FilterMenu.vue'
 import TextPane from './components/TextPane.vue'
 import { DELIMITERS, delimiterName, parse, serialize } from './csv.js'
 import { mode, modeLabel, cycleTheme } from './theme.js'
+
+// Loaded with its SQL engine the first time it opens.
+const SqlDialog = defineAsyncComponent(() => import('./components/SqlDialog.vue'))
 
 const TEXT_KEY = 'csvhaus:text'
 const NAME_KEY = 'csvhaus:name'
@@ -293,6 +296,13 @@ function setDelimiter(value) {
   applyText()
 }
 
+// Run SQL reads the text, freshly parsed: every row in file order, whatever the view shows.
+const sqlOpen = ref(false)
+function sqlSource() {
+  flushTable()
+  return parse(text.value, { header: header.value, delimiter: delimiter.value })
+}
+
 function setZoom(step) {
   const i = ZOOMS.indexOf(zoom.value)
   zoom.value = step === 0 ? 1 : ZOOMS[Math.min(Math.max(i + step, 0), ZOOMS.length - 1)]
@@ -404,6 +414,7 @@ applyText()
           @show-all="table.showAllColumns()"
         />
         <FilterMenu v-model:rules="rules" :columns="columns" :values="(field) => table.columnValues(field)" />
+        <button :disabled="!doc" title="Query the file with SQL" @click="sqlOpen = true">Run SQL</button>
         <span class="div" />
         <button
           class="check-button"
@@ -494,6 +505,8 @@ applyText()
         </template>
       </div>
     </main>
+
+    <SqlDialog v-if="sqlOpen" :source="sqlSource" @close="sqlOpen = false" />
 
     <div v-if="dragging" class="drop"><span>Drop to open</span></div>
 

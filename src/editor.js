@@ -139,7 +139,8 @@ const lineEndings = (separator) =>
       ]
     : []
 
-export function createEditor(parent, { doc = '', placeholder = '', label = '', onChange }) {
+// `extensions` adds to the setup, e.g. a language and keys for the SQL editor.
+export function createEditor(parent, { doc = '', placeholder = '', label = '', onChange, extensions = [] }) {
   let silent = false
   let separator = separatorOf(doc)
   const endings = new Compartment()
@@ -174,6 +175,7 @@ export function createEditor(parent, { doc = '', placeholder = '', label = '', o
         }),
         endings.of(lineEndings(separator)),
         theme,
+        extensions,
       ],
     }),
   })
