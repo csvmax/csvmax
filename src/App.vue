@@ -3,6 +3,7 @@ import { ref, computed, shallowRef, watch, onUnmounted, defineAsyncComponent } f
 import CsvTable from './components/CsvTable.vue'
 import ColumnsMenu from './components/ColumnsMenu.vue'
 import FilterMenu from './components/FilterMenu.vue'
+import DownloadMenu from './components/DownloadMenu.vue'
 import TextPane from './components/TextPane.vue'
 import { DELIMITERS, delimiterName, parse, serialize } from './csv.js'
 import { mode, modeLabel, cycleTheme } from './theme.js'
@@ -269,13 +270,32 @@ async function pasteDocument() {
   }
 }
 
-function download() {
+// The Download menu, one entry per option: file() gives the text to save and its name (from the
+// open file's, or data.csv / data.tsv), with the table's edits already settled into text.
+const DOWNLOADS = [
+  {
+    id: 'csv',
+    title: 'CSV',
+    note: 'The file itself: every row in file order, every column. No formula columns, summaries or view settings.',
+    file: (base, ext) => ({ text: text.value, name: name.value || `${base}${ext}` }),
+  },
+  {
+    id: 'view',
+    title: 'Current view',
+    note: 'Filtered rows as sorted, visible columns as ordered, formulas as shown. No hidden columns or summary.',
+    file: (base, ext) => ({ text: serialize(table.value.toViewRows(), dialect.value), name: `${base}-view${ext}` }),
+  },
+]
+
+function download(id) {
   flushTable()
   const tsv = dialect.value.delimiter === '\t'
-  const blob = new Blob([text.value], { type: tsv ? 'text/tab-separated-values' : 'text/csv' })
+  const [, base = 'data', ext = tsv ? '.tsv' : '.csv'] = name.value.match(/^(.+?)(\.[^.]*)?$/) ?? []
+  const file = DOWNLOADS.find((d) => d.id === id).file(base, ext)
+  const blob = new Blob([file.text], { type: tsv ? 'text/tab-separated-values' : 'text/csv' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
-  a.download = name.value || (tsv ? 'data.tsv' : 'data.csv')
+  a.download = file.name
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
@@ -440,7 +460,7 @@ applyText()
     <main v-show="tab === 'table'" class="viewer">
       <div class="bar">
         <button @click="fileInput.click()">Open file…</button>
-        <button :disabled="!doc" @click="download">Download</button>
+        <DownloadMenu :options="DOWNLOADS" :disabled="!doc" @pick="download" />
         <button
           :disabled="!doc"
           title="Copy the table as shown — filtered, sorted and zoomed — as an SVG image"

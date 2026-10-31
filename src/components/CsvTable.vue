@@ -2778,6 +2778,18 @@ defineExpose({
     const body = table.getData().map((d) => fields.map((f) => d[f] ?? ''))
     return props.doc.header ? [fields.map((f) => titles.get(f)), ...body] : body
   },
+  /**
+   * The table as shown, for a Current view download: header (when there is one) and the rows the
+   * filters pass in sorted order, visible columns in their order, formula columns as their cells show them.
+   * Cells are their text, so typed values stay formatted and Markdown stays source.
+   */
+  toViewRows() {
+    if (!table || !ready) return []
+    const fields = table.getColumns().filter((c) => titles.has(c.getField()) && c.isVisible()).map((c) => c.getField())
+    if (!fields.length) return []
+    const body = table.getData('active').map((d) => fields.map((f) => String(d[f] ?? '')))
+    return props.doc.header ? [fields.map((f) => titles.get(f)), ...body] : body
+  },
   addRow,
   toSvg,
   clearSort: () => table?.clearSort(),

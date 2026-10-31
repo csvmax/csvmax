@@ -192,6 +192,17 @@ with the first Markdown column.
   their widths, in the current zoom and theme. Freezing doesn't matter to it;
   the picture is never scrolled. Paste it into a design tool or a document. Up
   to the first 1,000 rows; the button says when there were more.
+- **Download** from a menu in the toolbar. **CSV** saves the file itself:
+  every row in file order and every column, hidden ones too, with nothing from
+  the view (no formula columns, summaries or settings). **Current view** saves
+  the table as shown to `<name>-view.csv`: only the rows the quick filter and
+  column filters pass, in the current sort order, and only the visible columns,
+  in the order shown, formula columns included as their cells show them
+  (formatted, or the error code). Hidden columns and the summary row are left
+  out. Both keep the file's delimiter and line endings, and cells are written
+  as their text: typed values as formatted, Markdown as source, multi-select
+  chips as `a, b`. Without a header row there is no header line, as in the
+  file.
 - **Text tab** with the raw CSV in a [CodeMirror](https://codemirror.net)
   editor: find, replace and replace all (⌘F, ⌘⌥F) with match case, regex and
   whole word; paste, copy, clear, open from file. Edits in either tab show up
@@ -201,8 +212,8 @@ with the first Markdown column.
   system by default; an explicit override is remembered and applied before
   first paint.
 
-Sorting and filtering only change the view: a download writes rows in file
-order. Files over about 1 MB are not saved to `localStorage`, so they are gone
+Sorting and filtering only change the view: a CSV download writes rows in
+file order; use Current view for the rows as shown. Files over about 1 MB are not saved to `localStorage`, so they are gone
 after a reload.
 
 ## Development
@@ -228,7 +239,7 @@ npm run firebase-deploy
 index.html                  pre-paint theme script, icons, manifest
 src/
   main.js                   entry
-  App.vue                   layout, tabs, toolbar, file open/drop/download, persistence
+  App.vue                   layout, tabs, toolbar, file open/drop, download options, persistence
   csv.js                    parse and serialize (Papa Parse), delimiter names
   filter.js                 column filter conditions and how they combine
   chips.js                  chip colours for common words, multi-select lists
@@ -248,6 +259,7 @@ src/
     FormatFields.vue        a type's format settings with an example, for that dialog and the formula one
     FormulaDialog.vue       the formula column dialog: name, formula, hint, examples, preview
     ColumnsMenu.vue         the Hide columns dropdown
+    DownloadMenu.vue        the Download dropdown: one item per option (App.vue's DOWNLOADS), each with a note
     FilterMenu.vue          the Filter dropdown: column conditions joined by AND / OR
     TextPane.vue            Text tab toolbar around the editor
     SqlDialog.vue           the Run SQL popup: examples, editor, results table

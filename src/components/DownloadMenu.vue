@@ -1,0 +1,131 @@
+<script setup>
+import { ref, nextTick, onMounted, onUnmounted } from 'vue'
+
+defineProps({
+  // [{ id, title, note }]: one menu item per way of downloading, the note saying what is and isn't in the file.
+  options: { type: Array, default: () => [] },
+  disabled: Boolean,
+})
+const emit = defineEmits(['pick'])
+
+const open = ref(false)
+const root = ref(null)
+
+const items = () => [...(root.value?.querySelectorAll('[role="menuitem"]') ?? [])]
+
+async function toggleOpen(focusFirst = false) {
+  open.value = !open.value
+  if (!open.value) return
+  await nextTick()
+  if (focusFirst) items()[0]?.focus()
+}
+
+function close(refocus = false) {
+  open.value = false
+  if (refocus) root.value?.querySelector('.trigger')?.focus()
+}
+
+function pick(id) {
+  close(true)
+  emit('pick', id)
+}
+
+function onKeydown(e) {
+  if (e.key === 'Escape') return close(true)
+  if (e.key === 'Tab') return close()
+  const all = items()
+  const i = all.indexOf(document.activeElement)
+  let next
+  if (e.key === 'ArrowDown') next = (i + 1) % all.length
+  else if (e.key === 'ArrowUp') next = i <= 0 ? all.length - 1 : i - 1
+  else if (e.key === 'Home') next = 0
+  else if (e.key === 'End') next = all.length - 1
+  else return
+  e.preventDefault()
+  if (!open.value) return toggleOpen(true)
+  all[next]?.focus()
+}
+
+const outside = (e) => {
+  if (open.value && !root.value?.contains(e.target)) close()
+}
+onMounted(() => document.addEventListener('pointerdown', outside))
+onUnmounted(() => document.removeEventListener('pointerdown', outside))
+</script>
+
+<template>
+  <div ref="root" class="download-menu" @keydown="onKeydown">
+    <button
+      class="trigger"
+      :class="{ on: open }"
+      :disabled="disabled"
+      aria-haspopup="menu"
+      :aria-expanded="open"
+      @click="toggleOpen($event.detail === 0)"
+    >
+      Download<span class="caret" />
+    </button>
+    <div v-if="open" class="menu" role="menu" aria-label="Download">
+      <button
+        v-for="o in options"
+        :key="o.id"
+        role="menuitem"
+        tabindex="-1"
+        :aria-labelledby="`download-${o.id}-title`"
+        :aria-describedby="`download-${o.id}-note`"
+        @click="pick(o.id)"
+      >
+        <span :id="`download-${o.id}-title`" class="title">{{ o.title }}</span>
+        <span :id="`download-${o.id}-note`" class="note">{{ o.note }}</span>
+      </button>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.download-menu { position: relative; }
+.trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border: none;
+  background: transparent;
+  white-space: nowrap;
+}
+.trigger:hover:not(:disabled), .trigger.on { background: var(--hover); }
+.trigger:disabled { color: var(--muted); cursor: default; }
+.caret {
+  width: 9px;
+  height: 7px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  max-width: min(600px, 90vw);
+  padding: 4px 0;
+  border: 2px solid var(--edge);
+  background: var(--surface);
+}
+.menu button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 7px 14px;
+  border: none;
+  background: transparent;
+  text-align: left;
+}
+.menu button:hover, .menu button:focus-visible { background: var(--hover); outline: none; }
+.title { font-weight: 600; }
+.note { font-size: 12px; color: var(--muted-2); line-height: 1.35; }
+</style>
