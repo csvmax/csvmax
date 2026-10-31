@@ -14,7 +14,9 @@ for Run SQL another 120 KB, fetched when that is first opened, and
 [Jexl](https://github.com/TomFrost/Jexl) with [Formula.js](https://formulajs.info)
 for formula columns another 54 KB, fetched with the first formula column.
 [marked](https://marked.js.org) for Markdown columns is another 16 KB, fetched
-with the first Markdown column.
+with the first Markdown column, and [js-yaml](https://github.com/nodeca/js-yaml)
+for CSVY another 15 KB, fetched when a CSVY file is opened or downloaded or its
+YAML is shown.
 
 ## Features
 
@@ -22,7 +24,8 @@ with the first Markdown column.
   longer text is cut off with an ellipsis and shown in full on hover. That cap
   is only for the automatic size: drag a column's edge to make it as wide as
   you like. Sort with the header arrow; a third click, or the "Sorted by"
-  chip in the toolbar, goes back to file order.
+  chip in the toolbar, goes back to file order. The sort is remembered for the
+  open file and resets when another is opened.
 - **Zoom** the grid's text from 70% to 200% with − / + in the toolbar (click
   the percentage to reset). Only the table scales; the rest of the page stays
   as it is. The level is remembered.
@@ -202,8 +205,24 @@ with the first Markdown column.
   out. Both keep the file's delimiter and line endings, and cells are written
   as their text: typed values as formatted, Markdown as source, multi-select
   chips as `a, b`. Without a header row there is no header line, as in the
-  file.
-- **Text tab** with the raw CSV in a [CodeMirror](https://codemirror.net)
+  file. **CSVY** saves `<name>.csvy`: the CSV, exactly as the CSV option
+  writes it, after a YAML front matter block with every view setting.
+- **CSVY**: CSV with YAML front matter (`---`, the YAML, `---`, then the CSV).
+  Opening, dropping or pasting one brings back the whole view: header row,
+  delimiter (when set by hand), zoom, row height, the quick filter and column
+  filters, the sort, hidden, frozen and sized columns, chips with their
+  settings, field types, Markdown columns, formula columns (with their place
+  and format) and summaries. The YAML has a `version` and readable keys
+  (`quickFilter`, `filters`, `sort`, `hidden`, `frozen`, `widths`, `chips`,
+  `chipSettings`, `types`, `markdown`, `formulas`, `summaries`…); column
+  settings are keyed by column name, column filters by position counting from
+  0. Values are checked like a saved view: anything it can't use is dropped,
+  unknown keys are ignored, and front matter that can't be read, or holds
+  nothing of csvhaus, is ignored with a note while the CSV opens as usual. The
+  CSV text stays the document: the Text tab shows CSV and YAML sub-tabs for a
+  CSVY file, the CSV one editable as always, the YAML one read-only and
+  following the view as it changes. The last SQL query isn't in it.
+- **Text tab** with the raw CSV (for a CSVY file, a YAML sub-tab next to it) in a [CodeMirror](https://codemirror.net)
   editor: find, replace and replace all (⌘F, ⌘⌥F) with match case, regex and
   whole word; paste, copy, clear, open from file. Edits in either tab show up
   in the other, and a file's line endings are kept as they are. The editor is
@@ -215,6 +234,11 @@ with the first Markdown column.
 Sorting and filtering only change the view: a CSV download writes rows in
 file order; use Current view for the rows as shown. Files over about 1 MB are not saved to `localStorage`, so they are gone
 after a reload.
+
+The view of the open file is kept in `localStorage` under `csvhaus:view` (see
+`saveView` in `App.vue`). Anything new kept there per file must also go into
+CSVY: written in `csvy.js` (`toMeta`), read back in `fromMeta` and checked in
+`validView`.
 
 ## Development
 
@@ -245,6 +269,7 @@ src/
   chips.js                  chip colours for common words, multi-select lists
   types.js                  field types: read, write, check and convert cell text in a column's format
   svg.js                    draw the grid as SVG for Copy as SVG
+  csvy.js                   CSVY: split off YAML front matter, view ⇄ front matter, js-yaml read/write (lazy)
   editor.js                 CodeMirror setup for the Text tab: search panel, theme, line endings
   sql.js                    Run SQL: AlaSQL over the parsed rows, example queries, SQL editor (lazy)
   markdown.js               Markdown cells: marked's tokens built into safe DOM nodes, plain text for SVG (lazy)
@@ -261,7 +286,7 @@ src/
     ColumnsMenu.vue         the Hide columns dropdown
     DownloadMenu.vue        the Download dropdown: one item per option (App.vue's DOWNLOADS), each with a note
     FilterMenu.vue          the Filter dropdown: column conditions joined by AND / OR
-    TextPane.vue            Text tab toolbar around the editor
+    TextPane.vue            Text tab toolbar around the editor; CSV / YAML sub-tabs for CSVY
     SqlDialog.vue           the Run SQL popup: examples, editor, results table
 ```
 

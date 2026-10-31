@@ -1,0 +1,90 @@
+// CSVY: the CSV text after a YAML front matter block holding the view (csvhaus:view in App.vue)
+// and the settings that go with it. The YAML library is only fetched when one is read or written.
+
+// `---`, the YAML, `---`, each on a line of its own, at the very start.
+const FRONT_MATTER = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/
+
+/** { yaml, csv } when the text starts with a front matter block, else null. */
+export function splitFrontMatter(text) {
+  const m = FRONT_MATTER.exec(text)
+  return m ? { yaml: m[1] ?? '', csv: text.slice(m[0].length) } : null
+}
+
+const yamlLib = () => import('js-yaml')
+const isMap = (x) => !!x && typeof x === 'object' && !Array.isArray(x)
+const entries = (x) => (isMap(x) ? Object.entries(x) : [])
+
+/**
+ * The front matter for a view as App saves it ({ filter, rules, columns }) and its settings
+ * ({ header, delimiter, zoom, rowHeight }). Key names are part of the format: keep them.
+ */
+export function toMeta({ filter = '', rules = [], columns: c = {} }, { header, delimiter, zoom, rowHeight }) {
+  return {
+    version: 1,
+    header,
+    // Only when set by hand; without it the delimiter is detected.
+    ...(delimiter ? { delimiter } : {}),
+    zoom,
+    rowHeight,
+    quickFilter: filter,
+    // column: the column's position, counting from 0.
+    filters: rules.map(({ column, op, value, join }) => ({ column, op, value, join })),
+    sort: c.sort ? { column: c.sort.title, direction: c.sort.dir } : null,
+    hidden: c.hidden ?? [],
+    frozen: c.frozen ?? null,
+    widths: Object.fromEntries(c.widths ?? []),
+    chips: c.chips ?? [],
+    chipSettings: Object.fromEntries(c.chipSettings ?? []),
+    types: Object.fromEntries(c.types ?? []),
+    markdown: c.markdown ?? [],
+    formulas: (c.formulas ?? []).map(({ name, formula, after, format }) => ({ name, formula, after, format })),
+    summaries: Object.fromEntries(c.summaries ?? []),
+  }
+}
+
+const KEYS = Object.keys(toMeta({}, { delimiter: ',' }))
+
+/**
+ * Back from front matter to { view, settings } in the shapes toMeta takes, unchecked: App checks
+ * them as it checks a stored view. null when there is nothing of csvhaus in it.
+ */
+export function fromMeta(m) {
+  if (!isMap(m) || !KEYS.some((k) => k !== 'version' && k in m)) return null
+  const list = (x) => (Array.isArray(x) ? x : [])
+  return {
+    view: {
+      filter: m.quickFilter,
+      rules: list(m.filters),
+      columns: {
+        hidden: m.hidden,
+        chips: m.chips,
+        markdown: m.markdown,
+        chipSettings: entries(m.chipSettings),
+        types: entries(m.types),
+        widths: entries(m.widths),
+        frozen: m.frozen,
+        formulas: m.formulas,
+        summaries: entries(m.summaries),
+        sort: isMap(m.sort) ? { title: m.sort.column, dir: m.sort.direction } : null,
+      },
+    },
+    settings: { header: m.header, delimiter: m.delimiter, zoom: m.zoom, rowHeight: m.rowHeight },
+  }
+}
+
+/** The front matter's YAML as an object; throws when it can't be read. */
+export async function readYaml(yaml) {
+  const { load } = await yamlLib()
+  return load(yaml)
+}
+
+/** The meta as YAML, ending in a newline. */
+export async function toYaml(meta) {
+  const { dump } = await yamlLib()
+  return dump(meta, { lineWidth: -1, noRefs: true })
+}
+
+/** A CSVY file: the front matter, then the CSV text exactly as it is. */
+export async function writeCsvy(meta, csv) {
+  return `---\n${await toYaml(meta)}---\n${csv}`
+}

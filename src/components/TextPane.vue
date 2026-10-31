@@ -1,12 +1,29 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { toYaml } from '../csvy.js'
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
   // Parse problem from App; '' while the text reads cleanly.
   error: { type: String, default: '' },
+  // The CSVY front matter (csvy.js toMeta) when the file is CSVY, else null: then the tab has CSV and YAML sub-tabs.
+  meta: { type: Object, default: null },
 })
 const emit = defineEmits(['update:modelValue', 'open-file', 'show-table'])
+
+// 'csv' for the editor, 'yaml' for the front matter, read-only and following the view.
+const sub = ref('csv')
+const showYaml = computed(() => !!props.meta && sub.value === 'yaml')
+const yaml = ref('')
+watch(
+  [showYaml, () => props.meta],
+  async ([show, meta]) => {
+    if (!show) return
+    // A newer meta may have come while loading.
+    if (meta === props.meta) yaml.value = await toYaml(meta)
+  },
+  { immediate: true }
+)
 
 // Local, transient message (clipboard failures) — takes precedence over the parse error.
 const notice = ref('')
@@ -31,7 +48,7 @@ const paste = async () => {
 
 const copy = async () => {
   try {
-    await navigator.clipboard.writeText(props.modelValue)
+    await navigator.clipboard.writeText(showYaml.value ? yaml.value : props.modelValue)
   } catch {
     notice.value = 'Copy failed'
   }
@@ -47,6 +64,7 @@ watch(
 // browser's own find (which only sees the lines on screen). Inside the editor
 // its keymap handles them.
 function onKeydown(e) {
+  if (showYaml.value) return
   if (!editor || !(e.metaKey || e.ctrlKey) || e.code !== 'KeyF') return
   if (e.target.closest?.('.cm-editor')) return
   e.preventDefault()
@@ -74,21 +92,43 @@ onUnmounted(() => {
 <template>
   <div class="pane">
     <div class="bar">
-      <button @click="paste">Paste</button>
-      <button @click="copy">Copy</button>
-      <span class="div" />
-      <button @click="set('')">Clear</button>
-      <button @click="emit('open-file')">Open file…</button>
-      <span class="div" />
-      <button title="Find (⌘F)" @click="editor?.openSearch()">Find</button>
-      <button title="Find and replace (⌘⌥F)" @click="editor?.openReplace()">Replace</button>
-      <span class="div" />
-      <button class="primary" @click="emit('show-table')">Show in table</button>
-      <div class="spacer" />
-      <div v-if="message" class="error"><span class="dot" />{{ message }}</div>
-      <div v-else-if="valid" class="ok"><span class="tick" />Valid CSV</div>
+      <template v-if="meta">
+        <div class="sub" role="tablist" aria-label="Part of the CSVY file">
+          <button role="tab" :aria-selected="sub === 'csv'" :class="{ on: sub === 'csv' }" @click="sub = 'csv'">
+            CSV
+          </button>
+          <button role="tab" :aria-selected="sub === 'yaml'" :class="{ on: sub === 'yaml' }" @click="sub = 'yaml'">
+            YAML
+          </button>
+        </div>
+        <span class="div" />
+      </template>
+      <template v-if="showYaml">
+        <button @click="copy">Copy</button>
+        <span class="div" />
+        <button class="primary" @click="emit('show-table')">Show in table</button>
+        <div class="spacer" />
+        <div v-if="notice" class="error"><span class="dot" />{{ notice }}</div>
+        <div v-else class="ok">Read-only · the view settings, as they are now</div>
+      </template>
+      <template v-else>
+        <button @click="paste">Paste</button>
+        <button @click="copy">Copy</button>
+        <span class="div" />
+        <button @click="set('')">Clear</button>
+        <button @click="emit('open-file')">Open file…</button>
+        <span class="div" />
+        <button title="Find (⌘F)" @click="editor?.openSearch()">Find</button>
+        <button title="Find and replace (⌘⌥F)" @click="editor?.openReplace()">Replace</button>
+        <span class="div" />
+        <button class="primary" @click="emit('show-table')">Show in table</button>
+        <div class="spacer" />
+        <div v-if="message" class="error"><span class="dot" />{{ message }}</div>
+        <div v-else-if="valid" class="ok"><span class="tick" />Valid CSV</div>
+      </template>
     </div>
-    <div ref="host" class="editor" />
+    <pre v-if="showYaml" class="yaml" aria-label="YAML front matter" tabindex="0">{{ yaml }}</pre>
+    <div v-show="!showYaml" ref="host" class="editor" />
   </div>
 </template>
 
@@ -122,6 +162,24 @@ onUnmounted(() => {
 .dot { flex: none; width: 10px; height: 10px; background: var(--red); }
 .ok { display: flex; align-items: center; gap: 8px; color: var(--muted-2); font-size: 13px; }
 .tick { flex: none; width: 10px; height: 10px; background: var(--blue); border-radius: 50%; }
+.sub { display: flex; border: 1px solid var(--edge); }
+.bar .sub button { padding: 4px 12px; font-size: 13px; font-weight: 600; letter-spacing: 0.02em; }
+.bar .sub button + button { border-left: 1px solid var(--line); }
+.bar .sub button.on { background: var(--fill); color: var(--fill-ink); }
+.yaml {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  overflow: auto;
+  padding: 12px 20px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre;
+}
+.yaml:focus { outline: none; }
 .editor {
   display: flex;
   flex: 1;

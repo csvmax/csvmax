@@ -95,7 +95,7 @@ const props = defineProps({
   scale: { type: Number, default: 1 },
   // Most lines a cell shows. At 1 text stays on one line; above it, long text wraps.
   lines: { type: Number, default: 1 },
-  // Hidden, chips, chip settings, Markdown, typed, sized, frozen, formula and summarized columns from last time, as the view event gives them. Read once, when mounted.
+  // Hidden, chips, chip settings, Markdown, typed, sized, frozen, formula and summarized columns and the sort from last time, as the view event gives them. Read once, when mounted.
   saved: { type: Object, default: null },
 })
 const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view'])
@@ -126,16 +126,11 @@ const markdown = new Set()
 // Name → summary function (summary.js) shown under the column, kept the same way.
 // None is no entry.
 const summaries = new Map()
-for (const title of props.saved?.hidden ?? []) hidden.add(title)
-for (const [title, fn] of props.saved?.summaries ?? []) summaries.set(title, fn)
-for (const title of props.saved?.markdown ?? []) markdown.add(title)
-for (const [title, type] of props.saved?.types ?? []) fieldTypes.set(title, type)
-for (const title of props.saved?.chips ?? []) chips.add(title)
-for (const [title, settings] of props.saved?.chipSettings ?? []) chipSettings.set(title, settings)
-for (const [title, width] of props.saved?.widths ?? []) widths.set(title, width)
 // Name of the last frozen column: it and every column left of it stay put when
 // scrolling sideways. Null for none. Kept the same way.
-let frozenTo = props.saved?.frozen ?? null
+let frozenTo = null
+// { title, dir } of the sorted column, or null for file order. Kept the same way.
+let sortBy = null
 // Fields in order as last reported, so a move can tell where its column came from.
 let order = []
 // Field → (value → colour) for chips columns; worked out when first needed
@@ -157,7 +152,7 @@ const deduping = ref(null)
 // are shown; after is the name of the column to their left, null for first.
 // Kept across rebuilds like hidden columns; App clears them when another file is opened.
 // def.format, when set, is how number or date results are shown: a types.js type.
-let formulaDefs = (props.saved?.formulas ?? []).map((f) => ({ ...f }))
+let formulaDefs = []
 // Field (f0, f1…) → { def, compiled, inputs, problems, type } for this build:
 // compiled is formula.js's compile(), inputs the fields it reads, problems
 // shown text → message for its error cells, type its results' kind (resultType).
@@ -175,6 +170,28 @@ const formulaEditing = ref(null)
 // Until then those columns show their text as it is.
 let markdownLib = null
 let markdownLoad = null
+
+/** Take on a view as the view event gives it, forgetting the one before. Takes effect on the next build. */
+function restore(view) {
+  hidden.clear()
+  chips.clear()
+  markdown.clear()
+  chipSettings.clear()
+  fieldTypes.clear()
+  widths.clear()
+  summaries.clear()
+  for (const title of view?.hidden ?? []) hidden.add(title)
+  for (const [title, fn] of view?.summaries ?? []) summaries.set(title, fn)
+  for (const title of view?.markdown ?? []) markdown.add(title)
+  for (const [title, type] of view?.types ?? []) fieldTypes.set(title, type)
+  for (const title of view?.chips ?? []) chips.add(title)
+  for (const [title, settings] of view?.chipSettings ?? []) chipSettings.set(title, settings)
+  for (const [title, width] of view?.widths ?? []) widths.set(title, width)
+  frozenTo = view?.frozen ?? null
+  sortBy = view?.sort ?? null
+  formulaDefs = (view?.formulas ?? []).map((f) => ({ ...f }))
+}
+restore(props.saved)
 
 const fieldsInOrder = () =>
   table.getColumns().map((c) => c.getField()).filter((f) => titles.has(f))
@@ -835,6 +852,7 @@ function relabel(deleted = []) {
 /** A renamed column keeps its settings. */
 function retitle(from, to) {
   if (frozenTo === from) frozenTo = to
+  if (sortBy?.title === from) sortBy = { ...sortBy, title: to }
   if (hidden.delete(from)) hidden.add(to)
   if (chips.delete(from)) chips.add(to)
   if (markdown.delete(from)) markdown.add(to)
@@ -1197,6 +1215,7 @@ const emitView = () =>
     frozen: frozenTo,
     formulas: formulaView(),
     summaries: [...summaries],
+    sort: sortBy,
   })
 
 /** Give the columns the user sized their widths back, after a build. */
@@ -2665,6 +2684,9 @@ function build() {
       if (summaries.has(titles.get(field)) && !col._column.widthFixed) refit(col)
     }
     applyFreeze()
+    // The sort from last time, if its column is still there.
+    const sortField = sortBy && fieldsInOrder().find((f) => titles.get(f) === sortBy.title)
+    if (sortField) table.setSort(sortField, sortBy.dir)
     applyFilter()
     report()
     emitColumns()
@@ -2697,7 +2719,12 @@ function build() {
     const s = sorters[0]
     sorted = !!s
     host.value.classList.toggle('rows-movable', !sorted)
-    emit('sort', s ? { title: titles.get(s.field) ?? '', dir: s.dir } : null)
+    const next = s ? { title: titles.get(s.field) ?? '', dir: s.dir } : null
+    emit('sort', next)
+    // Until built, a sort is the one being restored.
+    if (!ready || (next?.title === sortBy?.title && next?.dir === sortBy?.dir)) return
+    sortBy = next
+    emitView()
   })
   table.on('rowAdded', () => {
     fitRowHeader()
@@ -2797,18 +2824,11 @@ defineExpose({
   showAllColumns,
   /** A column's distinct non-empty values in natural order, for filter suggestions. */
   columnValues: (field) => (table && ready ? columnValues(table, field).map(([value]) => value) : []),
-  /** Forget hidden, chip (and chip settings), Markdown, typed, sized, frozen, formula and summarized columns, for a newly opened file. Takes effect on the next build. */
-  resetColumns: () => {
-    hidden.clear()
-    chips.clear()
-    markdown.clear()
-    chipSettings.clear()
-    fieldTypes.clear()
-    widths.clear()
-    frozenTo = null
-    formulaDefs = []
-    summaries.clear()
-  },
+  /**
+   * Forget hidden, chip (and chip settings), Markdown, typed, sized, frozen, formula and summarized columns and the sort,
+   * for a newly opened file, or take on the view it came with. Takes effect on the next build.
+   */
+  resetColumns: (view = null) => restore(view),
   /**
    * Formula columns' names and the text their cells show, row by row in file
    * order, for Run SQL. Error cells are blank there.

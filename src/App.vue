@@ -9,6 +9,7 @@ import { DELIMITERS, delimiterName, parse, serialize } from './csv.js'
 import { mode, modeLabel, cycleTheme } from './theme.js'
 import { fieldType } from './types.js'
 import { isSummary } from './summary.js'
+import { splitFrontMatter, toMeta, fromMeta, readYaml, writeCsvy } from './csvy.js'
 
 // Loaded with its SQL engine the first time it opens.
 const SqlDialog = defineAsyncComponent(() => import('./components/SqlDialog.vue'))
@@ -19,8 +20,10 @@ const HEADER_KEY = 'csvhaus:header'
 const DELIMITER_KEY = 'csvhaus:delimiter'
 const ZOOM_KEY = 'csvhaus:zoom'
 const LINES_KEY = 'csvhaus:lines'
-// How the open file is being looked at: filters, and hidden, chip (with their settings), Markdown, typed, sized, frozen, formula and summarized columns.
-// Opening another file starts afresh; zoom and row height carry over.
+// 'true' while the open file came as CSVY: the Text tab then shows its YAML too.
+const CSVY_KEY = 'csvhaus:csvy'
+// How the open file is being looked at: filters, the sort, and hidden, chip (with their settings), Markdown, typed, sized, frozen, formula and summarized columns.
+// Opening another file starts afresh (a CSVY file brings its own); zoom and row height carry over.
 const VIEW_KEY = 'csvhaus:view'
 // Grid zoom steps; 1 is 100%.
 const ZOOMS = [0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2]
@@ -58,13 +61,18 @@ const storedZoom = Number(load(ZOOM_KEY))
 const zoom = ref(ZOOMS.includes(storedZoom) ? storedZoom : 1)
 const storedLines = Number(load(LINES_KEY))
 const lines = ref(ROW_HEIGHTS.some((r) => r.lines === storedLines) ? storedLines : 1)
+const csvy = ref(load(CSVY_KEY) === 'true')
 
-/** The stored view, with anything malformed dropped: it is only ever a convenience. */
 function loadView() {
-  let v
   try {
-    v = JSON.parse(load(VIEW_KEY))
-  } catch {}
+    return validView(JSON.parse(load(VIEW_KEY)))
+  } catch {
+    return {}
+  }
+}
+
+/** A stored or CSVY view, with anything malformed dropped: it is only ever a convenience. */
+function validView(v) {
   if (!v || typeof v !== 'object') return {}
   const str = (x) => typeof x === 'string'
   const list = (x) => (Array.isArray(x) ? x : [])
@@ -103,6 +111,11 @@ function loadView() {
         .map((f) => ({ name: f.name, formula: f.formula, format: fieldType(f.format), after: str(f.after) ? f.after : null })),
       // [name, function] for the summary row (summary.js); only shown, never in the file. Older views have none.
       summaries: list(v.columns?.summaries).filter((c) => Array.isArray(c) && str(c[0]) && isSummary(c[1])),
+      // { title, dir } of the sorted column, or null for file order. Older views have none.
+      sort:
+        str(v.columns?.sort?.title) && ['asc', 'desc'].includes(v.columns.sort.dir)
+          ? { title: v.columns.sort.title, dir: v.columns.sort.dir }
+          : null,
     },
   }
 }
@@ -125,8 +138,19 @@ const columns = ref([])
 
 // Stored filters wait for the table: they name columns by position, the table by field.
 let savedRules = savedView.rules
-// The table's part of the view ({ hidden, chips, markdown, chipSettings, types, widths, frozen, formulas, summaries }), as it last reported it.
+// The table's part of the view ({ hidden, chips, markdown, chipSettings, types, widths, frozen, formulas, summaries, sort }), as it last reported it.
 let columnView = savedView.columns
+// The view as last saved, { filter, rules, columns }, for the CSVY front matter.
+const viewState = shallowRef({ filter: filter.value, rules: savedRules ?? [], columns: columnView ?? {} })
+// The CSVY front matter for the open file as it is now viewed.
+const meta = computed(() =>
+  toMeta(viewState.value, {
+    header: header.value,
+    delimiter: delimiter.value,
+    zoom: zoom.value,
+    rowHeight: ROW_HEIGHTS.find((r) => r.lines === lines.value).label.toLowerCase(),
+  })
+)
 
 // A column that is gone takes its filters with it.
 watch(columns, (cols) => {
@@ -208,19 +232,19 @@ function flushTable() {
   persist()
 }
 
+// Everything kept here per file is also written to and read from CSVY front matter (csvy.js toMeta and
+// fromMeta, then validView): new per-file view state must be added there too.
 function saveView() {
   const cols = columns.value
-  save(
-    VIEW_KEY,
-    JSON.stringify({
-      filter: filter.value,
-      // By position: fields are renumbered whenever the table is rebuilt.
-      rules: rules.value
-        .map(({ id, field, ...r }) => ({ ...r, column: cols.findIndex((c) => c.field === field) }))
-        .filter((r) => r.column >= 0),
-      columns: columnView,
-    })
-  )
+  viewState.value = {
+    filter: filter.value,
+    // By position: fields are renumbered whenever the table is rebuilt.
+    rules: rules.value
+      .map(({ id, field, ...r }) => ({ ...r, column: cols.findIndex((c) => c.field === field) }))
+      .filter((r) => r.column >= 0),
+    columns: columnView,
+  }
+  save(VIEW_KEY, JSON.stringify(viewState.value))
 }
 watch([filter, rules], saveView, { deep: true })
 
@@ -229,31 +253,64 @@ function onView(view) {
   saveView()
 }
 
-/** Replace everything with a newly opened or pasted document. */
-function loadText(content, fileName = '') {
+/**
+ * Replace everything with a newly opened or pasted document. Its front matter, when it is CSVY,
+ * brings the view and settings back; without one the view starts afresh.
+ */
+async function loadText(content, fileName = '') {
+  content = content.replace(/^﻿/, '')
+  const front = splitFrontMatter(content)
+  let restored = null
+  let notice = ''
+  if (front) {
+    try {
+      restored = fromMeta(await readYaml(front.yaml))
+      if (!restored) notice = 'Ignored the YAML front matter: it has no csvhaus settings.'
+    } catch {
+      notice = 'Ignored the YAML front matter: it could not be read.'
+    }
+  }
   clearTimeout(tableTimer)
   tablePending = false
-  text.value = content.replace(/^﻿/, '')
+  text.value = front ? front.csv : content
   name.value = fileName
   edited.value = false
-  filter.value = ''
+  csvy.value = !!front
+  save(CSVY_KEY, String(csvy.value))
+  const view = restored ? validView(restored.view) : {}
+  if (restored) restoreSettings(restored.settings)
+  filter.value = view.filter ?? ''
   rules.value = []
-  savedRules = null
-  columnView = {}
+  savedRules = view.rules ?? null
+  columnView = view.columns ?? {}
   saveView()
-  table.value?.resetColumns()
+  table.value?.resetColumns(view.columns)
   tab.value = 'table'
   applyText()
   persist()
+  if (notice && !parseError.value) parseError.value = notice
+}
+
+/** Header row, delimiter, zoom and row height from CSVY front matter; ones that aren't valid stay as they are. */
+function restoreSettings(s) {
+  if (typeof s.header === 'boolean') save(HEADER_KEY, String((header.value = s.header)))
+  const d = s.delimiter ?? ''
+  if (DELIMITERS.some((x) => x.value === d)) save(DELIMITER_KEY, (delimiter.value = d))
+  if (ZOOMS.includes(s.zoom)) save(ZOOM_KEY, String((zoom.value = s.zoom)))
+  const r = ROW_HEIGHTS.find((r) => r.label.toLowerCase() === s.rowHeight)
+  if (r) save(LINES_KEY, String((lines.value = r.lines)))
 }
 
 async function openFile(file) {
   if (!file) return
+  let content
   try {
-    loadText(await file.text(), file.name)
+    content = await file.text()
   } catch {
     parseError.value = `Could not read ${file.name}. Try opening it again.`
+    return
   }
+  await loadText(content, file.name)
 }
 
 function onFileInput(e) {
@@ -263,21 +320,25 @@ function onFileInput(e) {
 }
 
 async function pasteDocument() {
+  let content
   try {
-    loadText(await navigator.clipboard.readText())
+    content = await navigator.clipboard.readText()
   } catch {
     parseError.value = 'Clipboard not available. Paste into the Text tab instead.'
+    return
   }
+  await loadText(content)
 }
 
-// The Download menu, one entry per option: file() gives the text to save and its name (from the
-// open file's, or data.csv / data.tsv), with the table's edits already settled into text.
+// The Download menu, one entry per option: file() gives the text to save, its name (from the
+// open file's, or data.csv / data.tsv) and optionally its MIME type, with the table's edits already
+// settled into text. It may return a promise.
 const DOWNLOADS = [
   {
     id: 'csv',
     title: 'CSV',
     note: 'The file itself: every row in file order, every column. No formula columns, summaries or view settings.',
-    file: (base, ext) => ({ text: text.value, name: name.value || `${base}${ext}` }),
+    file: (base, ext) => ({ text: text.value, name: csvy.value || !name.value ? `${base}${ext}` : name.value }),
   },
   {
     id: 'view',
@@ -285,14 +346,25 @@ const DOWNLOADS = [
     note: 'Filtered rows as sorted, visible columns as ordered, formulas as shown. No hidden columns or summary.',
     file: (base, ext) => ({ text: serialize(table.value.toViewRows(), dialect.value), name: `${base}-view${ext}` }),
   },
+  {
+    id: 'csvy',
+    title: 'CSVY',
+    note: 'The full CSV plus every view setting, in YAML front matter. Reopen it in csvhaus to get everything back.',
+    file: async (base) => ({
+      text: await writeCsvy(meta.value, text.value),
+      name: `${base}.csvy`,
+      type: 'application/x-csvy',
+    }),
+  },
 ]
 
-function download(id) {
+async function download(id) {
   flushTable()
   const tsv = dialect.value.delimiter === '\t'
-  const [, base = 'data', ext = tsv ? '.tsv' : '.csv'] = name.value.match(/^(.+?)(\.[^.]*)?$/) ?? []
-  const file = DOWNLOADS.find((d) => d.id === id).file(base, ext)
-  const blob = new Blob([file.text], { type: tsv ? 'text/tab-separated-values' : 'text/csv' })
+  const [, base = 'data', own] = name.value.match(/^(.+?)(\.[^.]*)?$/) ?? []
+  const ext = own && !/^\.csvy$/i.test(own) ? own : tsv ? '.tsv' : '.csv'
+  const file = await DOWNLOADS.find((d) => d.id === id).file(base, ext)
+  const blob = new Blob([file.text], { type: file.type ?? (tsv ? 'text/tab-separated-values' : 'text/csv') })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
   a.download = file.name
@@ -452,6 +524,7 @@ applyText()
       v-if="tab === 'text'"
       :model-value="text"
       :error="parseError"
+      :meta="csvy ? meta : null"
       @update:model-value="onText"
       @open-file="fileInput.click()"
       @show-table="showTab('table')"
@@ -578,7 +651,7 @@ applyText()
     <input
       ref="fileInput"
       type="file"
-      accept=".csv,.tsv,.tab,.txt,text/csv,text/tab-separated-values,text/plain"
+      accept=".csv,.tsv,.tab,.txt,.csvy,text/csv,text/tab-separated-values,text/plain"
       aria-label="Choose a CSV file"
       hidden
       @change="onFileInput"
