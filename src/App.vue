@@ -17,7 +17,7 @@ const HEADER_KEY = 'csvhaus:header'
 const DELIMITER_KEY = 'csvhaus:delimiter'
 const ZOOM_KEY = 'csvhaus:zoom'
 const LINES_KEY = 'csvhaus:lines'
-// How the open file is being looked at: filters, and hidden, chip (with their settings), typed, sized, frozen and formula columns.
+// How the open file is being looked at: filters, and hidden, chip (with their settings), Markdown, typed, sized, frozen and formula columns.
 // Opening another file starts afresh; zoom and row height carry over.
 const VIEW_KEY = 'csvhaus:view'
 // Grid zoom steps; 1 is 100%.
@@ -74,6 +74,8 @@ function loadView() {
     columns: {
       hidden: list(v.columns?.hidden).filter(str),
       chips: list(v.columns?.chips).filter(str),
+      // Names of columns rendered as Markdown; only the source goes into the file. Older views have none.
+      markdown: list(v.columns?.markdown).filter(str),
       // [name, { multi, dictionary: string[] | null, strict }]; only the cell text goes into the file.
       chipSettings: list(v.columns?.chipSettings)
         .filter((c) => Array.isArray(c) && str(c[0]) && c[1] && typeof c[1] === 'object')
@@ -119,7 +121,7 @@ const columns = ref([])
 
 // Stored filters wait for the table: they name columns by position, the table by field.
 let savedRules = savedView.rules
-// The table's part of the view ({ hidden, chips, chipSettings, types, widths, frozen, formulas }), as it last reported it.
+// The table's part of the view ({ hidden, chips, markdown, chipSettings, types, widths, frozen, formulas }), as it last reported it.
 let columnView = savedView.columns
 
 // A column that is gone takes its filters with it.

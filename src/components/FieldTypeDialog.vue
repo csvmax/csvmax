@@ -10,6 +10,8 @@ const props = defineProps({
   settings: { type: Object, default: null },
   // Whether it shows as chips now: a typed column doesn't.
   chips: { type: Boolean, default: false },
+  // Whether it renders as Markdown now: a typed column doesn't either.
+  markdown: { type: Boolean, default: false },
   // type → what applying it would do to the cells: { changed, failed, samples: [[from, to]], bad: [text] }.
   preview: { type: Function, required: true },
 })
@@ -58,6 +60,7 @@ onMounted(() => dialog.value.showModal())
           </p>
         </template>
         <p v-if="field && chips" class="muted">The column stops showing as chips.</p>
+        <p v-if="field && markdown" class="muted">The column stops rendering Markdown.</p>
       </div>
 
       <p class="note">The file holds the cells' text as shown. The type decides how cells are typed, checked and sorted, and is kept in this browser.</p>

@@ -13,6 +13,8 @@ fetched when the Text tab is first opened, [AlaSQL](https://alasql.org)
 for Run SQL another 120 KB, fetched when that is first opened, and
 [Jexl](https://github.com/TomFrost/Jexl) with [Formula.js](https://formulajs.info)
 for formula columns another 54 KB, fetched with the first formula column.
+[marked](https://marked.js.org) for Markdown columns is another 16 KB, fetched
+with the first Markdown column.
 
 ## Features
 
@@ -91,6 +93,19 @@ for formula columns another 54 KB, fetched with the first formula column.
   choosing one turns the other off. Types are part of the view like chip
   settings, follow a column when it is renamed or moved, and reset when another
   file is opened.
+- **Markdown**: "Render as Markdown" in a header's right-click menu shows a
+  column's cells as Markdown: bold, italic, strikethrough, inline code, links,
+  lists, headings and line breaks. Rows keep their height (on one line, a
+  cell's blocks run on with an ellipsis); hover a cut-off cell to see all of it
+  rendered. The file only ever holds the Markdown source: the editor shows it
+  (Shift+Enter for a new line), and search, the quick filter, column filters,
+  sorting and Run SQL all work on it. Copy as SVG draws the text without the
+  syntax. Nothing in a cell can reach the page: raw HTML shows as text, images
+  are never loaded (their alt text shows, or their address as a link), and
+  links only go to http, https and mailto addresses, in a new tab. A column is
+  Markdown, chips or typed: choosing one turns the others off. Like types, the
+  setting is part of the view, follows a column when it is renamed or moved,
+  and resets when another file is opened.
 - **Formula columns**: "Insert formula column…" in a header's right-click
   menu adds a column worked out from each row, like `Price * Qty`. Name columns
   as they are, or in braces when the name has spaces or other characters:
@@ -192,12 +207,13 @@ src/
   svg.js                    draw the grid as SVG for Copy as SVG
   editor.js                 CodeMirror setup for the Text tab: search panel, theme, line endings
   sql.js                    Run SQL: AlaSQL over the parsed rows, example queries, SQL editor (lazy)
+  markdown.js               Markdown cells: marked's tokens built into safe DOM nodes, plain text for SVG (lazy)
   formula.js                formula columns: Jexl + Formula.js, column references, results and their types (lazy)
   theme.js                  auto/light/dark, persisted
   style.css                 CSS-variable palette for both themes
   table.css                 Tabulator restyled with that palette
   components/
-    CsvTable.vue            the Tabulator table: editors, chips, typed and formula columns, invalid cells, menus, rename, move, freeze, filter, zoom, visibility, row ticks and drag
+    CsvTable.vue            the Tabulator table: editors, chips, Markdown, typed and formula columns, invalid cells, menus, rename, move, freeze, filter, zoom, visibility, row ticks and drag
     ChipSettings.vue        the Chip settings dialog: single/multi-select, dictionary
     FieldTypeDialog.vue     the Field type dialog: type, format, what applying it changes
     FormatFields.vue        a type's format settings with an example, for that dialog and the formula one

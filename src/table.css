@@ -114,6 +114,43 @@
   overflow-wrap: anywhere;
 }
 
+/* Markdown cells (.cell-md) and their hover view (.md-tip): headings and lists
+   keep the cell's size and line height, so a row is as tall as plain text
+   would make it. Up to --row-lines lines show; on one line, blocks run on and
+   end in an ellipsis. */
+.md :is(p, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, pre) {
+  margin: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+.md :is(h1, h2, h3, h4, h5, h6) { font-weight: 700; }
+.md :is(ul, ol) { padding-left: 1.5em; }
+.md blockquote { padding-left: 0.8em; border-left: 2px solid var(--line); color: var(--muted-2); }
+.md code { padding: 0 0.25em; background: var(--hover); font: inherit; }
+.md pre { white-space: pre-wrap; }
+.md pre code { padding: 0; background: none; }
+.md hr { margin: 0.4em 0; border: none; border-top: 1px solid var(--line); }
+.md a { color: var(--blue); text-decoration: underline; }
+[data-theme='dark'] .md a { color: #8fb0ef; }
+.tabulator-row .tabulator-cell .cell-md {
+  max-height: calc(var(--row-lines, 1) * 18px * var(--gs, 1));
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tabulator-row .tabulator-cell .cell-md.one-line {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cell-md.one-line * { display: inline; }
+.cell-md.one-line :is(ul, ol, blockquote) { padding-left: 0; border: none; }
+.cell-md.one-line li + li::before { content: ' · '; }
+.cell-md.one-line hr { display: none; }
+.tabulator-tooltip .md-tip { white-space: normal; }
+.md-tip :is(p, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, pre) + * { margin-top: 0.4em; }
+.md-tip h1 { font-size: 1.3em; }
+.md-tip h2 { font-size: 1.15em; }
+
 /* Row numbers. */
 .tabulator-row .tabulator-cell.tabulator-row-header {
   border-right: 1px solid var(--line);

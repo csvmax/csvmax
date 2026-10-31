@@ -20,6 +20,7 @@
     "@lezer/highlight": "^1.2.5",
     "alasql": "4.10.0",
     "jexl": "^2.3.0",
+    "marked": "^18.1.2",
     "papaparse": "^5.5.3",
     "tabulator-tables": "^6.6.1",
     "vue": "^3.5.13"

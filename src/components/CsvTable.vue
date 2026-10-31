@@ -88,7 +88,7 @@ const props = defineProps({
   scale: { type: Number, default: 1 },
   // Most lines a cell shows. At 1 text stays on one line; above it, long text wraps.
   lines: { type: Number, default: 1 },
-  // Hidden, chips, chip settings, typed, sized, frozen and formula columns from last time, as the view event gives them. Read once, when mounted.
+  // Hidden, chips, chip settings, Markdown, typed, sized, frozen and formula columns from last time, as the view event gives them. Read once, when mounted.
   saved: { type: Object, default: null },
 })
 const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view'])
@@ -113,7 +113,11 @@ const widths = new Map()
 // Name → type, { type, ...settings } (types.js), for typed columns; Text columns
 // have none. Kept the same way. A typed column is never shown as chips.
 const fieldTypes = new Map()
+// Names of columns whose cells render as Markdown, kept the same way. A column
+// is Markdown, chips or typed: turning one on turns the others off.
+const markdown = new Set()
 for (const title of props.saved?.hidden ?? []) hidden.add(title)
+for (const title of props.saved?.markdown ?? []) markdown.add(title)
 for (const [title, type] of props.saved?.types ?? []) fieldTypes.set(title, type)
 for (const title of props.saved?.chips ?? []) chips.add(title)
 for (const [title, settings] of props.saved?.chipSettings ?? []) chipSettings.set(title, settings)
@@ -151,6 +155,10 @@ let formulaLoad = null
 const formulaReady = ref(false)
 // The open formula dialog: { field (null for a new column), anchor, name, formula, focus }, or null.
 const formulaEditing = ref(null)
+// markdown.js once loaded; it is fetched with the first Markdown column.
+// Until then those columns show their text as it is.
+let markdownLib = null
+let markdownLoad = null
 
 const fieldsInOrder = () =>
   table.getColumns().map((c) => c.getField()).filter((f) => titles.has(f))
@@ -160,7 +168,8 @@ const csvFields = () => fieldsInOrder().filter((f) => !isFormula(f))
 
 /** A file column's type (types.js), or null for Text. */
 const typeOf = (field) => (isFormula(field) ? null : fieldTypes.get(titles.get(field)) ?? null)
-const isChips = (field) => !isFormula(field) && !typeOf(field) && chips.has(titles.get(field))
+const isMarkdown = (field) => !isFormula(field) && !typeOf(field) && markdown.has(titles.get(field))
+const isChips = (field) => !isFormula(field) && !typeOf(field) && !isMarkdown(field) && chips.has(titles.get(field))
 const settingsOf = (field) => chipSettings.get(titles.get(field)) ?? CHIP_DEFAULTS
 
 // --- Cells ---------------------------------------------------------------
@@ -584,9 +593,18 @@ function linesNode(value) {
   return div
 }
 
+/** A Markdown cell, rendered (markdown.js builds it as nodes, never as HTML). Up to props.lines lines show. */
+function markdownNode(value) {
+  const div = document.createElement('div')
+  div.className = props.lines === 1 ? 'cell-md md one-line' : 'cell-md md'
+  if (value) div.append(markdownLib.render(value, props.lines === 1))
+  else div.textContent = '\u00a0'
+  return div
+}
+
 /** What is wrong with the cell (see cellProblem), and the whole value if it is cut off. Built as text: CSV is untrusted. */
 function overflowTip(e, cell) {
-  const el = cell.getElement().querySelector('.chip-list, .chip, .cell-lines') ?? cell.getElement()
+  const el = cell.getElement().querySelector('.chip-list, .chip, .cell-lines, .cell-md') ?? cell.getElement()
   const value = String(cell.getValue() ?? '')
   const problem = cellProblem(cell.getField(), value)
   // On one line, line breaks show as spaces, so the cell never shows all of a value that has them.
@@ -602,7 +620,13 @@ function overflowTip(e, cell) {
     line.textContent = problem
     tip.append(line)
   }
-  if (cut) tip.append(value.length > TIP_LIMIT ? `${value.slice(0, TIP_LIMIT)}…` : value)
+  if (cut && el.classList.contains('cell-md')) {
+    // All of it, rendered on as many lines as it takes.
+    const full = document.createElement('div')
+    full.className = 'md md-tip'
+    full.append(markdownLib.render(value.length > TIP_LIMIT ? `${value.slice(0, TIP_LIMIT)}…` : value))
+    tip.append(full)
+  } else if (cut) tip.append(value.length > TIP_LIMIT ? `${value.slice(0, TIP_LIMIT)}…` : value)
   return tip
 }
 
@@ -698,6 +722,7 @@ function column(field) {
       cell.getElement().classList.toggle('cell-invalid', !!cellProblem(field, value))
       // Not the outer table: the first cells are drawn before it is assigned.
       if (value && isChips(field)) return chipsNode(cell.getTable(), field, value)
+      if (markdownLib && isMarkdown(field)) return markdownNode(value)
       if (props.lines > 1) return linesNode(value)
       return FormatModule.formatters.plaintext.call(this, cell, params, onRendered)
     },
@@ -742,13 +767,23 @@ function relabel(deleted = null) {
     const title = titles.get(field)
     const settings = chipSettings.get(title)
     const type = fieldTypes.get(title)
-    return { field, title, hidden: hidden.has(title), chips: chips.has(title), settings, type, width: widths.get(title) }
+    return {
+      field,
+      title,
+      hidden: hidden.has(title),
+      chips: chips.has(title),
+      markdown: markdown.has(title),
+      settings,
+      type,
+      width: widths.get(title),
+    }
   })
   const frozenField = fieldsInOrder().find((f) => titles.get(f) === frozenTo)
   // Formula columns keep theirs.
   for (const title of [...kept.map((k) => k.title), deleted]) {
     hidden.delete(title)
     chips.delete(title)
+    markdown.delete(title)
     chipSettings.delete(title)
     fieldTypes.delete(title)
     widths.delete(title)
@@ -763,6 +798,7 @@ function relabel(deleted = null) {
     table.getColumn(k.field).getElement().querySelector('.title-text')?.replaceWith(titleNode(k.field))
     if (k.hidden) hidden.add(title)
     if (k.chips) chips.add(title)
+    if (k.markdown) markdown.add(title)
     if (k.settings) chipSettings.set(title, k.settings)
     if (k.type) fieldTypes.set(title, k.type)
     if (k.width) widths.set(title, k.width)
@@ -776,6 +812,7 @@ function retitle(from, to) {
   if (frozenTo === from) frozenTo = to
   if (hidden.delete(from)) hidden.add(to)
   if (chips.delete(from)) chips.add(to)
+  if (markdown.delete(from)) markdown.add(to)
   for (const map of [chipSettings, fieldTypes, widths]) {
     if (!map.has(from)) continue
     map.set(to, map.get(from))
@@ -865,6 +902,7 @@ async function deleteColumn(col) {
   }
   if (props.doc.header) {
     chips.delete(title)
+    markdown.delete(title)
     chipSettings.delete(title)
     fieldTypes.delete(title)
     widths.delete(title)
@@ -1123,6 +1161,7 @@ const emitView = () =>
   emit('view', {
     hidden: [...hidden],
     chips: [...chips],
+    markdown: [...markdown],
     chipSettings: [...chipSettings],
     types: [...fieldTypes],
     widths: [...widths],
@@ -1180,7 +1219,8 @@ function toggleChips(col) {
   const title = titles.get(field)
   if (!isChips(field)) chips.add(title)
   else chips.delete(title)
-  // A column is chips or typed: chips make it Text again.
+  // A column is chips, Markdown or typed: chips make it Text again.
+  if (chips.has(title)) markdown.delete(title)
   if (chips.has(title) && fieldTypes.delete(title)) typeChanged(field)
   if (chips.has(title) && !chipSettings.has(title)) {
     const multi = looksMulti(columnValues(table, field).map(([v]) => v))
@@ -1192,10 +1232,16 @@ function toggleChips(col) {
 /** Redraw a column after its chips were turned on or off or its settings changed. */
 function chipsChanged(col) {
   chipColorCache.delete(col.getField())
-  relayout(col.getField())
-  // Chips are wider than their text; a column the user sized keeps its width.
-  if (!col._column.widthFixed) refit(col)
+  redraw(col)
   emitView()
+}
+
+/** Draw a column's cells again and size it to them (unless the user sized it); rows may change height. */
+function redraw(col) {
+  relayout(col.getField())
+  // Chips are wider than their text, Markdown narrower; a column the user sized keeps its width.
+  if (!col._column.widthFixed) refit(col)
+  if (props.lines > 1) table.rowManager.normalizeHeight(true)
 }
 
 function openChipSettings(col) {
@@ -1209,9 +1255,42 @@ function saveChipSettings(settings) {
   if (!col) return
   const title = titles.get(col.getField())
   chips.add(title)
+  markdown.delete(title)
   chipSettings.set(title, settings)
   if (fieldTypes.delete(title)) typeChanged(col.getField())
   chipsChanged(col)
+}
+
+// --- Markdown columns ----------------------------------------------------
+//
+// A Markdown column renders its cells (markdown.js); the cells, the editor,
+// filters, sorting and Run SQL keep the Markdown source. View-only.
+
+function loadMarkdownLib() {
+  markdownLoad ??= import('../markdown.js').then(
+    (lib) => {
+      markdownLib = lib
+      // Shown as text until now.
+      if (table && ready) for (const field of fieldsInOrder().filter(isMarkdown)) redraw(table.getColumn(field))
+    },
+    // Offline, say: the next try fetches it again.
+    () => (markdownLoad = null)
+  )
+}
+
+/** Turn Markdown on or off for a column. On, it stops being chips or typed (its cells stay as they are). */
+function toggleMarkdown(col) {
+  const field = col.getField()
+  const title = titles.get(field)
+  if (isMarkdown(field)) markdown.delete(title)
+  else {
+    markdown.add(title)
+    chips.delete(title)
+    if (fieldTypes.delete(title)) typeChanged(field)
+    loadMarkdownLib()
+  }
+  redraw(col)
+  emitView()
 }
 
 // --- Typed columns -------------------------------------------------------
@@ -1224,7 +1303,13 @@ function saveChipSettings(settings) {
 
 function openFieldType(col) {
   const field = col.getField()
-  typing.value = { field, title: titles.get(field), settings: typeOf(field), chips: isChips(field) }
+  typing.value = {
+    field,
+    title: titles.get(field),
+    settings: typeOf(field),
+    chips: isChips(field),
+    markdown: isMarkdown(field),
+  }
 }
 
 /** What giving a column type to (null for Text) does: { changes: [{ row, from, to }], bad: [text it can't read] }. */
@@ -1261,24 +1346,27 @@ function saveFieldType(to) {
   const col = table?.getColumn(field)
   if (!col) return
   const from = typeOf(field)
-  const wasChips = isChips(field)
+  // How it showed as Text, for an undo: as chips, as Markdown or plain.
+  const was = isChips(field) ? 'chips' : isMarkdown(field) ? 'markdown' : null
   const { changes } = conversion(field, to)
   setType(field, to)
   if (!changes.length) return
   writeCells(field, changes, 'to')
-  table.modules.history.action('fieldType', col._column, { field, from, to, wasChips, changes })
+  table.modules.history.action('fieldType', col._column, { field, from, to, was, changes })
   emit('change')
 }
 
-/** Give a column a type, or Text (null), back as chips when asChips. */
-function setType(field, type, asChips = false) {
+/** Give a column a type, or Text (null), shown as 'chips' or 'markdown' or plain. */
+function setType(field, type, as = null) {
   const title = titles.get(field)
   if (type) {
     fieldTypes.set(title, type)
     chips.delete(title)
+    markdown.delete(title)
   } else {
     fieldTypes.delete(title)
-    if (asChips) chips.add(title)
+    if (as === 'chips') chips.add(title)
+    if (as === 'markdown') markdown.add(title)
   }
   chipColorCache.delete(field)
   typeChanged(field)
@@ -1290,8 +1378,7 @@ function typeChanged(field) {
   const sort = col._column.modules.sort
   // false: guessed again from the cells on the next sort, as for any text column.
   if (sort) sort.sorter = typeOf(field) ? typedSorter : false
-  relayout(field)
-  if (!col._column.widthFixed) refit(col)
+  redraw(col)
   // Formulas read a typed column's values, so the same text can mean something new.
   if (formulas.size) {
     recompute()
@@ -1319,7 +1406,7 @@ function writeCells(field, changes, key) {
 function replayType(data, key) {
   // Deleting a column isn't undoable, so the type change can't be either.
   if (!table || !titles.has(data.field)) return
-  setType(data.field, data[key], key === 'from' && data.wasChips)
+  setType(data.field, data[key], key === 'from' ? data.was : null)
   writeCells(data.field, data.changes, key)
 }
 HistoryModule.undoers.fieldType = (action) => replayType(action.data, 'from')
@@ -1482,6 +1569,7 @@ function headerMenu(e, col) {
     { label: checkLabel('Show as chips', isChips(col.getField())), action: (e, col) => toggleChips(col) },
     { label: 'Chip settings…', action: (e, col) => openChipSettings(col) },
     { label: menuNote('Field type…', types.typeLabel(typeOf(col.getField())?.type)), action: (e, col) => openFieldType(col) },
+    { label: checkLabel('Render as Markdown', isMarkdown(col.getField())), action: (e, col) => toggleMarkdown(col) },
     { label: 'Hide column', action: (e, col) => setColumnVisible(col.getField(), false) },
     { separator: true },
     ...freeze,
@@ -1935,7 +2023,9 @@ function toSvg() {
   if (!cols.length) return null
   const fields = cols.map((c) => c.getField())
   const all = table.getData('active')
-  const rows = all.slice(0, SVG_ROWS).map((d) => fields.map((f) => d[f] ?? ''))
+  // Markdown cells as the text they show, the syntax gone.
+  const shown = fields.map((f) => (markdownLib && isMarkdown(f) ? markdownLib.plain : null))
+  const rows = all.slice(0, SVG_ROWS).map((d) => fields.map((f, i) => (shown[i] ? shown[i](d[f] ?? '') : d[f] ?? '')))
 
   const root = getComputedStyle(document.documentElement)
   const color = (name) => root.getPropertyValue(`--${name}`).trim()
@@ -2138,6 +2228,7 @@ function build() {
     emitColumns()
     syncChecked()
     refreshFormulas()
+    if (fieldsInOrder().some(isMarkdown)) loadMarkdownLib()
   })
   table.on('dataChanged', () => {
     recolorChips()
@@ -2250,10 +2341,11 @@ defineExpose({
   showAllColumns,
   /** A column's distinct non-empty values in natural order, for filter suggestions. */
   columnValues: (field) => (table && ready ? columnValues(table, field).map(([value]) => value) : []),
-  /** Forget hidden, chip (and chip settings), typed, sized, frozen and formula columns, for a newly opened file. Takes effect on the next build. */
+  /** Forget hidden, chip (and chip settings), Markdown, typed, sized, frozen and formula columns, for a newly opened file. Takes effect on the next build. */
   resetColumns: () => {
     hidden.clear()
     chips.clear()
+    markdown.clear()
     chipSettings.clear()
     fieldTypes.clear()
     widths.clear()
@@ -2294,6 +2386,7 @@ defineExpose({
     :title="typing.title"
     :settings="typing.settings"
     :chips="typing.chips"
+    :markdown="typing.markdown"
     :preview="previewType"
     @save="saveFieldType"
     @close="typing = null"
