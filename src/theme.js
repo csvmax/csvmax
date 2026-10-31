@@ -1,45 +1,27 @@
-import { ref, computed, watch } from 'vue'
+import { ref } from 'vue'
 
 const KEY = 'csvhaus:theme'
-const MODES = ['auto', 'light', 'dark']
 
+// A saved 'light' or 'dark' wins. Without one (new users, or the old 'auto'),
+// the OS preference picks the theme once at start; later OS changes don't
+// switch it. index.html does the same before first paint.
 const read = () => {
   try {
     const v = localStorage.getItem(KEY)
-    return MODES.includes(v) ? v : 'auto'
-  } catch {
-    return 'auto'
-  }
+    if (v === 'light' || v === 'dark') return v
+  } catch {}
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
-const media = window.matchMedia('(prefers-color-scheme: dark)')
+/** The rendered theme: 'light' | 'dark'. */
+export const theme = ref(read())
+document.documentElement.dataset.theme = theme.value
 
-/** User preference: 'auto' | 'light' | 'dark' (persisted). */
-export const mode = ref(read())
-/** What the system currently asks for. */
-const systemDark = ref(media.matches)
-media.addEventListener('change', (e) => (systemDark.value = e.matches))
-
-/** The theme actually rendered: 'light' | 'dark'. */
-export const resolved = computed(() =>
-  mode.value === 'auto' ? (systemDark.value ? 'dark' : 'light') : mode.value
-)
-
-export const modeLabel = computed(() =>
-  mode.value === 'auto' ? `Auto · ${resolved.value === 'dark' ? 'Dark' : 'Light'}` : mode.value === 'dark' ? 'Dark' : 'Light'
-)
-
-export function cycleTheme() {
-  mode.value = MODES[(MODES.indexOf(mode.value) + 1) % MODES.length]
+/** Flip the theme and remember the choice. */
+export function toggleTheme() {
+  theme.value = theme.value === 'dark' ? 'light' : 'dark'
+  document.documentElement.dataset.theme = theme.value
+  try {
+    localStorage.setItem(KEY, theme.value)
+  } catch {}
 }
-
-watch(
-  [mode, resolved],
-  () => {
-    document.documentElement.dataset.theme = resolved.value
-    try {
-      localStorage.setItem(KEY, mode.value)
-    } catch {}
-  },
-  { immediate: true }
-)

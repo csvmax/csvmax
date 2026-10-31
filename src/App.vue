@@ -6,7 +6,7 @@ import FilterMenu from './components/FilterMenu.vue'
 import DownloadMenu from './components/DownloadMenu.vue'
 import TextPane from './components/TextPane.vue'
 import { DELIMITERS, delimiterName, parse, serialize } from './csv.js'
-import { mode, modeLabel, cycleTheme } from './theme.js'
+import { theme, toggleTheme } from './theme.js'
 import { fieldType } from './types.js'
 import { isSummary } from './summary.js'
 import { splitFrontMatter, toMeta, fromMeta, readYaml, writeCsvy } from './csvy.js'
@@ -512,8 +512,15 @@ applyText()
       <button class="tab" :class="{ on: tab === 'table' }" @click="showTab('table')">Table</button>
       <button class="tab" :class="{ on: tab === 'text' }" @click="showTab('text')">Text</button>
       <div class="spacer" />
-      <button class="theme" :title="`Theme: ${mode} — click to change`" @click="cycleTheme">
-        <span class="bullet" /><span class="theme-label">{{ modeLabel }}</span>
+      <button
+        class="theme"
+        role="switch"
+        :aria-checked="theme === 'dark'"
+        aria-label="Dark theme"
+        :title="`${theme === 'dark' ? 'Dark' : 'Light'} theme — click for ${theme === 'dark' ? 'light' : 'dark'}`"
+        @click="toggleTheme"
+      >
+        <span class="bullet" /><span class="theme-label">{{ theme === 'dark' ? 'Dark' : 'Light' }}</span>
       </button>
       <div class="marks">
         <span class="sq" /><span class="ci" /><span class="tri" />

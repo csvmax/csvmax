@@ -227,9 +227,10 @@ YAML is shown.
   whole word; paste, copy, clear, open from file. Edits in either tab show up
   in the other, and a file's line endings are kept as they are. The editor is
   loaded the first time the tab is opened.
-- **Light and dark themes**, as in jsonhaus and pelehaus. Follows the operating
-  system by default; an explicit override is remembered and applied before
-  first paint.
+- **Light and dark themes**, as in jsonhaus and pelehaus, switched with a
+  two-state toggle. Until you pick one, the operating system's preference
+  chooses at start; your pick is remembered and applied before first paint,
+  and later OS changes don't switch it.
 
 Sorting and filtering only change the view: a CSV download writes rows in
 file order; use Current view for the rows as shown. Files over about 1 MB are not saved to `localStorage`, so they are gone
@@ -274,7 +275,7 @@ src/
   sql.js                    Run SQL: AlaSQL over the parsed rows, example queries, SQL editor (lazy)
   markdown.js               Markdown cells: marked's tokens built into safe DOM nodes, plain text for SVG (lazy)
   formula.js                formula columns: Jexl + Formula.js, column references, results and their types (lazy)
-  theme.js                  auto/light/dark, persisted
+  theme.js                  light/dark toggle, persisted
   style.css                 CSS-variable palette for both themes
   table.css                 Tabulator restyled with that palette
   components/

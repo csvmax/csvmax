@@ -17,11 +17,12 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
     <script>
-      // Apply the stored theme before first paint to avoid a flash.
+      // Apply the theme before first paint to avoid a flash: the saved choice,
+      // or the OS preference when nothing (or the old 'auto') is saved.
       (function () {
         try {
-          var pref = localStorage.getItem('csvhaus:theme') || 'auto'
-          var dark = pref === 'dark' || (pref === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)
+          var pref = localStorage.getItem('csvhaus:theme')
+          var dark = pref === 'dark' || (pref !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
           document.documentElement.dataset.theme = dark ? 'dark' : 'light'
         } catch (e) {}
       })()
