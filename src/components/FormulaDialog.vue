@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, nextTick } from 'vue'
 import FormatFields from './FormatFields.vue'
+import AiPrompt from './AiPrompt.vue'
 import { TYPES, familyOf, kindOf } from '../types.js'
 
 const props = defineProps({
@@ -11,7 +12,9 @@ const props = defineProps({
   // Which box has the focus first: 'formula' or 'name'.
   focus: { type: String, default: 'formula' },
   isNew: { type: Boolean, default: false },
-  // The file's column names, to put into the formula with a click.
+  // (samples) → a prompt for an AI to write the formula (prompts.js).
+  prompt: { type: Function, required: true },
+  // The column names, the file's and other formula columns', to put into the formula with a click.
   names: { type: Array, default: () => [] },
   // name → how a formula refers to it (formula.js ref), once loaded.
   refer: { type: Function, required: true },
@@ -42,6 +45,7 @@ const formulaInput = ref(null)
 const name = ref(props.name)
 const formula = ref(props.formula)
 const format = ref(props.format)
+const prompting = ref(false)
 
 const nameError = computed(() => {
   if (!name.value.trim()) return 'Give the column a name.'
@@ -132,7 +136,11 @@ onMounted(() => {
         joins it, <code>=</code> and <code>&lt;&gt;</code> compare. A percent is its digits: <code>12.5%</code> is 12.5, so
         divide by 100 for a rate, <code>Price * Rate / 100</code>. Dates are dates: <code>Day + 1</code> is the next day,
         <code>YEAR(Day)</code> and <code>DATEDIF</code> work; a time is a fraction of a day, a duration its seconds.
+        Other formula columns can be used too.
       </p>
+
+      <button type="button" class="ai" :aria-expanded="prompting" @click="prompting = !prompting">Copy prompt for AI</button>
+      <AiPrompt v-if="prompting" :build="prompt" @close="prompting = false" />
 
       <div class="preview" aria-live="polite">
         <template v-if="!ready">Loading formulas…</template>
@@ -257,6 +265,8 @@ code {
 .token:hover { background: var(--hover); }
 .muted { color: var(--muted); font-size: 12px; }
 .format { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.ai { align-self: flex-start; padding: 2px 10px; border: 1px solid var(--edge); background: transparent; color: var(--ink); font-size: 12.5px; }
+.ai:hover, .ai[aria-expanded='true'] { background: var(--hover); }
 .note { margin: 6px 0 0; color: var(--muted); font-size: 12.5px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 .actions button { padding: 6px 16px; border: 1px solid var(--edge); background: transparent; }

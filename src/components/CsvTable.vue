@@ -23,7 +23,9 @@ import {
   SortModule,
   TooltipModule,
 } from 'tabulator-tables'
-import { letters, typed } from '../csv.js'
+import { letters, typed, cellValue } from '../csv.js'
+import { markdownTable } from '../mdtable.js'
+import { formulaPrompt, samplesOf } from '../prompts.js'
 import * as summary from '../summary.js'
 import { tableToSvg } from '../svg.js'
 import { compile } from '../filter.js'
@@ -99,7 +101,7 @@ const props = defineProps({
   // Hidden, chips, chip settings, Markdown, typed, sized, frozen, formula and summarized columns, dismissed type suggestions and the sort from last time, as the view event gives them. Read once, when mounted.
   saved: { type: Object, default: null },
 })
-const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view', 'suggestions'])
+const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view', 'suggestions', 'formulas'])
 
 const host = ref(null)
 let table = null
@@ -932,9 +934,11 @@ async function insertColumn(col, before) {
   if (props.doc.header) rename(added)
 }
 
-async function deleteColumn(col) {
+async function deleteColumn(col, record = true) {
   const field = col.getField()
   const fields = fieldsInOrder()
+  // Taken before the column goes, for formulas that use it and for an undo.
+  const names = refNames()
   // Deleting the last frozen column leaves the ones left of it frozen.
   if (titles.get(field) === frozenTo) {
     const i = fields.indexOf(field)
@@ -944,14 +948,29 @@ async function deleteColumn(col) {
   const title = titles.get(field)
   titles.delete(field)
   if (isFormula(field)) {
-    // Only the view changes; the file never had it.
+    // Only the view changes; the file never had it. Formulas that used it say so, as for a file column;
+    // an undo puts the column back where it was, and their formulas as they were.
+    const { def } = formulas.get(field)
+    const step = {
+      field,
+      def,
+      index: fields.indexOf(field),
+      width: widths.get(title),
+      summary: summaries.get(title),
+      hidden: hidden.has(title),
+      texts: formulaDefs.map((d) => [d, d.formula]),
+    }
     widths.delete(title)
     summaries.delete(title)
-    formulaDefs = formulaDefs.filter((d) => d !== formulas.get(field).def)
+    hidden.delete(title)
+    formulaDefs = formulaDefs.filter((d) => d !== def)
     formulas.delete(field)
+    renameFormulaRefs(new Map([[title, '#REF!']]), names)
+    if (record) table.modules.history.action('formulaDelete', col._column, step)
     report()
     emitColumns()
     emitView()
+    refreshFormulas()
     return
   }
   if (props.doc.header) {
@@ -969,6 +988,36 @@ async function deleteColumn(col) {
   emitView()
   emit('change')
   refreshFormulas()
+}
+
+/** Put a deleted formula column back, for an undo: in its place, with its width, summary and formulas that used it. */
+async function restoreFormula(step) {
+  const { def } = step
+  const title = def.name
+  if (step.width) widths.set(title, step.width)
+  if (step.summary) summaries.set(title, step.summary)
+  if (step.hidden) hidden.add(title)
+  for (const [d, text] of step.texts) d.formula = text
+  const field = `f${nextField++}`
+  // A redo deletes the column it is now.
+  step.field = field
+  formulaDefs.push(def)
+  formulas.set(field, { def })
+  titles.set(field, title)
+  const fields = fieldsInOrder()
+  const at = fields[step.index]
+  await table.addColumn(formulaColumn(field), !!at, at ?? fields.at(-1))
+  if (step.width) table.getColumn(field)?.setWidth(step.width * props.scale)
+  applyFreeze()
+  report()
+  emitColumns()
+  emitView()
+  await refreshFormulas()
+}
+HistoryModule.undoers.formulaDelete = ({ data }) => restoreFormula(data)
+HistoryModule.redoers.formulaDelete = ({ data }) => {
+  const col = table.getColumn(data.field)
+  if (col && isFormula(data.field)) deleteColumn(col, false)
 }
 
 // --- Formula columns -----------------------------------------------------
@@ -991,27 +1040,70 @@ function renameFormulaRefs(renames, names) {
   for (const def of formulaDefs) def.formula = formulaLib.renameRefs(def.formula, renames, names)
 }
 
-/** formula.js compile against the file's column names, saying so when a formula names a formula column. */
-function compileFormula(formula, names) {
-  const compiled = formulaLib.compile(formula, names)
-  const name = compiled.error?.ref
-  if (name !== undefined && [...formulas.values()].some((f) => f.def.name === name))
-    compiled.error.message = `“${name}” is a formula column; formulas use the file's own columns`
-  return compiled
+/**
+ * The columns a formula can name, in the order formula.js's refs count them: the file's own, then the formula
+ * columns in table order. Fields line up with names.
+ */
+function refFields() {
+  const fields = [...csvFields(), ...fieldsInOrder().filter(isFormula)]
+  return { fields, names: fields.map((f) => titles.get(f)) }
+}
+const refNames = () => (table && ready ? refFields().names : [])
+
+// Formula fields in the order they are worked out: each after the formula columns it uses.
+let formulaOrder = []
+
+/**
+ * Order the formulas so each comes after the formula columns it uses (whatever their place in the table).
+ * Formulas that use each other in a circle can't be worked out: each gets an error naming the circle, and
+ * ones that use them get that error as a value.
+ */
+function orderFormulas() {
+  const order = []
+  const state = new Map()
+  const visit = (field, path) => {
+    if (state.get(field) === 'done') return
+    if (state.get(field) === 'visiting') {
+      const loop = [...path.slice(path.indexOf(field)), field]
+      const error = new formulaLib.FormulaError('#CYCLE!', `Circular reference: ${loop.map((x) => titles.get(x)).join(' → ')}`)
+      for (const x of loop) {
+        formulas.get(x).compiled = { error }
+        formulas.get(x).inputs = []
+      }
+      return
+    }
+    state.set(field, 'visiting')
+    for (const dep of formulas.get(field).inputs) if (isFormula(dep)) visit(dep, [...path, field])
+    state.set(field, 'done')
+    order.push(field)
+  }
+  for (const field of fieldsInOrder().filter(isFormula)) visit(field, [])
+  formulaOrder = order
 }
 
-/** Read every formula again against the file's column names, then work out every row. */
+/** Whether the formula column field uses target, itself or through other formula columns. */
+function usesFormula(field, target, seen = new Set()) {
+  if (seen.has(field)) return false
+  seen.add(field)
+  return (formulas.get(field)?.inputs ?? []).some((x) => x === target || (isFormula(x) && usesFormula(x, target, seen)))
+}
+
+/** A row's inputs for a formula: file cells as formulaInput reads them, other formula columns as their results. */
+const inputsOf = (inputs, data) =>
+  inputs.map((x) => (isFormula(x) ? results.get(data)?.[x] ?? null : formulaInput(x, data[x])))
+
+/** Read every formula again against the column names, then work out every row. */
 async function refreshFormulas() {
-  if (!formulas.size) return
+  if (!formulas.size) return emitFormulas()
   const t = table
   await loadFormulaLib()
   if (!formulaLib || t !== table || !ready) return
-  const csv = csvFields()
-  const names = csv.map((f) => titles.get(f))
+  const { fields, names } = refFields()
   for (const f of formulas.values()) {
-    f.compiled = compileFormula(f.def.formula, names)
-    f.inputs = (f.compiled.refs ?? []).map((i) => csv[i])
+    f.compiled = formulaLib.compile(f.def.formula, names)
+    f.inputs = (f.compiled.refs ?? []).map((i) => fields[i])
   }
+  orderFormulas()
   recompute()
   // Whether a cell is an error can change with its text unchanged. Columns were
   // sized before their results were in; one the user sized keeps its width.
@@ -1037,7 +1129,7 @@ function recompute(some = null) {
   const rows = some ? [...some] : null
   dirty.clear()
   if (!formulaLib || !table || !ready) return
-  const list = [...formulas].filter(([, f]) => f.compiled)
+  const list = formulaOrder.filter((field) => formulas.get(field)?.compiled).map((field) => [field, formulas.get(field)])
   if (!list.length) return
   if (!rows) {
     for (const [, f] of list) {
@@ -1051,7 +1143,7 @@ function recompute(some = null) {
     let res = results.get(data)
     if (!res) results.set(data, (res = {}))
     for (const [field, f] of list) {
-      const value = f.compiled.error ?? f.compiled.evaluate(f.inputs.map((x) => formulaInput(x, data[x])))
+      const value = f.compiled.error ?? f.compiled.evaluate(inputsOf(f.inputs, data))
       res[field] = value
       const text = showResult(value, f.def.format)
       if (value instanceof Error && !f.problems.has(text)) f.problems.set(text, value.message)
@@ -1063,7 +1155,12 @@ function recompute(some = null) {
     }
   }
   const all = table.rowManager.rows
-  for (const [field, f] of list) f.type = formulaLib.resultType(all.map((r) => results.get(r.data)?.[field]))
+  for (const [field, f] of list) {
+    const values = all.map((r) => results.get(r.data)?.[field])
+    f.type = formulaLib.resultType(values)
+    f.errors = values.filter((v) => v instanceof Error).length
+  }
+  emitFormulas()
   // Wrapped rows may have grown or shrunk.
   if (changed && props.lines > 1) table.rowManager.normalizeHeight(true)
   if (changed && table.getSorters().some((s) => isFormula(s.field))) resortSoon()
@@ -1115,8 +1212,8 @@ function openFormula(col, focus = 'formula') {
   formulaEditing.value = { field, name: def.name, formula: def.formula, format: def.format ?? null, focus }
 }
 
-/** Open the formula dialog for a new formula column right of col. */
-function newFormula(col) {
+/** Open the formula dialog for a new formula column right of col (the last column when there is none). */
+function newFormula(col = table.getColumn(fieldsInOrder().at(-1))) {
   loadFormulaLib()
   const taken = new Set(titles.values())
   let name = 'Formula'
@@ -1132,6 +1229,8 @@ async function saveFormula({ name, formula, format }) {
   if (field && isFormula(field)) {
     const { def } = formulas.get(field)
     if (name !== def.name) {
+      // Other formulas follow it.
+      renameFormulaRefs(new Map([[def.name, name]]), refNames())
       retitle(def.name, name)
       titles.set(field, name)
       def.name = name
@@ -1166,17 +1265,53 @@ async function saveFormula({ name, formula, format }) {
  */
 function previewFormula(formula, format = null) {
   if (!formulaReady.value || !table || !ready) return null
-  const csv = csvFields()
-  const compiled = compileFormula(formula, csv.map((f) => titles.get(f)))
+  const self = formulaEditing.value?.field ?? null
+  const { fields, names } = refFields()
+  const compiled = formulaLib.compile(formula, names)
   if (compiled.error) return { error: compiled.error.message }
+  const inputs = compiled.refs.map((i) => fields[i])
+  if (self && inputs.includes(self)) return { error: 'A formula can’t use its own column' }
+  const loop = self && inputs.find((x) => isFormula(x) && usesFormula(x, self))
+  if (loop) return { error: `Circular reference: “${titles.get(loop)}” uses this column` }
   const rows = table.rowManager.getRows('active').slice(0, 200)
-  const values = rows.map((r) => compiled.evaluate(compiled.refs.map((i) => formulaInput(csv[i], r.data[csv[i]]))))
+  const values = rows.map((r) => compiled.evaluate(inputsOf(inputs, r.data)))
   const failed = values.find((v) => v instanceof Error)
   return {
     type: formulaLib.resultType(values),
     sample: values.slice(0, 5).map((v) => showResult(v, format)),
     error: failed ? `${failed.code} ${failed.message}` : '',
   }
+}
+
+/**
+ * Every column in table order, for a Copy prompt for AI (prompts.js): name, type or formula format,
+ * whether it is a formula column and what its results are, and a few of its cells. exclude is a field to leave out.
+ */
+function promptColumns(exclude = null) {
+  if (!table || !ready) return []
+  const rows = table.rowManager.rows.slice(0, 500)
+  return fieldsInOrder()
+    .filter((field) => field !== exclude)
+    .map((field) => {
+      const f = formulas.get(field)
+      return {
+        name: titles.get(field),
+        type: f ? (f.def.format ?? null) : typeOf(field),
+        formula: !!f,
+        result: f?.type ?? null,
+        samples: samplesOf(rows.map((r) => r.data[field])),
+      }
+    })
+}
+
+/** Whether a column's cells are numbers, to right-align them in Markdown: by type, formula results, or every filled cell. */
+function isNumberColumn(field, texts) {
+  if (isFormula(field)) return formulas.get(field).type === 'number'
+  const type = typeOf(field)
+  if (type) return types.kindOf(type) === 'number'
+  if (isChips(field) || isMarkdown(field)) return false
+  const filled = texts.filter((t) => t.trim())
+  return filled.length > 0 && filled.every((t) => typeof cellValue(t) === 'number')
 }
 
 /** Example formulas from the file's columns and first rows, for the dialog. */
@@ -1217,6 +1352,21 @@ function emitColumns() {
   suggestLater()
   order = table && ready ? fieldsInOrder() : []
   emit('columns', table && ready ? columnList() : [])
+  emitFormulas()
+}
+
+/** Formula columns in table order, for the Formulas dropdown: name, formula, hidden, and how many cells are errors. */
+function emitFormulas() {
+  if (!table || !ready) return emit('formulas', [])
+  emit(
+    'formulas',
+    fieldsInOrder()
+      .filter(isFormula)
+      .map((field) => {
+        const f = formulas.get(field)
+        return { field, name: f.def.name, formula: f.def.formula, hidden: hidden.has(f.def.name), errors: f.errors ?? 0 }
+      })
+  )
 }
 
 /** The column settings worth keeping for next time, by name. */
@@ -2813,6 +2963,7 @@ function build() {
     emit('count', null)
     emit('sort', null)
     emit('columns', [])
+    emit('formulas', [])
     return
   }
 
@@ -3105,6 +3256,23 @@ defineExpose({
   },
   addRow,
   toSvg,
+  /**
+   * The table as shown, as a Markdown table (mdtable.js), for Copy as Markdown: the rows and columns of a
+   * Current view download, number columns right-aligned. Null with nothing shown.
+   */
+  toMarkdown() {
+    if (!table || !ready) return null
+    const fields = table.getColumns().filter((c) => titles.has(c.getField()) && c.isVisible()).map((c) => c.getField())
+    if (!fields.length) return null
+    const rows = table.getData('active').map((d) => fields.map((f) => String(d[f] ?? '')))
+    const right = fields.map((f, i) => isNumberColumn(f, rows.map((r) => r[i])))
+    return { text: markdownTable(fields.map((f) => titles.get(f)), rows, right), rows: rows.length }
+  },
+  promptColumns,
+  /** The Formulas dropdown: open a formula column's dialog, delete one (⌘Z puts it back), or add one at the end. */
+  editFormula: (field) => table && isFormula(field) && openFormula(table.getColumn(field)),
+  deleteFormula: (field) => table && isFormula(field) && deleteColumn(table.getColumn(field)),
+  addFormula: () => table && ready && fieldsInOrder().length && newFormula(),
   clearSort: () => table?.clearSort(),
   setColumnVisible,
   showAllColumns,
@@ -3171,7 +3339,8 @@ defineExpose({
     :format="formulaEditing.format"
     :focus="formulaEditing.focus"
     :is-new="!formulaEditing.field"
-    :names="csvFields().map((f) => titles.get(f))"
+    :names="refNames().filter((n) => n !== formulaEditing.name || !formulaEditing.field)"
+    :prompt="(samples) => formulaPrompt(promptColumns(formulaEditing?.field), samples)"
     :refer="(n) => formulaLib.ref(n)"
     :taken="[...titles].filter(([f]) => f !== formulaEditing.field).map(([, t]) => t)"
     :ready="formulaReady"

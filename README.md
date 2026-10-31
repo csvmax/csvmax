@@ -10,7 +10,7 @@ Vue 3, Vite, [Tabulator](https://tabulator.info) for the table,
 [Papa Parse](https://www.papaparse.com) for reading and writing CSV. The page
 is about 120 KB gzipped, most of it Tabulator; the editor is another 100 KB,
 fetched when the Text tab is first opened, [AlaSQL](https://alasql.org)
-for Run SQL another 120 KB, fetched when that is first opened, and
+for SQL reports another 120 KB, fetched when that popup is first opened, and
 [Jexl](https://github.com/TomFrost/Jexl) with [Formula.js](https://formulajs.info)
 for formula columns another 54 KB, fetched with the first formula column.
 [marked](https://marked.js.org) for Markdown columns is another 16 KB, fetched
@@ -124,7 +124,7 @@ YAML is shown.
   cell's blocks run on with an ellipsis); hover a cut-off cell to see all of it
   rendered. The file only ever holds the Markdown source: the editor shows it
   (Shift+Enter for a new line), and search, the quick filter, column filters,
-  sorting and Run SQL all work on it. Copy as SVG draws the text without the
+  sorting and SQL reports all work on it. Copy as SVG draws the text without the
   syntax. Nothing in a cell can reach the page: raw HTML shows as text, images
   are never loaded (their alt text shows, or their address as a link), and
   links only go to http, https and mailto addresses, in a new tab. Only Text
@@ -160,8 +160,28 @@ YAML is shown.
   uses updates the formula. Formula columns are only part of the view: the
   file, the Text tab and downloads never have them, and moving one leaves the
   file as it is. Like hidden columns they are remembered for the open file and
-  reset when another is opened. Formulas use the file's own columns, not other
-  formula columns.
+  reset when another is opened. A formula can use other formula columns, as
+  their results, whatever their order in the table (`Total * (1 - Discount /
+  100)` with Total a formula column); formulas that use each other in a circle
+  show `#CYCLE!`, and the tooltip and the dialog name the circle ("Circular
+  reference: Net → Total → Net"). Deleting a formula column that others use
+  turns their references into `#REF!`; ⌘Z puts the column and their formulas back.
+- **Formulas** dropdown in the toolbar lists the formula columns in table
+  order, each with its formula in small muted text, a "hidden" mark when it is
+  hidden, and its error count in red ("3 errors") when cells are errors. Click
+  one to edit it; × deletes it (⌘Z undoes, as from the header menu). "Add
+  formula column" opens the dialog for a new column at the end of the table.
+  With no formula columns it says what one is, with an example.
+- **Copy prompt for AI**, in the formula dialog, the SQL popup and both
+  dropdowns, shows a read-only box with a prompt for any AI assistant and
+  copies it; nothing is sent anywhere. The formula prompt explains the formula
+  language (Jexl with Excel's functions, braces for names and their escapes,
+  `&`, `=` and `<>`, blanks, percents as their digits, date arithmetic, other
+  formula columns), the SQL one how queries see the file (AlaSQL, `data`,
+  bracketed names, SELECT only, how typed values arrive, formula columns). Both
+  list every column with its type and format and, with "Include sample values"
+  (on by default), a few of its values, and end with `Task: <describe what you
+  want>` to replace with yours.
 - **Clean up** a column from "Clean up" in its header's right-click menu: trim
   leading and trailing spaces (optionally collapsing runs of spaces between
   words, keeping indents and line breaks), change case to UPPER, lower or
@@ -211,30 +231,48 @@ YAML is shown.
   tighter, so a AND b OR c is (a AND b) OR c. The value box suggests the
   column's values. Works together with the quick filter, and resets when
   another file is opened.
-- **Run SQL** on the file with [AlaSQL](https://alasql.org), in a popup with
-  its own editor (⌘Enter runs). The table is `data` and its columns are the
-  headers, bracketed when they have spaces or clash with a keyword:
-  `SELECT Region, SUM([Unit price]) FROM data GROUP BY Region`. Formula
-  columns are there too, after the file's own, as their cells show them
-  (errors are blank). Number-like
-  values are numbers, so SUM and > work; ones with a leading zero (007) stay
-  text. Typed columns (and formula columns with a format) are their values:
-  Number, Currency and Percent are numbers (`$1,234.50` is 1234.5, `12.5%`
-  12.5, as in formulas), dates are `YYYY-MM-DD` text (with ` HH:mm:ss` for date & time) and
-  times `HH:mm:ss`, so they compare and order correctly against literals like
-  `'2024-01-01'`, and durations are seconds. Cells a type can't read are NULL.
-  AlaSQL's MIN and MAX skip text, so for the earliest date use
-  `ORDER BY [Day] LIMIT 1`. Queries see every row in file order, whatever the filters and sorting.
-  Example queries built from the file's own columns are a click away, the
-  result shows in a table below, and the last query is remembered. Read-only:
-  only SELECT runs, so a query never changes the file. About 120 KB gzipped,
-  loaded the first time the popup opens.
-- **Copy as SVG** puts the table on the clipboard as a picture, as it is
+- **SQL reports**: saved queries over the file with
+  [AlaSQL](https://alasql.org). The SQL reports dropdown lists them by title;
+  clicking one opens the SQL popup with its query and runs it. "New report"
+  opens it empty, with example queries built from the file's own columns, and
+  the report is kept once it has a title or a query. Edits to the title and
+  the query save to the report as you type. In the dropdown, drag a report by
+  its handle to reorder (the arrow buttons move it with the keyboard), and ×
+  deletes it after asking. Reports are per-file view state like the rest:
+  kept for the open file, part of CSVY, and reset when another file is opened.
+  (The single last query earlier versions kept becomes a first report called
+  "Untitled report".) The popup has its own editor (⌘Enter runs). The table is
+  `data` and its columns are the headers, bracketed when they have spaces or
+  clash with a keyword: `SELECT Region, SUM([Unit price]) FROM data GROUP BY
+  Region`. A name that isn't a column (or an alias in the query) is an error
+  that lists the columns ("No column named Reigon."). Formula columns are
+  there too, after the file's own, as their cells show them (errors are
+  blank). Number-like values are numbers, so SUM and > work; ones with a
+  leading zero (007) stay text, and a percentage in a Text column (`12.5%`) is
+  12.5, as in formulas. Typed columns (and formula columns with a format) are
+  their values: Number, Currency and Percent are numbers (`$1,234.50` is
+  1234.5, `12.5%` 12.5), dates are `YYYY-MM-DD` text (with ` HH:mm:ss` for
+  date & time) and times `HH:mm:ss`, so they compare and order correctly
+  against literals like `'2024-01-01'`, and MIN and MAX give the earliest and
+  latest; durations are seconds. Cells a type can't read are NULL. Queries see
+  every row in file order, whatever the filters and sorting. The result shows
+  in a table below, with **Download CSV** (exactly the result, in the file's
+  delimiter, named after the report: `Sales by region.csv`) and **Copy as
+  Markdown**. Read-only: only SELECT runs, so a query never changes the file.
+  About 120 KB gzipped, loaded the first time the popup opens.
+- **Copy as** from a menu in the toolbar, each option with a note on what it
+  copies, like Download. **SVG** puts the table on the clipboard as a picture, as it is
   shown: filtered rows in sorted order, visible columns in their order and at
   their widths, in the current zoom and theme. The row gutter has only the
   row numbers: checkboxes and drag grips are controls, not part of the
   picture. Freezing doesn't matter to it; the picture is never scrolled. Paste it into a design tool or a document. Up
-  to the first 1,000 rows; the button says when there were more.
+  to the first 1,000 rows; the button says when there were more. **Markdown**
+  copies the current view as a GitHub-style Markdown table: the rows and
+  columns a Current view download has (filtered rows in sorted order, visible
+  columns in shown order, formula columns as shown, typed values as formatted,
+  no summary row, no row limit). Number columns are right-aligned, pipes are
+  escaped and line breaks in a cell become `<br>`; Markdown columns stay as
+  their source. SQL results copy the same way.
 - **Download** from a menu in the toolbar. **CSV** saves the file itself:
   every row in file order and every column, hidden ones too, with nothing from
   the view (no formula columns, summaries or settings). **Current view** saves
@@ -252,17 +290,17 @@ YAML is shown.
   delimiter (when set by hand), zoom, row height, the quick filter and column
   filters, the sort, hidden, frozen and sized columns, chips with their
   settings, field types, Markdown columns, formula columns (with their place
-  and format), summaries and dismissed type suggestions. The YAML has a `version` and readable keys
+  and format), summaries, dismissed type suggestions and SQL reports. The YAML has a `version` and readable keys
   (`quickFilter`, `filters`, `sort`, `hidden`, `frozen`, `widths`, `chips`,
   `chipSettings`, `types`, `markdown`, `formulas`, `summaries`,
-  `dismissedSuggestions`…); column
+  `dismissedSuggestions`, `reports`…); column
   settings are keyed by column name, column filters by position counting from
   0. Values are checked like a saved view: anything it can't use is dropped,
   unknown keys are ignored, and front matter that can't be read, or holds
   nothing of csvhaus, is ignored with a note while the CSV opens as usual. The
   CSV text stays the document: the Text tab shows CSV and YAML sub-tabs for a
   CSVY file, the CSV one editable as always, the YAML one read-only and
-  following the view as it changes. The last SQL query isn't in it.
+  following the view as it changes.
 - **Text tab** with the raw CSV (for a CSVY file, a YAML sub-tab next to it) in a [CodeMirror](https://codemirror.net)
   editor: find, replace and replace all (⌘F, ⌘⌥F) with match case, regex and
   whole word; paste, copy, clear, open from file. Edits in either tab show up
@@ -311,9 +349,11 @@ src/
   chips.js                  chip colours for common words, multi-select lists
   types.js                  field types and their families: read, write, check, convert and suggest cell text in a column's format
   svg.js                    draw the grid as SVG for Copy as SVG
+  mdtable.js                a GitHub-style Markdown table, for Copy as Markdown and SQL results
+  prompts.js                Copy prompt for AI: the formula and SQL prompts, with columns and samples
   csvy.js                   CSVY: split off YAML front matter, view ⇄ front matter, js-yaml read/write (lazy)
   editor.js                 CodeMirror setup for the Text tab: search panel, theme, line endings
-  sql.js                    Run SQL: AlaSQL over the parsed rows, example queries, SQL editor (lazy)
+  sql.js                    SQL reports: AlaSQL over the parsed rows, MIN/MAX for dates, column checks, examples, SQL editor (lazy)
   markdown.js               Markdown cells: marked's tokens built into safe DOM nodes, plain text for SVG (lazy)
   formula.js                formula columns: Jexl + Formula.js, column references, results and their types (lazy)
   theme.js                  light/dark toggle, persisted
@@ -327,10 +367,14 @@ src/
     FormatFields.vue        a type's format settings with an example, for that dialog and the formula one
     FormulaDialog.vue       the formula column dialog: name, formula, hint, examples, preview
     ColumnsMenu.vue         the Hide columns dropdown
-    DownloadMenu.vue        the Download dropdown: one item per option (App.vue's DOWNLOADS), each with a note
+    DownloadMenu.vue        the Download and Copy as dropdowns: one item per option (App.vue's DOWNLOADS, COPIES), each with a note
     FilterMenu.vue          the Filter dropdown: column conditions joined by AND / OR
     TextPane.vue            Text tab toolbar around the editor; CSV / YAML sub-tabs for CSVY
-    SqlDialog.vue           the Run SQL popup: examples, editor, results table
+    SqlDialog.vue           the SQL report popup: title, examples, editor, results table, Download CSV, Copy as Markdown
+    ReportsMenu.vue         the SQL reports dropdown: open, new, reorder (drag or arrows), delete
+    FormulasMenu.vue        the Formulas dropdown: formula columns with errors, edit, delete, add
+    AiPrompt.vue            the Copy prompt for AI box: read-only prompt, sample values switch
+    dropdown.js, .css       shared behaviour and look of those two dropdowns
 ```
 
 ## License

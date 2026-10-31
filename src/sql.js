@@ -8,7 +8,7 @@ import { tags } from '@lezer/highlight'
 import { Prec } from '@codemirror/state'
 import { keymap } from '@codemirror/view'
 import { createEditor } from './editor.js'
-import { typed } from './csv.js'
+import { cellValue, columnNames } from './csv.js'
 import { kindOf, read } from './types.js'
 
 const highlight = HighlightStyle.define([
@@ -33,16 +33,7 @@ export function createSqlEditor(parent, { doc, onChange, onRun }) {
   })
 }
 
-/** Column names for the query: the headers, with blanks and repeats made unique. */
-export function columnNames(columns) {
-  const seen = new Set()
-  return columns.map((c, i) => {
-    let name = c.trim() || `Column ${i + 1}`
-    for (let k = 2; seen.has(name); k++) name = `${c.trim() || `Column ${i + 1}`} ${k}`
-    seen.add(name)
-    return name
-  })
-}
+export { columnNames }
 
 const iso = (ms) => new Date(ms).toISOString()
 const clock = (sec) => iso(sec * 1000).slice(11, 19)
@@ -53,10 +44,11 @@ const clock = (sec) => iso(sec * 1000).slice(11, 19)
  * is 1234.5, 12.5% is 12.5, as in formulas), dates as YYYY-MM-DD, with HH:mm:ss after when they
  * have a time, times as HH:mm:ss, durations as seconds. A blank cell, or one
  * the type can't read, is NULL, so SUM, AVG, MIN and MAX skip it and no
- * comparison matches it. Untyped columns: the text, number-like as a number.
+ * comparison matches it. Untyped columns: the text, number-like as a number
+ * and a percentage as its digits (12.5% is 12.5), as formulas read them.
  */
 function value(text, type) {
-  if (!type) return typed(text)
+  if (!type) return cellValue(text)
   const v = read(text, type)
   if (v === null) return null
   switch (kindOf(type)) {
@@ -142,11 +134,61 @@ function grid(result) {
   return { columns, rows: list.map((r) => columns.map((c) => cell(r[c]))) }
 }
 
-/** Run a query over the rows. Throws with AlaSQL's message on a bad query. */
-export function run(query, rows) {
-  let statements
+// MIN and MAX, for AlaSQL's own skip text, so dates (ISO text here) had none. These order any
+// values: numbers by size, text (dates included) in character order, numbers before text; NULLs are skipped.
+const order = (a, b) => (typeof a === typeof b ? (a < b ? -1 : a > b ? 1 : 0) : typeof a === 'number' ? -1 : 1)
+const extreme = (better) => (v, s, stage) => {
+  if (stage === 1) return v ?? null
+  if (stage === 2) return v == null ? s : s == null || better(order(v, s)) ? v : s
+  return s
+}
+alasql.aggr.MIN = extreme((d) => d < 0)
+alasql.aggr.MAX = extreme((d) => d > 0)
+
+/** Every node of a parsed query, depth first. */
+function* nodes(node, seen = new Set()) {
+  if (!node || typeof node !== 'object' || seen.has(node)) return
+  seen.add(node)
+  yield node
+  for (const v of Object.values(node)) yield* nodes(v, seen)
+}
+
+/**
+ * Point MIN(x) and MAX(x) at the aggregates above: AlaSQL runs a custom aggregate as REDUCE, and its
+ * result column keeps the name MIN(x). MIN(a, b) is a function, and OVER (…) a window: both are left.
+ */
+function useOwnMinMax(statements) {
+  for (const n of nodes(statements)) {
+    if (n instanceof alasql.yy.AggrValue && (n.aggregatorid === 'MIN' || n.aggregatorid === 'MAX') && !n.over) {
+      n.funcid = n.aggregatorid
+      n.aggregatorid = 'REDUCE'
+    }
+  }
+}
+
+/**
+ * AlaSQL reads a column that isn't there as empty. Say so instead: a name the query uses that is
+ * no column of data and no alias (AS) given anywhere in the query is a mistake. Names are case-sensitive.
+ */
+function checkColumns(statements, names) {
+  const known = new Set(names)
+  const all = [...nodes(statements)]
+  for (const n of all) if (typeof n.as === 'string') known.add(n.as)
+  for (const n of all) {
+    if (!(n instanceof alasql.yy.Column) || n.columnid === '*' || typeof n.columnid !== 'string' || known.has(n.columnid)) continue
+    const lower = n.columnid.toLowerCase()
+    const near = names.find((name) => name.toLowerCase() === lower)
+    throw new Error(
+      `No column named ${quote(n.columnid)}.${near ? ` Did you mean ${quote(near)}?` : ''} Columns are ${names.map(quote).join(', ') || 'none'}.`
+    )
+  }
+}
+
+/** Run a query over the rows, whose columns are names. Throws with AlaSQL's message on a bad query. */
+export function run(query, rows, names = []) {
+  let ast
   try {
-    ;({ statements } = alasql.parse(query))
+    ast = alasql.parse(query)
   } catch (e) {
     // The parser lists every token it would have taken; the caret line says enough.
     throw new Error(
@@ -155,14 +197,17 @@ export function run(query, rows) {
       )
     )
   }
+  const { statements } = ast
   // A blank query, a lone comment or a stray ; parse to empty statements.
   const last = statements.findLastIndex(Boolean)
   if (last < 0) throw new Error('Type a query, e.g. SELECT * FROM data')
   if (!statements.filter(Boolean).every(readOnly)) throw new Error('Only SELECT queries can run here; the file is read-only.')
+  checkColumns(statements, names)
+  useOwnMinMax(statements)
   db.tables.data.data = rows
   const start = performance.now()
-  const result = db.exec(query)
+  // Each statement's result; the last one shows.
+  const result = alasql.drun(db.databaseid, ast)
   const ms = performance.now() - start
-  // With several statements AlaSQL returns each one's result; show the last.
-  return { ...grid(statements.length > 1 ? result[last] : result), ms }
+  return { ...grid(result.at(-1)), ms }
 }

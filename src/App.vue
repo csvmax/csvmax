@@ -4,8 +4,11 @@ import CsvTable from './components/CsvTable.vue'
 import ColumnsMenu from './components/ColumnsMenu.vue'
 import FilterMenu from './components/FilterMenu.vue'
 import DownloadMenu from './components/DownloadMenu.vue'
+import ReportsMenu from './components/ReportsMenu.vue'
+import FormulasMenu from './components/FormulasMenu.vue'
 import TextPane from './components/TextPane.vue'
-import { DELIMITERS, delimiterName, parse, serialize } from './csv.js'
+import { DELIMITERS, delimiterName, parse, serialize, columnNames } from './csv.js'
+import { samplesOf } from './prompts.js'
 import { theme, toggleTheme } from './theme.js'
 import { fieldType } from './types.js'
 import { isSummary } from './summary.js'
@@ -22,9 +25,11 @@ const ZOOM_KEY = 'csvhaus:zoom'
 const LINES_KEY = 'csvhaus:lines'
 // 'true' while the open file came as CSVY: the Text tab then shows its YAML too.
 const CSVY_KEY = 'csvhaus:csvy'
-// How the open file is being looked at: filters, the sort, and hidden, chip (with their settings), Markdown, typed, sized, frozen, formula and summarized columns, and dismissed type suggestions.
+// How the open file is being looked at: filters, the sort, and hidden, chip (with their settings), Markdown, typed, sized, frozen, formula and summarized columns, dismissed type suggestions, and its SQL reports.
 // Opening another file starts afresh (a CSVY file brings its own); zoom and row height carry over.
 const VIEW_KEY = 'csvhaus:view'
+// Run SQL's one last query, before SQL reports: moved into the open file's reports on first load, then removed.
+const LEGACY_SQL_KEY = 'csvhaus:sql'
 // Grid zoom steps; 1 is 100%.
 const ZOOMS = [0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2]
 // Row heights: the most lines a cell shows. Past one, long text wraps.
@@ -78,6 +83,10 @@ function validView(v) {
   const list = (x) => (Array.isArray(x) ? x : [])
   return {
     filter: str(v.filter) ? v.filter : '',
+    // [{ title, query }] in the order the SQL reports menu lists them. Older views have none.
+    reports: list(v.reports)
+      .filter((r) => r && str(r.title) && str(r.query))
+      .map(({ title, query }) => ({ title, query })),
     rules: list(v.rules).filter(
       (r) => r && Number.isInteger(r.column) && r.column >= 0 && str(r.op) && str(r.value) && str(r.join)
     ),
@@ -122,6 +131,15 @@ function validView(v) {
   }
 }
 const savedView = loadView()
+{
+  const legacy = load(LEGACY_SQL_KEY)
+  if (legacy !== null) {
+    if (legacy.trim() && !savedView.reports?.length) savedView.reports = [{ title: 'Untitled report', query: legacy }]
+    try {
+      localStorage.removeItem(LEGACY_SQL_KEY)
+    } catch {}
+  }
+}
 
 const doc = shallowRef(null)
 // The dialect the text was read in, so a save writes it back the same way.
@@ -132,6 +150,8 @@ const tab = ref('table')
 // Quick filter text, and the column filters ([{ id, field, op, value, join }], see filter.js).
 const filter = ref(savedView.filter ?? '')
 const rules = ref([])
+// The open file's SQL reports, [{ title, query }].
+const reports = ref(savedView.reports ?? [])
 const counts = ref(null)
 // { title, dir } of the sorted column, or null in file order.
 const sort = ref(null)
@@ -144,8 +164,10 @@ const suggestionCount = ref(0)
 let savedRules = savedView.rules
 // The table's part of the view ({ hidden, chips, markdown, chipSettings, types, widths, frozen, formulas, summaries, sort, dismissed }), as it last reported it.
 let columnView = savedView.columns
-// The view as last saved, { filter, rules, columns }, for the CSVY front matter.
-const viewState = shallowRef({ filter: filter.value, rules: savedRules ?? [], columns: columnView ?? {} })
+// The view as last saved, { filter, rules, columns, reports }, for the CSVY front matter.
+const viewState = shallowRef({ filter: filter.value, rules: savedRules ?? [], columns: columnView ?? {}, reports: reports.value })
+// A query just moved into the reports is kept now, before anything else is saved.
+if (savedView.reports?.length) save(VIEW_KEY, JSON.stringify(viewState.value))
 // The CSVY front matter for the open file as it is now viewed.
 const meta = computed(() =>
   toMeta(viewState.value, {
@@ -247,10 +269,11 @@ function saveView() {
       .map(({ id, field, ...r }) => ({ ...r, column: cols.findIndex((c) => c.field === field) }))
       .filter((r) => r.column >= 0),
     columns: columnView,
+    reports: reports.value.map(({ title, query }) => ({ title, query })),
   }
   save(VIEW_KEY, JSON.stringify(viewState.value))
 }
-watch([filter, rules], saveView, { deep: true })
+watch([filter, rules, reports], saveView, { deep: true })
 
 function onView(view) {
   columnView = view
@@ -285,6 +308,8 @@ async function loadText(content, fileName = '') {
   if (restored) restoreSettings(restored.settings)
   filter.value = view.filter ?? ''
   rules.value = []
+  reports.value = view.reports ?? []
+  sqlReport.value = null
   savedRules = view.rules ?? null
   columnView = view.columns ?? {}
   saveView()
@@ -376,7 +401,24 @@ async function download(id) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 
-// Copy as SVG: the button says what happened for a moment.
+// The Copy as menu, one entry per format, like the Download menu: copy() puts it on the clipboard and
+// returns how much it copied, { rows, total }, or null when there was nothing to copy.
+const COPIES = [
+  {
+    id: 'svg',
+    title: 'SVG',
+    note: 'A picture of the table as shown: filtered, sorted, zoomed, in this theme. Up to 1,000 rows.',
+    copy: copySvg,
+  },
+  {
+    id: 'markdown',
+    title: 'Markdown',
+    note: 'The current view as a Markdown table: filtered rows as sorted, visible columns as ordered, formulas as shown. No summary row.',
+    copy: copyMarkdown,
+  },
+]
+
+// The Copy as menu says what happened for a moment.
 const copied = ref('')
 let copiedTimer
 async function writeSvg(svg) {
@@ -393,15 +435,29 @@ async function writeSvg(svg) {
 }
 async function copySvg() {
   const shot = table.value.toSvg()
-  if (!shot) return
+  if (!shot) return null
+  await writeSvg(shot.svg)
+  return { rows: shot.rows, total: shot.total }
+}
+async function copyMarkdown() {
+  flushTable()
+  const md = table.value.toMarkdown()
+  if (!md) return null
+  await navigator.clipboard.writeText(md.text)
+  return { rows: md.rows, total: md.rows }
+}
+async function copyAs(id) {
+  const option = COPIES.find((c) => c.id === id)
+  let done
   try {
-    await writeSvg(shot.svg)
+    done = await option.copy()
   } catch {
-    parseError.value = 'Clipboard not available. Could not copy the table as SVG.'
+    parseError.value = `Clipboard not available. Could not copy the table as ${option.title}.`
     return
   }
+  if (!done) return
   copied.value =
-    shot.rows < shot.total ? `Copied ${shot.rows.toLocaleString()} of ${shot.total.toLocaleString()} rows` : 'Copied'
+    done.rows < done.total ? `Copied ${done.rows.toLocaleString()} of ${done.total.toLocaleString()} rows` : 'Copied'
   clearTimeout(copiedTimer)
   copiedTimer = setTimeout(() => (copied.value = ''), 1800)
 }
@@ -420,10 +476,12 @@ function setDelimiter(value) {
   applyText()
 }
 
-// Run SQL reads the text, freshly parsed: every row in file order, whatever the view shows.
+// SQL reports read the text, freshly parsed: every row in file order, whatever the view shows.
 // Formula columns come after the file's own, as their cells show them; the table's rows are the parsed ones.
-// types are each column's type or formula format, by name from the view, so sql.js can read typed cells as values.
-const sqlOpen = ref(false)
+// types are each column's type or formula format, by name from the view, so sql.js can read typed cells as values;
+// formula says which columns are formula columns.
+// The report open in the SQL popup: { index } in reports, null for a new one not yet saved; or null when closed.
+const sqlReport = ref(null)
 function sqlSource() {
   flushTable()
   const parsed = parse(text.value, { header: header.value, delimiter: delimiter.value })
@@ -434,15 +492,49 @@ function sqlSource() {
   const typesOf = (columns) => columns.map((c) => byName.get(c) ?? null)
   const formulas = table.value?.formulaColumns()
   if (!formulas?.names.length || formulas.rows.length !== parsed.rows.length)
-    return { ...parsed, types: typesOf(parsed.columns) }
+    return { ...parsed, types: typesOf(parsed.columns), formula: parsed.columns.map(() => false) }
   const width = parsed.columns.length
   const columns = [...parsed.columns, ...formulas.names]
   return {
     columns,
     types: typesOf(columns),
+    formula: columns.map((_, i) => i >= width),
     rows: parsed.rows.map((r, i) => [...Array.from({ length: width }, (_, k) => r[k] ?? ''), ...formulas.rows[i]]),
   }
 }
+
+/** The columns as a query sees them, for Copy prompt for AI: names as the query writes them, types, a few cells. */
+function sqlColumns() {
+  const { columns, types, rows, formula } = sqlSource()
+  const sample = rows.slice(0, 500)
+  return columnNames(columns).map((name, i) => ({
+    name,
+    type: types[i],
+    formula: formula[i],
+    result: formula[i] ? (table.value?.promptColumns().find((c) => c.formula && c.name === columns[i])?.result ?? null) : null,
+    samples: samplesOf(sample.map((r) => r[i])),
+  }))
+}
+
+function openReport(index) {
+  sqlReport.value = { index }
+}
+/** The popup's title or query changed: a new report is added with its first change. */
+function saveReport(report) {
+  const r = sqlReport.value
+  if (!r) return
+  if (r.index === null) {
+    reports.value.push(report)
+    r.index = reports.value.length - 1
+  } else reports.value[r.index] = report
+}
+function moveReport(from, to) {
+  const [r] = reports.value.splice(from, 1)
+  reports.value.splice(to, 0, r)
+}
+
+// Formula columns in table order, for the Formulas menu (CsvTable's formulas event).
+const formulaList = ref([])
 
 function setZoom(step) {
   const i = ZOOMS.indexOf(zoom.value)
@@ -545,13 +637,7 @@ applyText()
       <div class="bar">
         <button @click="fileInput.click()">Open file…</button>
         <DownloadMenu :options="DOWNLOADS" :disabled="!doc" @pick="download" />
-        <button
-          :disabled="!doc"
-          title="Copy the table as shown — filtered, sorted and zoomed — as an SVG image"
-          @click="copySvg"
-        >
-          {{ copied || 'Copy as SVG' }}
-        </button>
+        <DownloadMenu label="Copy as" :status="copied" :options="COPIES" :disabled="!doc" @pick="copyAs" />
         <span class="div" />
         <button :disabled="!doc" @click="table.addRow()">Add row</button>
         <button :disabled="!doc" title="Undo (⌘Z)" @click="table.undo()">Undo</button>
@@ -563,7 +649,23 @@ applyText()
           @show-all="table.showAllColumns()"
         />
         <FilterMenu v-model:rules="rules" :columns="columns" :values="(field) => table.columnValues(field)" />
-        <button :disabled="!doc" title="Query the file with SQL" @click="sqlOpen = true">Run SQL</button>
+        <ReportsMenu
+          :reports="reports"
+          :disabled="!doc"
+          :columns="sqlColumns"
+          @open="openReport"
+          @new="openReport(null)"
+          @delete="(i) => reports.splice(i, 1)"
+          @move="moveReport"
+        />
+        <FormulasMenu
+          :formulas="formulaList"
+          :disabled="!doc"
+          :columns="() => table.promptColumns()"
+          @edit="(field) => table.editFormula(field)"
+          @delete="(field) => table.deleteFormula(field)"
+          @add="table.addFormula()"
+        />
         <button
           v-if="doc && suggestionCount"
           class="suggest"
@@ -638,6 +740,7 @@ applyText()
           @sort="sort = $event"
           @columns="columns = $event"
           @suggestions="suggestionCount = $event"
+          @formulas="formulaList = $event"
           @view="onView"
         />
         <div v-if="!doc" class="empty">
@@ -664,7 +767,15 @@ applyText()
       </div>
     </main>
 
-    <SqlDialog v-if="sqlOpen" :source="sqlSource" @close="sqlOpen = false" />
+    <SqlDialog
+      v-if="sqlReport"
+      :source="sqlSource"
+      :report="sqlReport.index === null ? null : reports[sqlReport.index]"
+      :delimiter="dialect.delimiter || ','"
+      :columns="sqlColumns"
+      @save="saveReport"
+      @close="sqlReport = null"
+    />
 
     <div v-if="dragging" class="drop"><span>Drop to open</span></div>
 

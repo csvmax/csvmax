@@ -11,7 +11,9 @@
 // A leading = is ignored, as typed in a spreadsheet. Number-like cells are
 // numbers, and so is a percentage as its digits (12.5% is 12.5, not 0.125 as in
 // Excel: divide by 100 for a rate); empty cells are blank (null): 0 in math, ""
-// in text. Cells of typed columns come as their values (see CsvTable's
+// in text. Other formula columns can be named too; they come as their results
+// (CsvTable works formulas out in dependency order, and a cycle is an error).
+// Cells of typed columns come as their values (see CsvTable's
 // formulaInput): $1,234.50 is 1234.5, 12.5% 12.5, a date a Date, a time of day
 // a fraction of a day as in Excel (18:00 is 0.75), a duration its seconds.
 // Dates do Excel's arithmetic: a date plus or minus a number of days is a date
@@ -24,7 +26,7 @@
 
 import { Jexl } from 'jexl'
 import * as formulajs from '@formulajs/formulajs'
-import { typed } from './csv.js'
+import { typed, cellValue as textValue } from './csv.js'
 
 /** An error a formula gives: a spreadsheet code (#DIV/0!) and a sentence saying what went wrong. */
 export class FormulaError extends Error {
@@ -294,15 +296,13 @@ function syntaxMessage(e) {
   return message.replace(/ in expression: .*$|: .*$/s, '')
 }
 
-// A percentage as people write it: 12.5%, -3 %.
-const PERCENT = /^\s*(-?(?:0|[1-9]\d*)(?:\.\d+)?)\s*%\s*$/
-
-/** A cell as a formula sees it: its text, a percentage as its digits, or a value a typed column already read from it (a number, a Date). */
+/**
+ * A cell as a formula sees it: its text, a percentage as its digits, or a value a typed column already
+ * read from it (a number, a Date), or another formula column's result.
+ */
 function cellValue(cell) {
   if (isBlank(cell)) return null
-  if (typeof cell !== 'string') return cell
-  const percent = cell.match(PERCENT)
-  return percent ? Number(percent[1]) : typed(cell)
+  return typeof cell === 'string' ? textValue(cell) : cell
 }
 
 /** A result settled: Formula.js's errors, NaN and infinities become FormulaErrors. */

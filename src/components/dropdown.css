@@ -1,0 +1,78 @@
+/* The SQL Reports and Formulas dropdowns (dropdown.js): rows of a main button with small buttons beside it. */
+.dropdown { position: relative; }
+.trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border: none;
+  background: transparent;
+  white-space: nowrap;
+}
+.trigger:hover:not(:disabled), .trigger.on { background: var(--hover); }
+.trigger:disabled { color: var(--muted); cursor: default; }
+.caret {
+  width: 9px;
+  height: 7px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  width: min(460px, calc(100vw - 24px));
+  box-sizing: border-box;
+  padding: 4px 0;
+  border: 2px solid var(--edge);
+  background: var(--surface);
+}
+.panel.end { left: auto; right: 0; }
+.list { margin: 0; padding: 0; list-style: none; max-height: min(420px, 60vh); overflow: auto; }
+.row { display: flex; align-items: stretch; }
+.row:hover, .row:focus-within { background: var(--hover); }
+.item {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 7px 14px;
+  border: none;
+  background: transparent;
+  text-align: left;
+}
+.item:focus-visible, .icon:focus-visible { outline: 1px solid var(--blue); outline-offset: -1px; }
+.panel > .item:hover { background: var(--hover); }
+.title { max-width: 100%; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--muted-2);
+}
+.icon:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
+.icon:disabled { opacity: 0.35; cursor: default; }
+.icon.delete:hover:not(:disabled) { color: var(--red); }
+.x { position: relative; width: 10px; height: 10px; }
+.x::before, .x::after {
+  content: '';
+  position: absolute;
+  inset: 4px -1px;
+  background: currentColor;
+  transform: rotate(45deg);
+}
+.x::after { transform: rotate(-45deg); }
+.sep { height: 1px; margin: 4px 0; background: var(--line); }
+.empty { margin: 0; padding: 8px 14px; color: var(--muted-2); font-size: 13px; }
+.panel .ai-prompt { margin: 4px 10px 6px; }
+.mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+code { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12px; padding: 0 4px; background: var(--hover); }

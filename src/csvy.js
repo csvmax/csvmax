@@ -15,10 +15,10 @@ const isMap = (x) => !!x && typeof x === 'object' && !Array.isArray(x)
 const entries = (x) => (isMap(x) ? Object.entries(x) : [])
 
 /**
- * The front matter for a view as App saves it ({ filter, rules, columns }) and its settings
+ * The front matter for a view as App saves it ({ filter, rules, columns, reports }) and its settings
  * ({ header, delimiter, zoom, rowHeight }). Key names are part of the format: keep them.
  */
-export function toMeta({ filter = '', rules = [], columns: c = {} }, { header, delimiter, zoom, rowHeight }) {
+export function toMeta({ filter = '', rules = [], columns: c = {}, reports = [] }, { header, delimiter, zoom, rowHeight }) {
   return {
     version: 1,
     header,
@@ -41,6 +41,8 @@ export function toMeta({ filter = '', rules = [], columns: c = {} }, { header, d
     summaries: Object.fromEntries(c.summaries ?? []),
     // Columns whose type suggestion was dismissed.
     dismissedSuggestions: c.dismissed ?? [],
+    // SQL reports, in the order the menu lists them.
+    reports: reports.map(({ title, query }) => ({ title, query })),
   }
 }
 
@@ -56,6 +58,7 @@ export function fromMeta(m) {
   return {
     view: {
       filter: m.quickFilter,
+      reports: list(m.reports),
       rules: list(m.filters),
       columns: {
         hidden: m.hidden,

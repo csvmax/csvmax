@@ -1,0 +1,106 @@
+// Copy prompt for AI: text to paste into any AI assistant so it can write a
+// formula or an SQL query for the open file. Only built and copied here;
+// nothing is sent anywhere.
+//
+// Both take the columns as [{ name, type, formula, result, samples }]: type is
+// the column's type (types.js) or a formula column's format, null for Text;
+// formula whether it is a formula column, result then the kind of its results
+// (formula.js resultType), when known; samples a few of its cells' text.
+
+import { describe, kindOf } from './types.js'
+
+const SAMPLE_COUNT = 3
+const SAMPLE_LENGTH = 40
+
+/** The first few different filled cells of a column, cut short: texts can be any iterable of cell text. */
+export function samplesOf(texts) {
+  const out = new Set()
+  for (const t of texts) {
+    const s = String(t ?? '').replace(/\s+/g, ' ').trim()
+    if (!s) continue
+    out.add(s.length > SAMPLE_LENGTH ? `${s.slice(0, SAMPLE_LENGTH - 1)}…` : s)
+    if (out.size >= SAMPLE_COUNT) break
+  }
+  return [...out]
+}
+
+const RESULTS = { number: 'number', date: 'date', boolean: 'TRUE / FALSE', text: 'text' }
+
+/** "Currency · like $1,234.50", "formula column, number results". */
+function kind(c) {
+  if (!c.formula) return describe(c.type)
+  if (c.type) return `formula column, ${describe(c.type)}`
+  return c.result ? `formula column, ${RESULTS[c.result]} results` : 'formula column'
+}
+
+const sampleText = (c) => (c.samples?.length ? `; e.g. ${c.samples.map((s) => JSON.stringify(s)).join(', ')}` : '')
+
+/** A column name as a formula can always refer to it: in braces, with \ and } escaped. */
+const braced = (name) => `{${name.replace(/[\\}]/g, '\\$&')}}`
+
+/** How a typed column's values reach a formula. */
+const IN_FORMULA = { number: 'a number', date: 'a date', time: 'a fraction of a day', duration: 'seconds' }
+
+export function formulaPrompt(columns, samples = true) {
+  const list = columns.map((c) => {
+    const as = c.formula ? null : IN_FORMULA[kindOf(c.type)]
+    return `- ${braced(c.name)}: ${kind(c)}${as ? ` (in formulas: ${as})` : ''}${samples ? sampleText(c) : ''}`
+  })
+  return `Write a formula for a formula column in csvhaus, a CSV editor. The formula is worked out once per row, from that row's cells, like a spreadsheet formula filled down a column.
+
+How formulas work:
+- They are Jexl expressions with Excel-style functions from Formula.js, in any case: IF, AND, OR, ROUND, SUM, CONCAT, LEFT, LEN, UPPER, TEXT, YEAR, MONTH, DATE, TODAY, DATEDIF and the rest of Excel's.
+- Refer to a column by its name. A name with spaces or other characters goes in braces: {Unit price}. Inside braces write \\} for } and \\\\ for \\. Braces always work, so the columns below are written that way; bare names work for names of only letters, digits and _.
+- Text goes in "double quotes". & joins text: {First name} & " " & {Last name}.
+- = and <> compare (== and != work too). Conditions: IF(cond, then, else), AND(), OR(), NOT().
+- A blank cell is 0 in arithmetic and "" in text.
+- Number, Currency and Percent cells are numbers, and so is number-like text in a Text column (10% there too). A percent is its digits: 10% is 10, not 0.1, so divide by 100 for a rate: {Price} * {Tax rate} / 100.
+- Dates are dates: {Day} + 1 is the next day, {Day} - 7 a week before, {End} - {Start} the number of days between them. YEAR, MONTH, DAY, WEEKDAY and DATEDIF work on them. A time of day is a fraction of a day (18:00 is 0.75); a duration is a number of seconds.
+- Other formula columns can be used too, but not one that uses this formula (no cycles).
+
+Columns you can use:
+${list.join('\n') || '- (none)'}
+
+Reply with only the formula: no explanation, no code fence, no leading =.
+
+Task: <describe what you want>
+`
+}
+
+/** How a typed column's values reach a query. */
+const IN_SQL = {
+  number: 'a number',
+  date: "text 'YYYY-MM-DD'",
+  datetime: "text 'YYYY-MM-DD HH:mm:ss'",
+  time: "text 'HH:mm:ss'",
+  duration: 'a number of seconds',
+}
+const sqlKind = (type) => (type ? (type.type === 'datetime' ? IN_SQL.datetime : IN_SQL[kindOf(type)]) : null)
+
+/** A column name as AlaSQL always reads it. */
+const bracketed = (name) => (name.includes(']') ? `\`${name}\`` : `[${name}]`)
+
+export function sqlPrompt(columns, samples = true) {
+  const list = columns.map((c) => {
+    const as = sqlKind(c.type)
+    return `- ${bracketed(c.name)}: ${kind(c)}${as ? ` (in SQL: ${as})` : ''}${samples ? sampleText(c) : ''}`
+  })
+  return `Write an SQL query for csvhaus, a CSV editor that runs it in the browser with AlaSQL (https://alasql.org).
+
+How queries work:
+- The table is \`data\`: one row per CSV row, in file order. There are no other tables.
+- Write column names in square brackets: [Unit price]. Names are case-sensitive.
+- Only SELECT runs (WITH, UNION, subqueries, GROUP BY, ORDER BY, LIMIT are fine); no INSERT, UPDATE, DELETE, CREATE or SELECT … INTO.
+- Typed columns are values: Number, Currency and Percent are numbers, a percent as its digits (12.5% is 12.5, not 0.125). Dates are text 'YYYY-MM-DD' (with ' HH:mm:ss' for date & time), times 'HH:mm:ss', so they compare and sort right against literals like '2024-01-01', and MIN and MAX give the earliest and latest. Durations are numbers of seconds. In typed columns, blank cells and cells the type can't read are NULL.
+- Text columns: number-like text is a number (and 12.5% is 12.5); a leading zero (007) stays text; a blank cell is ''.
+- Formula columns are columns like the rest, as their cells show them (with a format, typed like the columns above); error cells are ''.
+- Strings go in 'single quotes'. Dates are text, not date values: use string functions (SUBSTRING([Day], 1, 7) for the month) rather than date arithmetic.
+
+Columns:
+${list.join('\n') || '- (none)'}
+
+Reply with only the query: no explanation, no code fence.
+
+Task: <describe what you want>
+`
+}

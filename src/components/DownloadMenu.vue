@@ -1,11 +1,16 @@
 <script setup>
-import { ref, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, nextTick, onMounted, onUnmounted, useId } from 'vue'
 
 defineProps({
   // [{ id, title, note }]: one menu item per way of downloading, the note saying what is and isn't in the file.
   options: { type: Array, default: () => [] },
   disabled: Boolean,
+  // The trigger's text; the Copy as menu uses this one too.
+  label: { type: String, default: 'Download' },
+  // A note in the trigger, such as "Copied" for a moment.
+  status: { type: String, default: '' },
 })
+const uid = useId()
 const emit = defineEmits(['pick'])
 
 const open = ref(false)
@@ -63,20 +68,20 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
       :aria-expanded="open"
       @click="toggleOpen($event.detail === 0)"
     >
-      Download<span class="caret" />
+      {{ label }}<span v-if="status" class="status">{{ status }}</span><span class="caret" />
     </button>
-    <div v-if="open" class="menu" role="menu" aria-label="Download">
+    <div v-if="open" class="menu" role="menu" :aria-label="label">
       <button
         v-for="o in options"
         :key="o.id"
         role="menuitem"
         tabindex="-1"
-        :aria-labelledby="`download-${o.id}-title`"
-        :aria-describedby="`download-${o.id}-note`"
+        :aria-labelledby="`${uid}-${o.id}-title`"
+        :aria-describedby="`${uid}-${o.id}-note`"
         @click="pick(o.id)"
       >
-        <span :id="`download-${o.id}-title`" class="title">{{ o.title }}</span>
-        <span :id="`download-${o.id}-note`" class="note">{{ o.note }}</span>
+        <span :id="`${uid}-${o.id}-title`" class="title">{{ o.title }}</span>
+        <span :id="`${uid}-${o.id}-note`" class="note">{{ o.note }}</span>
       </button>
     </div>
   </div>
@@ -127,5 +132,6 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
 }
 .menu button:hover, .menu button:focus-visible { background: var(--hover); outline: none; }
 .title { font-weight: 600; }
+.status { color: var(--blue); font-size: 12.5px; }
 .note { font-size: 12px; color: var(--muted-2); line-height: 1.35; }
 </style>

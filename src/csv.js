@@ -23,6 +23,26 @@ const NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/
 /** A cell's text as a number when it reads as one, else as it is. Run SQL and formulas see cells this way. */
 export const typed = (v = '') => (NUMBER.test(v) ? Number(v) : v)
 
+// A percentage as people write it: 12.5%, -3 %.
+const PERCENT = /^\s*(-?(?:0|[1-9]\d*)(?:\.\d+)?)\s*%\s*$/
+
+/** A Text column's cell as formulas and Run SQL read it: typed, and a percentage as its digits (12.5% is 12.5, not 0.125). */
+export function cellValue(v = '') {
+  const percent = v.match(PERCENT)
+  return percent ? Number(percent[1]) : typed(v)
+}
+
+/** Column names as Run SQL has them: the headers, with blanks and repeats made unique. */
+export function columnNames(columns) {
+  const seen = new Set()
+  return columns.map((c, i) => {
+    let name = c.trim() || `Column ${i + 1}`
+    for (let k = 2; seen.has(name); k++) name = `${c.trim() || `Column ${i + 1}`} ${k}`
+    seen.add(name)
+    return name
+  })
+}
+
 /**
  * Parse CSV text into a title row and data rows. Ragged rows are kept as they
  * are; the table pads them to the widest row. Without a header row the
