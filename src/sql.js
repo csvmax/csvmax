@@ -9,6 +9,7 @@ import { Prec } from '@codemirror/state'
 import { keymap } from '@codemirror/view'
 import { createEditor } from './editor.js'
 import { typed } from './csv.js'
+import { kindOf, read } from './types.js'
 
 const highlight = HighlightStyle.define([
   { tag: tags.keyword, color: 'color-mix(in srgb, var(--blue) 70%, var(--ink))', fontWeight: '600' },
@@ -43,9 +44,34 @@ export function columnNames(columns) {
   })
 }
 
-/** Rows as objects keyed by those names, in file order, number-like values as numbers. */
-export const records = (names, rows) =>
-  rows.map((row) => Object.fromEntries(names.map((name, i) => [name, typed(row[i])])))
+const iso = (ms) => new Date(ms).toISOString()
+const clock = (sec) => iso(sec * 1000).slice(11, 19)
+
+/**
+ * A cell as a query sees it. In a typed column (types.js) its value, in a form
+ * AlaSQL compares and orders right: amounts and percents as numbers ($1,234.50
+ * is 1234.5, 12.5% 0.125), dates as YYYY-MM-DD, with HH:mm:ss after when they
+ * have a time, times as HH:mm:ss, durations as seconds. A blank cell, or one
+ * the type can't read, is NULL, so SUM, AVG, MIN and MAX skip it and no
+ * comparison matches it. Untyped columns: the text, number-like as a number.
+ */
+function value(text, type) {
+  if (!type) return typed(text)
+  const v = read(text, type)
+  if (v === null) return null
+  switch (kindOf(type)) {
+    case 'date':
+      return type.type === 'date' ? iso(v).slice(0, 10) : iso(v).slice(0, 19).replace('T', ' ')
+    case 'time':
+      return clock(v)
+    default:
+      return v
+  }
+}
+
+/** Rows as objects keyed by those names, in file order; types[i] is column i's type (types.js) or null. */
+export const records = (names, rows, types = []) =>
+  rows.map((row) => Object.fromEntries(names.map((name, i) => [name, value(row[i] ?? '', types[i] ?? null)])))
 
 /** A name as it goes in a query: bare when AlaSQL reads it back as that column, else bracketed. */
 export function quote(name) {
@@ -61,7 +87,7 @@ export function quote(name) {
 export function examples(names, rows) {
   const queries = ['SELECT * FROM data LIMIT 10']
   if (!names.length) return queries
-  const values = (name) => rows.map((r) => r[name]).filter((v) => v !== '')
+  const values = (name) => rows.map((r) => r[name]).filter((v) => v !== '' && v !== null)
   const numeric = (vs) => vs.length > 0 && vs.filter((v) => typeof v === 'number').length >= vs.length * 0.8
   // Group by the first column that repeats: a few distinct values, not one per row.
   const group = names.find((name) => {

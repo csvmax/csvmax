@@ -132,7 +132,13 @@ for formula columns another 54 KB, fetched with the first formula column.
   columns are there too, after the file's own, as their cells show them
   (errors are blank). Number-like
   values are numbers, so SUM and > work; ones with a leading zero (007) stay
-  text. Queries see every row in file order, whatever the filters and sorting.
+  text. Typed columns (and formula columns with a format) are their values:
+  Number, Currency and Percent are numbers (`$1,234.50` is 1234.5, `12.5%`
+  0.125), dates are `YYYY-MM-DD` text (with ` HH:mm:ss` for date & time) and
+  times `HH:mm:ss`, so they compare and order correctly against literals like
+  `'2024-01-01'`, and durations are seconds. Cells a type can't read are NULL.
+  AlaSQL's MIN and MAX skip text, so for the earliest date use
+  `ORDER BY [Day] LIMIT 1`. Queries see every row in file order, whatever the filters and sorting.
   Example queries built from the file's own columns are a click away, the
   result shows in a table below, and the last query is remembered. Read-only:
   only SELECT runs, so a query never changes the file. About 120 KB gzipped,

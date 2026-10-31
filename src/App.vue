@@ -321,15 +321,24 @@ function setDelimiter(value) {
 
 // Run SQL reads the text, freshly parsed: every row in file order, whatever the view shows.
 // Formula columns come after the file's own, as their cells show them; the table's rows are the parsed ones.
+// types are each column's type or formula format, by name from the view, so sql.js can read typed cells as values.
 const sqlOpen = ref(false)
 function sqlSource() {
   flushTable()
   const parsed = parse(text.value, { header: header.value, delimiter: delimiter.value })
+  const byName = new Map([
+    ...(columnView.types ?? []),
+    ...(columnView.formulas ?? []).filter((f) => f.format).map((f) => [f.name, f.format]),
+  ])
+  const typesOf = (columns) => columns.map((c) => byName.get(c) ?? null)
   const formulas = table.value?.formulaColumns()
-  if (!formulas?.names.length || formulas.rows.length !== parsed.rows.length) return parsed
+  if (!formulas?.names.length || formulas.rows.length !== parsed.rows.length)
+    return { ...parsed, types: typesOf(parsed.columns) }
   const width = parsed.columns.length
+  const columns = [...parsed.columns, ...formulas.names]
   return {
-    columns: [...parsed.columns, ...formulas.names],
+    columns,
+    types: typesOf(columns),
     rows: parsed.rows.map((r, i) => [...Array.from({ length: width }, (_, k) => r[k] ?? ''), ...formulas.rows[i]]),
   }
 }

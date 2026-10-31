@@ -90,11 +90,11 @@ function useExample(text) {
 
 onMounted(async () => {
   dialog.value.showModal()
-  const { columns, rows } = props.source()
+  const { columns, rows, types } = props.source()
   sqlLib = await import('../sql.js')
   if (!host.value) return
   const names = sqlLib.columnNames(columns)
-  data = sqlLib.records(names, rows)
+  data = sqlLib.records(names, rows, types)
   examples.value = sqlLib.examples(names, data)
   query = load() ?? examples.value[0]
   editor = sqlLib.createSqlEditor(host.value, { doc: query, onChange: remember, onRun: runQuery })
@@ -115,7 +115,8 @@ const plural = (n, word) => `${n.toLocaleString()} ${n === 1 ? word : `${word}s`
     <div class="head">
       <h2 id="sql-title">Run SQL</h2>
       <p class="note">
-        Query the whole file as <code>data</code>, formula columns too, in file order: filters and sorting don't apply. Read-only.
+        Query the whole file as <code>data</code>, formula columns too, in file order: filters and sorting don't apply.
+        Typed columns are values: amounts are numbers, dates <code>YYYY-MM-DD</code>, durations seconds. Read-only.
       </p>
       <button class="close" aria-label="Close" title="Close (Esc)" @click="dialog.close()"><span class="x" /></button>
     </div>
