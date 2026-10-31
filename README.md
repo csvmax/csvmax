@@ -130,6 +130,20 @@ with the first Markdown column.
   file as it is. Like hidden columns they are remembered for the open file and
   reset when another is opened. Formulas use the file's own columns, not other
   formula columns.
+- **Clean up** a column from "Clean up" in its header's right-click menu: trim
+  leading and trailing spaces (optionally collapsing runs of spaces between
+  words, keeping indents and line breaks), change case to UPPER, lower or
+  Title, find and replace (match case, regular expressions with `$1` groups;
+  the dialog counts the matches and shows a few before you apply), split at a
+  separator into new columns right of it ("Tags 1", "Tags 2"…, or the next
+  letters without a header row; the dialog says how many columns it will make),
+  or fill empty cells with the value above. Right-click a row for "Remove
+  duplicate rows…", which compares every file column (hidden ones too) and says
+  how many rows it will remove, keeping the first of each. Each action goes
+  through all rows, including ones a filter hides, rewrites the file itself, and
+  is a single step that ⌘Z undoes. Afterwards typed columns, chip dictionaries
+  and formulas check the new text, so a trim or replace that fixes a red cell
+  clears it. Formula columns have no Clean up menu: they aren't in the file.
 - **Hide columns** from a checkbox list in the toolbar (with a search box on
   wide files). Hidden columns are still saved and downloaded; they stay hidden
   while you edit the text, and reset when another file is opened.

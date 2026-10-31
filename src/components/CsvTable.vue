@@ -27,9 +27,13 @@ import { tableToSvg } from '../svg.js'
 import { compile } from '../filter.js'
 import { chipParts, joinParts, looksMulti, wordColor } from '../chips.js'
 import * as types from '../types.js'
+import * as cleanup from '../cleanup.js'
 import ChipSettings from './ChipSettings.vue'
 import FieldTypeDialog from './FieldTypeDialog.vue'
 import FormulaDialog from './FormulaDialog.vue'
+import FindReplaceDialog from './FindReplaceDialog.vue'
+import SplitColumnDialog from './SplitColumnDialog.vue'
+import DedupeDialog from './DedupeDialog.vue'
 
 Tabulator.registerModule([
   AccessorModule,
@@ -135,6 +139,11 @@ let nextField = 0
 const editing = ref(null)
 // The open Field type dialog: { field, title, settings, chips }, or null.
 const typing = ref(null)
+// The open Find and replace or Split column dialog: { field, title, rows }, or null.
+const replacing = ref(null)
+const splitting = ref(null)
+// The open Remove duplicate rows dialog: { count, rows }, or null.
+const deduping = ref(null)
 
 // Formula columns (see formula.js): view-only columns worked out from each
 // row's cells. Their definitions, { name, formula, after }, in the order they
@@ -758,9 +767,9 @@ function addTitle(text) {
 
 /**
  * Without a header row the names are positional, so keep them A, B, C… after
- * an insert, delete or move. deleted is the name of a column just deleted.
+ * an insert, delete or move. deleted are the names of columns just deleted.
  */
-function relabel(deleted = null) {
+function relabel(deleted = []) {
   if (props.doc.header) return
   // Settings follow the column, not the letter it used to have.
   const kept = csvFields().map((field) => {
@@ -780,7 +789,7 @@ function relabel(deleted = null) {
   })
   const frozenField = fieldsInOrder().find((f) => titles.get(f) === frozenTo)
   // Formula columns keep theirs.
-  for (const title of [...kept.map((k) => k.title), deleted]) {
+  for (const title of [...kept.map((k) => k.title), ...deleted]) {
     hidden.delete(title)
     chips.delete(title)
     markdown.delete(title)
@@ -790,7 +799,7 @@ function relabel(deleted = null) {
   }
   if (!isFormula(frozenField)) frozenTo = null
   // And formulas follow the columns they refer to; one to a deleted column says so.
-  const renames = new Map(deleted === null ? [] : [[deleted, '#REF!']])
+  const renames = new Map(deleted.map((title) => [title, '#REF!']))
   kept.forEach((k, i) => {
     const title = letters(i)
     if (k.title !== title) renames.set(k.title, title)
@@ -804,7 +813,7 @@ function relabel(deleted = null) {
     if (k.width) widths.set(title, k.width)
     if (k.field === frozenField) frozenTo = title
   })
-  renameFormulaRefs(renames, [...kept.map((k) => k.title), ...(deleted === null ? [] : [deleted])])
+  renameFormulaRefs(renames, [...kept.map((k) => k.title), ...deleted])
 }
 
 /** A renamed column keeps its settings. */
@@ -907,7 +916,7 @@ async function deleteColumn(col) {
     fieldTypes.delete(title)
     widths.delete(title)
   }
-  relabel(title)
+  relabel([title])
   report()
   emitColumns()
   emitView()
@@ -1416,7 +1425,7 @@ const rebindRow = HistoryModule.prototype._rebindRow
 HistoryModule.prototype._rebindRow = function (oldRow, newRow) {
   rebindRow.call(this, oldRow, newRow)
   for (const action of this.history) {
-    if (action.type !== 'fieldType') continue
+    if (action.type !== 'fieldType' && action.type !== 'cleanup') continue
     for (const c of action.data.changes) if (c.row === oldRow) c.row = newRow
   }
 }
@@ -1434,6 +1443,257 @@ function filterValues(field) {
   }
   const type = typeOf(field)
   return type && { cell: (data) => types.read(data[field], type), value: (text) => types.read(text, type) }
+}
+
+// --- Column cleanup ------------------------------------------------------
+//
+// One-shot actions from a file column's Clean up menu (cleanup.js), and Remove
+// duplicate rows. Each rewrites the file's cells in every row, filtered out or
+// not, as one step in the history; the CSV follows through toRows. Typed and
+// chip checks, chip colours and formulas follow the new text.
+
+// Most columns one split may add.
+const SPLIT_LIMIT = 50
+
+/** Focus the grid, so ⌘Z reaches it straight after an action; after the dialog that asked for it has closed and put focus back. */
+const focusGrid = () => setTimeout(() => table?.rowManager.element.focus({ preventScroll: true }))
+
+/** After a column's cells were rewritten (or put back): chip colours, and its width fitted to the new text. */
+function cleaned(field) {
+  chipColorCache.delete(field)
+  redraw(table.getColumn(field))
+}
+
+/** Rewrite each cell of a column with fn(text), top to bottom in file order, as one undoable step. */
+function rewrite(field, fn) {
+  const col = table?.getColumn(field)
+  if (!col) return
+  const changes = []
+  for (const row of table.rowManager.rows) {
+    const from = String(row.data[field] ?? '')
+    const to = fn(from)
+    if (to !== from) changes.push({ row, from, to })
+  }
+  focusGrid()
+  if (!changes.length) return
+  writeCells(field, changes, 'to')
+  cleaned(field)
+  table.modules.history.action('cleanup', col._column, { field, changes })
+  emit('change')
+}
+
+/** Empty (or blank) cells take the text of the nearest filled cell above, in file order. */
+function fillDown(field) {
+  let above = ''
+  rewrite(field, (text) => (text.trim() ? (above = text) : above || text))
+}
+
+function replayCleanup(data, key) {
+  // Deleting a column isn't undoable, so its cleanups can't be either.
+  if (!table || !titles.has(data.field)) return
+  writeCells(data.field, data.changes, key)
+  cleaned(data.field)
+}
+HistoryModule.undoers.cleanup = (action) => replayCleanup(action.data, 'from')
+HistoryModule.redoers.cleanup = (action) => replayCleanup(action.data, 'to')
+
+/** The Clean up submenu of a file column. */
+function cleanupMenu(field) {
+  const rows = table.getDataCount()
+  const hiddenRows = rows - table.getDataCount('active')
+  const note = document.createElement('span')
+  note.className = 'menu-scope'
+  note.textContent = hiddenRows
+    ? `Applies to all ${rows.toLocaleString()} rows, ${hiddenRows.toLocaleString()} filtered out`
+    : `Applies to all ${rows.toLocaleString()} rows`
+  const recase = (fn) => () => rewrite(field, fn)
+  return [
+    { label: note, disabled: true },
+    { separator: true },
+    { label: 'Trim spaces', action: () => rewrite(field, (t) => cleanup.trim(t)) },
+    { label: 'Trim and collapse inner spaces', action: () => rewrite(field, (t) => cleanup.trim(t, true)) },
+    {
+      label: 'Change case',
+      menu: [
+        { label: 'UPPER CASE', action: recase(cleanup.CASES.upper) },
+        { label: 'lower case', action: recase(cleanup.CASES.lower) },
+        { label: 'Title Case', action: recase(cleanup.CASES.title) },
+      ],
+    },
+    { label: 'Find and replace…', action: () => openCleanup(replacing, field) },
+    { separator: true },
+    { label: 'Split column…', action: () => openCleanup(splitting, field) },
+    { label: 'Fill empty cells from above', action: () => fillDown(field) },
+  ]
+}
+
+function openCleanup(dialog, field) {
+  dialog.value = { field, title: titles.get(field), rows: table.getDataCount() }
+}
+
+/** For the dialog: what a find and replace would do. */
+function previewReplace({ find, replace, matchCase, regex }) {
+  const field = replacing.value?.field
+  if (!table || !titles.has(field)) return null
+  const r = cleanup.replacer(find, replace, { matchCase, regex })
+  if (r.error) return { error: r.error }
+  let matches = 0
+  let cells = 0
+  const samples = []
+  for (const row of table.rowManager.rows) {
+    const text = String(row.data[field] ?? '')
+    const n = r.count(text)
+    if (!n) continue
+    matches += n
+    cells++
+    if (samples.length < 3 && !samples.some(([t]) => t === text)) samples.push([text, r.replace(text)])
+  }
+  return { matches, cells, samples }
+}
+
+function saveReplace({ find, replace, matchCase, regex }) {
+  const r = cleanup.replacer(find, replace, { matchCase, regex })
+  if (!r.error) rewrite(replacing.value.field, r.replace)
+}
+
+/** Names the parts of a split get: "Name 1", "Name 2"…, or without a header row the letters they will have. */
+function splitNames(field, count) {
+  if (props.doc.header) return cleanup.partNames(titles.get(field), count, titles.values())
+  const at = csvFields().indexOf(field)
+  return Array.from({ length: count }, (_, i) => letters(at + 1 + i))
+}
+
+/** For the dialog: how many columns a split makes, their names and a few cells split. */
+function previewSplit({ separator, trim }) {
+  const field = splitting.value?.field
+  if (!table || !titles.has(field)) return null
+  let count = 0
+  const samples = []
+  for (const row of table.rowManager.rows) {
+    const text = String(row.data[field] ?? '')
+    const parts = cleanup.splitParts(text, separator, trim)
+    count = Math.max(count, parts.length)
+    if (parts.length > 1 && samples.length < 3 && !samples.some(([t]) => t === text)) samples.push([text, parts])
+  }
+  return { count, names: count > 1 && count <= SPLIT_LIMIT ? splitNames(field, count) : [], samples }
+}
+
+/** Put each row's parts of field's cells into the new columns' fields, then add the columns right of it. */
+async function addSplit(field, fields, { separator, trim }) {
+  for (const row of table.rowManager.rows) {
+    const parts = cleanup.splitParts(String(row.data[field] ?? ''), separator, trim)
+    fields.forEach((f, i) => (row.data[f] = parts[i] ?? ''))
+  }
+  let anchor = table.getColumn(field)
+  for (const f of fields) anchor = await table.addColumn(column(f), false, anchor)
+  columnsChanged()
+  // Without a header row they were named just now, after they were sized.
+  if (!props.doc.header) for (const f of fields) refit(table.getColumn(f))
+}
+
+/** Take a split's columns out again. */
+async function removeSplit(field, fields) {
+  const gone = fields.map((f) => titles.get(f))
+  if (gone.includes(frozenTo)) frozenTo = titles.get(field)
+  for (const f of fields) {
+    await table.getColumn(f)?.delete()
+    titles.delete(f)
+    for (const row of table.rowManager.rows) delete row.data[f]
+  }
+  if (props.doc.header) {
+    for (const title of gone) {
+      for (const set of [hidden, chips, markdown]) set.delete(title)
+      for (const map of [chipSettings, fieldTypes, widths]) map.delete(title)
+    }
+  }
+  columnsChanged(gone)
+}
+
+/** After file columns were added or removed: names, freezing, counts, the view, the file and formulas. */
+function columnsChanged(deleted = []) {
+  relabel(deleted)
+  applyFreeze()
+  report()
+  emitColumns()
+  emitView()
+  emit('change')
+  refreshFormulas()
+}
+
+async function saveSplit(options) {
+  const field = splitting.value?.field
+  const { count } = previewSplit(options)
+  if (count < 2 || count > SPLIT_LIMIT) return
+  const names = splitNames(field, count)
+  // Without a header row, relabel gives them their letters.
+  const fields = names.map((name) => addTitle(props.doc.header ? name : ''))
+  await addSplit(field, fields, options)
+  table.modules.history.action('split', table.getColumn(field)._column, { field, fields, names, options })
+  focusGrid()
+}
+
+// Undoing a split takes its columns out; redoing adds them back, under the same fields and names.
+HistoryModule.undoers.split = ({ data }) => titles.has(data.field) && removeSplit(data.field, data.fields)
+HistoryModule.redoers.split = ({ data }) => {
+  if (!titles.has(data.field)) return
+  data.fields.forEach((f, i) => titles.set(f, data.names[i]))
+  addSplit(data.field, data.fields, data.options)
+}
+
+/** Rows that repeat an earlier row exactly in every file column, in file order. */
+function duplicateRows() {
+  const fields = csvFields()
+  const rows = table.rowManager.rows
+  return cleanup.duplicates(rows.map((r) => fields.map((f) => String(r.data[f] ?? '')))).map((i) => rows[i])
+}
+
+function openDedupe() {
+  deduping.value = { count: duplicateRows().length, rows: table.getDataCount() }
+}
+
+/**
+ * Give the table this set of rows and redraw. Rows taken out are kept whole
+ * (cells, history), so an undo puts the same rows back, ticks aside.
+ */
+function setRows(next) {
+  const rm = table.rowManager
+  const kept = new Set(next)
+  const removed = rm.rows.filter((row) => !kept.has(row))
+  for (const row of removed) checked.delete(row)
+  if (removed.includes(lastChecked)) lastChecked = null
+  // Their ticks are drawn on them, and they keep their elements for an undo.
+  paintChecked(removed)
+  // A selection is kept by position, so it would land on other rows.
+  deselect()
+  rm.rows = next
+  rm.refreshActiveData(undefined, false, true)
+  fitRowHeader()
+  report()
+  syncChecked()
+  recolorChips()
+  emit('change')
+}
+
+function removeDuplicates() {
+  const rows = table.rowManager.rows
+  const dups = duplicateRows()
+  if (!dups.length) return
+  const gone = new Set(dups)
+  // Where each was, in file order, for an undo.
+  const removed = dups.map((row) => ({ row, index: rows.indexOf(row) }))
+  table.modules.history.action('dedupe', table.getColumn(csvFields()[0])._column, { removed })
+  setRows(rows.filter((r) => !gone.has(r)))
+  focusGrid()
+}
+
+HistoryModule.undoers.dedupe = ({ data }) => {
+  const next = [...table.rowManager.rows]
+  for (const { row, index } of data.removed) next.splice(index, 0, row)
+  setRows(next)
+}
+HistoryModule.redoers.dedupe = ({ data }) => {
+  const gone = new Set(data.removed.map((r) => r.row))
+  setRows(table.rowManager.rows.filter((r) => !gone.has(r)))
 }
 
 // --- Freezing and moving -------------------------------------------------
@@ -1572,6 +1832,8 @@ function headerMenu(e, col) {
     { label: checkLabel('Render as Markdown', isMarkdown(col.getField())), action: (e, col) => toggleMarkdown(col) },
     { label: 'Hide column', action: (e, col) => setColumnVisible(col.getField(), false) },
     { separator: true },
+    { label: 'Clean up', menu: cleanupMenu(col.getField()) },
+    { separator: true },
     ...freeze,
     { separator: true },
     ...insert,
@@ -1599,6 +1861,8 @@ function rowMenu(e, row) {
     { label: 'Insert row below', action: () => insertRow(row, false) },
     { separator: true },
     { label: n > 1 ? `Delete ${n} rows` : 'Delete row', action: () => deleteRows(targetRows(row)) },
+    { separator: true },
+    { label: 'Remove duplicate rows…', action: openDedupe },
   ]
 }
 
@@ -2106,6 +2370,9 @@ function build() {
   chipColorCache.clear()
   editing.value = null
   typing.value = null
+  replacing.value = null
+  splitting.value = null
+  deduping.value = null
   formulaEditing.value = null
   formulas.clear()
   results = new WeakMap()
@@ -2406,6 +2673,30 @@ defineExpose({
     :examples="formulaExamples"
     @save="saveFormula"
     @close="formulaEditing = null"
+  />
+  <FindReplaceDialog
+    v-if="replacing"
+    :title="replacing.title"
+    :rows="replacing.rows"
+    :preview="previewReplace"
+    @save="saveReplace"
+    @close="replacing = null"
+  />
+  <SplitColumnDialog
+    v-if="splitting"
+    :title="splitting.title"
+    :rows="splitting.rows"
+    :limit="SPLIT_LIMIT"
+    :preview="previewSplit"
+    @save="saveSplit"
+    @close="splitting = null"
+  />
+  <DedupeDialog
+    v-if="deduping"
+    :count="deduping.count"
+    :rows="deduping.rows"
+    @save="removeDuplicates"
+    @close="deduping = null"
   />
 </template>
 
