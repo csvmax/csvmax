@@ -1055,6 +1055,7 @@ function recompute(some = null) {
   for (const [field, f] of list) f.type = formulaLib.resultType(all.map((r) => results.get(r.data)?.[field]))
   // Wrapped rows may have grown or shrunk.
   if (changed && props.lines > 1) table.rowManager.normalizeHeight(true)
+  if (changed && table.getSorters().some((s) => isFormula(s.field))) resortSoon()
   // Quiet writes don't reach the summaries by themselves.
   table.recalc()
 }
@@ -1451,6 +1452,7 @@ function writeCells(field, changes, key) {
   }
   if (props.lines > 1) table.rowManager.normalizeHeight(true)
   table.recalc()
+  if (table.getSorters().some((s) => s.field === field)) resortSoon()
 }
 
 // A type change with its rewritten cells is one step in the history: undoing it
@@ -1468,6 +1470,9 @@ const rebindRow = HistoryModule.prototype._rebindRow
 HistoryModule.prototype._rebindRow = function (oldRow, newRow) {
   rebindRow.call(this, oldRow, newRow)
   for (const action of this.history) {
+    if (action.type === 'rowsDelete') {
+      for (const step of action.data.steps) if (step.component === oldRow) step.component = newRow
+    }
     if (action.type !== 'fieldType' && action.type !== 'cleanup') continue
     for (const c of action.data.changes) if (c.row === oldRow) c.row = newRow
   }
@@ -2034,8 +2039,25 @@ async function insertRow(row, above) {
   await table.addRow(blankRow(), above, row)
 }
 
+/** Tabulator records one history step per deleted row; several go back as one ⌘Z. */
 async function deleteRows(rows) {
+  const history = table.modules.history
+  // Picked out by identity: a deleted row's earlier cell edits leave the history too.
+  const before = new Set(history.history)
   await table.deleteRow(rows)
+  const steps = history.history.filter((action) => !before.has(action))
+  if (steps.length < 2) return
+  history.history = history.history.filter((action) => before.has(action))
+  history.index = history.history.length - 1
+  history.action('rowsDelete', steps[0].component, { steps })
+}
+
+// Undone last row first, so each goes back next to the row that was before it.
+HistoryModule.undoers.rowsDelete = function (action) {
+  for (const step of [...action.data.steps].reverse()) HistoryModule.undoers.rowDelete.call(this, step)
+}
+HistoryModule.redoers.rowsDelete = function (action) {
+  for (const step of action.data.steps) HistoryModule.redoers.rowDelete.call(this, step)
 }
 
 async function addRow() {
@@ -2313,6 +2335,38 @@ HistoryModule.redoers.rowOrder = function (action) {
 
 // --- Table ---------------------------------------------------------------
 
+// Tabulator sorts only when asked, so a sorted view would keep an edited row
+// where it was. Edits, pastes, undo and redo, cleanups and formula results that
+// change a sorted column sort it again (by the column's own sorter, typed or
+// not); the selected cell goes with its row and scrolls into view. File order,
+// and so the CSV, never changes.
+let resortTimer
+function resortSoon() {
+  if (!sorted) return
+  clearTimeout(resortTimer)
+  resortTimer = setTimeout(resort)
+}
+
+function resort() {
+  if (!table || !ready) return
+  // An editor would be torn down by the redraw; wait for it to close.
+  if (table.modules.edit?.currentCell) return (resortTimer = setTimeout(resort, 200))
+  const sorters = table.getSorters()
+  if (!sorters.length) return
+  const ranges = table.modules.selectRange
+  const active = ranges?.getActiveCell()
+  const before = table.rowManager.getDisplayRows()
+  table.setSort(sorters.map((s) => ({ column: s.field, dir: s.dir })))
+  const after = table.rowManager.getDisplayRows()
+  if (!active || after.every((row, i) => row === before[i])) return
+  // A selection is kept by position; move it to where its cell's row went.
+  ranges.resetRanges().setBounds(active, undefined, true)
+  // Rows off screen aren't drawn, so autoScroll can't measure them; scroll to the row first.
+  table.rowManager.scrollToRow(active.row, 'nearest', false).then(() => {
+    if (table && active.row.getElement().isConnected) ranges.autoScroll(ranges.activeRange, active.row.getElement(), active.column.getElement())
+  })
+}
+
 function report(shown) {
   if (!table || !ready) return
   emit('count', {
@@ -2561,6 +2615,7 @@ function build() {
   results = new WeakMap()
   dirty.clear()
   clearTimeout(recomputeTimer)
+  clearTimeout(resortTimer)
   endDrag()
   checked.clear()
   lastChecked = null
@@ -2699,7 +2754,10 @@ function build() {
     changed()
   })
   // Every way a cell of the file changes, and every way a row arrives, including undo.
-  table.eventBus.subscribe('cell-value-changed', (cell) => isFormula(cell.column.getField()) || markDirty(cell.row))
+  table.eventBus.subscribe('cell-value-changed', (cell) => {
+    if (!isFormula(cell.column.getField())) markDirty(cell.row)
+    if (table.getSorters().some((s) => s.field === cell.column.getField())) resortSoon()
+  })
   table.eventBus.subscribe('row-added', markDirty)
   // Undoing a delete puts the row back without renumbering the rows.
   const replayed = () => {
@@ -2707,6 +2765,7 @@ function build() {
     // Rows a replay puts back or takes out reach the summary row only once they are shown.
     table.recalc()
     changed()
+    resortSoon()
   }
   table.on('historyUndo', replayed)
   table.on('historyRedo', replayed)
@@ -2739,7 +2798,8 @@ function build() {
     syncChecked()
   })
   table.on('columnMoved', columnMoved)
-  table.on('headerDblClick', (e, col) => (isFormula(col.getField()) || props.doc.header) && rename(col))
+  // Not the gutter's header: it has no title, and a fast double tick lands here too.
+  table.on('headerDblClick', (e, col) => titles.has(col.getField()) && (isFormula(col.getField()) || props.doc.header) && rename(col))
   // Dragged, or double-clicked on the edge to fit.
   table.on('columnResized', (col) => {
     const field = col.getField()
@@ -2792,6 +2852,7 @@ onMounted(() => {
 })
 onUnmounted(() => {
   clearTimeout(recomputeTimer)
+  clearTimeout(resortTimer)
   document.removeEventListener('pointerdown', clickAway)
   endDrag()
   table?.destroy()

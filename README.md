@@ -24,7 +24,10 @@ YAML is shown.
   longer text is cut off with an ellipsis and shown in full on hover. That cap
   is only for the automatic size: drag a column's edge to make it as wide as
   you like. Sort with the header arrow; a third click, or the "Sorted by"
-  chip in the toolbar, goes back to file order. The sort is remembered for the
+  chip in the toolbar, goes back to file order. Edits, pastes, undo and redo
+  and clean-ups sort again right away (so does a formula result changing a
+  sorted formula column); the selected cell goes with its row and scrolls
+  into view. The sort is remembered for the
   open file and resets when another is opened.
 - **Zoom** the grid's text from 70% to 200% with − / + in the toolbar (click
   the percentage to reset). Only the table scales; the rest of the page stays
@@ -34,8 +37,9 @@ YAML is shown.
   cancels. Delete clears the selection; copy and paste work on ranges; ⌘Z / ⌘Y
   undo and redo.
 - **Rows and columns**: right-click a row to insert or delete rows (or every
-  selected or ticked row at once), right-click a header to insert, delete or
-  rename a column. Double-click a header to rename it.
+  selected or ticked row at once; one ⌘Z brings them all back), right-click a
+  header to insert, delete or rename a column. Double-click a header to rename
+  it.
 - **Tick rows** with the checkbox next to the row number (it shows on hover).
   Shift-click ticks or unticks every row in between, and the box above the row
   numbers ticks all shown rows, or clears them. Right-click a ticked row to
@@ -192,8 +196,9 @@ YAML is shown.
   loaded the first time the popup opens.
 - **Copy as SVG** puts the table on the clipboard as a picture, as it is
   shown: filtered rows in sorted order, visible columns in their order and at
-  their widths, in the current zoom and theme. Freezing doesn't matter to it;
-  the picture is never scrolled. Paste it into a design tool or a document. Up
+  their widths, in the current zoom and theme. The row gutter has only the
+  row numbers: checkboxes and drag grips are controls, not part of the
+  picture. Freezing doesn't matter to it; the picture is never scrolled. Paste it into a design tool or a document. Up
   to the first 1,000 rows; the button says when there were more.
 - **Download** from a menu in the toolbar. **CSV** saves the file itself:
   every row in file order and every column, hidden ones too, with nothing from

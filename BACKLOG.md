@@ -5,11 +5,10 @@ Remove an item when it is fixed; add new ones as they come up.
 
 ## Undo
 
-- **Deleting several ticked rows takes one ⌘Z per row.** Tabulator's
-  multi-row "Delete N rows" records one history step per row; it should be a
-  single undo step, like the cleanup tools.
 - **Turning chips or Markdown on or off can't be undone.** Field type changes
   are one ⌘Z step; the chips and Markdown toggles are not in the history.
+- **Pasting can't be undone.** Tabulator's range paste writes cells without
+  recording history, so ⌘Z skips over a paste to the step before it.
 
 ## Run SQL
 
@@ -35,9 +34,11 @@ Remove an item when it is fixed; add new ones as they come up.
 
 ## Other
 
+- An edit doesn't re-run filters: a row that stops matching the quick filter
+  or a column filter stays shown (and counted) until the filters change.
+
 - Row drag works with a mouse only, not touch.
 - Row ticks reset whenever the table is rebuilt.
-- Copy as SVG draws the old number-only row gutter (no checkbox or grip).
 - Multi-select chips stay on one line even in Medium / Tall rows.
 - "Trim and collapse inner spaces" also collapses spaces inside Markdown code
   blocks (indentation is kept).
