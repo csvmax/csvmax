@@ -6,15 +6,18 @@
 // sorting, filtering and totals, and writes a value back in a column's format.
 //
 // A column's type is { type, ...settings } (see DEFAULTS); fieldType() checks
-// one and fills in what is missing. Text is no type: null. Values are numbers:
-//   number, currency  the amount
-//   percent           the fraction: "12.5%" is 0.125
-//   date, datetime    milliseconds since 1970 of the wall-clock time, read as UTC
-//                     (Date.UTC(y, m - 1, d, h, min, s)): no time zone is involved
-//   time              seconds since midnight
-//   duration          seconds
+// one and fills in what is missing. Text is no type: null. Every type is in
+// one of three families (FAMILIES), and its values are numbers:
+//   Number       number, currency, percent: the digits as written, so "$1,234.50"
+//                is 1234.5 and "12.5%" is 12.5 (not 0.125, as Excel has it)
+//   Date & time  date, datetime: milliseconds since 1970 of the wall-clock time,
+//                read as UTC (Date.UTC(y, m - 1, d, h, min, s)): no time zone is
+//                involved; time: seconds since midnight
+//   Duration     duration: seconds
 // so a sum, average, minimum or maximum is plain arithmetic, and formatValue()
-// writes the result in the column's format.
+// writes the result in the column's format. Within a family a value means the
+// same in every format: switching a column from Percent to Number to Currency
+// keeps 12.5 as 12.5, and from Date to Date & time keeps the moment.
 //
 //   read(text, field)      the value text stands for: in the column's format, or
 //                          another format whose meaning is clear; null if neither
@@ -35,6 +38,16 @@ export const TYPES = [
 ]
 
 export const typeLabel = (type) => TYPES.find((t) => t.value === type)?.label ?? 'Text'
+
+// The families types come in, in the order the Field type dialog lists them.
+export const FAMILIES = [
+  { value: 'text', label: 'Text', types: ['text'] },
+  { value: 'number', label: 'Number', types: ['number', 'currency', 'percent'] },
+  { value: 'date', label: 'Date & time', types: ['date', 'datetime', 'time'] },
+  { value: 'duration', label: 'Duration', types: ['duration'] },
+]
+/** The family of a type name ('number', 'date', 'duration'), or 'text'. */
+export const familyOf = (type) => FAMILIES.find((f) => f.types.includes(type))?.value ?? 'text'
 
 // YYYY year, MM / M month with or without a leading zero, MMM its short English name, DD / D day.
 export const DATE_PATTERNS = [
@@ -96,8 +109,8 @@ export function fieldType(x) {
 /** A type's settings as they start out. */
 export const defaultsOf = (type) => fieldType({ type })
 
-const KIND = { number: 'number', currency: 'number', percent: 'percent', date: 'date', datetime: 'date', time: 'time', duration: 'duration' }
-/** What a type's values are: 'number' (Number, Currency), 'percent', 'date' (Date, Date & time), 'time' or 'duration'. */
+const KIND = { number: 'number', currency: 'number', percent: 'number', date: 'date', datetime: 'date', time: 'time', duration: 'duration' }
+/** What a type's values are: 'number' (Number, Currency, Percent), 'date' (Date, Date & time), 'time' or 'duration'. */
 export const kindOf = (field) => (field ? KIND[field.type] : null)
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -213,18 +226,16 @@ function looseCurrency(s, f) {
   })
 }
 
-// Percent: always a dot and no thousands separator. A number typed without % is the percentage, 12.5 → 12.5%.
+// Percent: always a dot and no thousands separator. The value is the digits, 12.5% is 12.5;
+// a number typed without % is the percentage, 12.5 → 12.5%.
 const PERCENT = { thousands: '', decimal: '.' }
-const formatPercent = (n, f) => `${formatNumber(n * 100, { ...PERCENT, decimals: f.decimals })}%`
+const formatPercent = (n, f) => `${formatNumber(n, { ...PERCENT, decimals: f.decimals })}%`
 function strictPercent(s, f) {
   const m = s.match(/^(-?)(.+)%$/)
   const v = m ? strictDigits(m[2], { ...PERCENT, decimals: f.decimals }) : null
-  return v === null ? null : (m[1] ? -v : v) / 100
+  return v === null ? null : m[1] ? -v : v
 }
-const loosePercent = (s) => {
-  const v = signed(s.trim().replace(/\s*%$/, ''), (t) => looseDigits(t, PERCENT))
-  return v === null ? null : v / 100
-}
+const loosePercent = (s) => signed(s.trim().replace(/\s*%$/, ''), (t) => looseDigits(t, PERCENT))
 
 // --- Dates ---------------------------------------------------------------
 
@@ -419,12 +430,17 @@ export function read(text, field) {
 /** A value as text in the column's format. */
 export const formatValue = (value, field) => FORMATS[field.type].format(value, field)
 
-/** A formula's result as a value of the format, when it is of that kind (a number for Number, a Date for Date); else null. */
+/**
+ * A formula's result as a value of the format, when it is of the format's
+ * family: a number for Number, Currency and Percent (12.5 shows as 12.5%), a
+ * Date for Date, Date & time and Time (its time of day); else null.
+ */
 export function resultValue(v, field) {
   const kind = kindOf(field)
-  if (typeof v === 'number' && (kind === 'number' || kind === 'percent')) return v
-  if (v instanceof Date && kind === 'date')
-    return Date.UTC(v.getFullYear(), v.getMonth(), v.getDate(), v.getHours(), v.getMinutes(), v.getSeconds())
+  if (typeof v === 'number' && kind === 'number') return v
+  if (!(v instanceof Date) || Number.isNaN(v.getTime())) return null
+  if (kind === 'date') return Date.UTC(v.getFullYear(), v.getMonth(), v.getDate(), v.getHours(), v.getMinutes(), v.getSeconds())
+  if (kind === 'time') return v.getHours() * 3600 + v.getMinutes() * 60 + v.getSeconds()
   return null
 }
 
@@ -441,7 +457,7 @@ export function patternOf(field) {
 }
 
 // 5 March 2024, 14:30:15; 1 h 30 min 15 s. The day is over 12, so day and month can't be mixed up.
-const SAMPLES = { number: 1234.5, currency: 1234.5, percent: 0.125, date: Date.UTC(2024, 2, 25), datetime: Date.UTC(2024, 2, 25, 14, 30, 15), time: 52215, duration: 5415 }
+const SAMPLES = { number: 1234.5, currency: 1234.5, percent: 12.5, date: Date.UTC(2024, 2, 25), datetime: Date.UTC(2024, 2, 25, 14, 30, 15), time: 52215, duration: 5415 }
 
 /** A value in the column's format, to show what it looks like. */
 export const example = (field) => formatValue(SAMPLES[field.type], field)
@@ -493,14 +509,14 @@ export function normalize(text, field) {
  * A cell's text after its column becomes type to (from is the type it had, or
  * null for Text), or null to leave it as it is: it can't be read, or only by
  * losing part of it. Text in the old format is read in that format first, so
- * 05/03/2024 in a DD/MM/YYYY column stays 5 March when it becomes MM/DD/YYYY.
- * Text already in the new format is left as it is.
+ * 05/03/2024 in a DD/MM/YYYY column stays 5 March when it becomes MM/DD/YYYY,
+ * and within a family the value carries over: 12.5% becomes 12.5 as a Number
+ * and $12.50 as Currency, and a bare 7 becomes 7% as a Percent. Text already in
+ * the new format is left as it is.
  */
 export function convert(text, to, from = null) {
   const s = String(text ?? '')
   if (!s.trim()) return null
-  // A number in a cell without % could be the percentage (7) or the fraction (0.07).
-  if (to.type === 'percent' && !s.includes('%')) return null
   const old = from && kindOf(from) === kindOf(to) ? strict(s, from) : null
   const now = strict(s, to)
   if (now !== null && (old === null || same(old, now))) return s
@@ -521,3 +537,80 @@ export function compare(a, b, field, dir = 'asc') {
   }
   return (x === null ? 1 : -1) * (dir === 'desc' ? -1 : 1)
 }
+
+// --- Suggestions ---------------------------------------------------------
+
+// Symbols the format settings offer, and the ones a suggestion looks for.
+export const SYMBOLS = ['$', '€', '£', '¥', '₹', '₼', '₺', '₽', 'CHF', 'kr']
+// Thousands separator and decimal mark pairs, most likely first.
+const SEPARATORS = [[',', '.'], ['', '.'], ['.', ','], [' ', ','], ['', ','], [' ', '.'], ["'", '.']]
+
+/** The formats text is written in exactly, as types, most likely first. Cheap prechecks keep it quick on big columns. */
+function formatsOf(s) {
+  const out = []
+  const t = s.trim()
+  if (!t || t !== s || t.length > 40) return out
+  const fits = (field) => strict(t, field) !== null && out.push(field)
+  const separated = (base) => SEPARATORS.forEach(([thousands, decimal]) => fits(fieldType({ ...base, thousands, decimal })))
+  if (/^-?[\d.,' ]+%$/.test(t)) fits(defaultsOf('percent'))
+  else if (/^-?\d[\d.,' ]*$/.test(t)) separated({ type: 'number', decimals: null })
+  for (const symbol of SYMBOLS) {
+    if (!t.includes(symbol)) continue
+    const bare = t.replace(/^-/, '')
+    const position = bare.startsWith(symbol)
+      ? bare[symbol.length] === ' ' ? 'before-space' : 'before'
+      : bare.endsWith(symbol)
+        ? bare.at(-symbol.length - 1) === ' ' ? 'after-space' : 'after'
+        : null
+    if (position) separated({ type: 'currency', symbol, position, decimals: null })
+  }
+  if (/\d{4}/.test(t) && !t.includes(':')) for (const pattern of DATE_PATTERNS) fits({ type: 'date', pattern })
+  if (/\s\d{1,2}:\d{2}/.test(t)) {
+    for (const pattern of DATE_PATTERNS)
+      for (const clock of ['24', '12']) for (const seconds of [false, true]) fits({ type: 'datetime', pattern, clock, seconds })
+  }
+  if (/^\d{1,2}:\d{2}(:\d{2})?( [AP]M)?$/.test(t))
+    for (const clock of ['24', '12']) for (const seconds of [false, true]) fits({ type: 'time', clock, seconds })
+  if (/^-?\d+:\d{2}(:\d{2})?$/.test(t)) for (const seconds of [false, true]) fits({ type: 'duration', seconds })
+  return out
+}
+
+const decimalsIn = (text, field) => {
+  const digits = text.replace(/[^\d.,]/g, '')
+  const i = digits.lastIndexOf(field.decimal)
+  return i < 0 ? 0 : digits.length - i - 1
+}
+
+/**
+ * The type a column's filled cells look like they are written in, when about
+ * 90% or more of them are in one type and format: { field, matched } with how
+ * many of texts read in it. Null when none does or there are too few to tell.
+ * texts is a sample: this is meant to be cheap.
+ */
+export function suggest(texts, { share = 0.9, least = 3 } = {}) {
+  if (texts.length < least) return null
+  const counts = new Map()
+  for (const text of texts) {
+    formatsOf(String(text)).forEach((field, rank) => {
+      const key = JSON.stringify(field)
+      const c = counts.get(key) ?? { field, n: 0, rank }
+      c.n++
+      c.rank = Math.min(c.rank, rank)
+      counts.set(key, c)
+    })
+  }
+  const best = [...counts.values()].sort((a, b) => b.n - a.n || a.rank - b.rank)[0]
+  // 1e-9: 10 × 0.9 is 9.000000000000002.
+  if (!best || best.n < texts.length * share - 1e-9) return null
+  let field = best.field
+  // Amounts that all show the same decimals keep to them: $1,234.50 suggests 2.
+  if ('decimals' in field && field.type !== 'percent') {
+    const places = new Set(texts.filter((t) => strict(t, field) !== null).map((t) => decimalsIn(t, field)))
+    const [d] = places
+    if (places.size === 1 && d > 0 && DECIMALS.includes(d)) field = fieldType({ ...field, decimals: d })
+  }
+  return { field, matched: best.n }
+}
+
+/** A type in a few words, for lists: "Currency · like $1,234.50", "Date · DD.MM.YYYY". */
+export const describe = (field) => (field ? `${typeLabel(field.type)} · ${patternOf(field)}` : 'Text')

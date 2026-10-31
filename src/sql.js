@@ -50,7 +50,7 @@ const clock = (sec) => iso(sec * 1000).slice(11, 19)
 /**
  * A cell as a query sees it. In a typed column (types.js) its value, in a form
  * AlaSQL compares and orders right: amounts and percents as numbers ($1,234.50
- * is 1234.5, 12.5% 0.125), dates as YYYY-MM-DD, with HH:mm:ss after when they
+ * is 1234.5, 12.5% is 12.5, as in formulas), dates as YYYY-MM-DD, with HH:mm:ss after when they
  * have a time, times as HH:mm:ss, durations as seconds. A blank cell, or one
  * the type can't read, is NULL, so SUM, AVG, MIN and MAX skip it and no
  * comparison matches it. Untyped columns: the text, number-like as a number.

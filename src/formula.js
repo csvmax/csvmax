@@ -9,8 +9,14 @@
 //   ROUND(Price * 1.2, 2)     Formula.js functions (Excel's), any case
 //   "a" & b, = and <>         Excel's text join, equal and not equal, beside Jexl's + == !=
 // A leading = is ignored, as typed in a spreadsheet. Number-like cells are
-// numbers, empty cells are blank (null): 0 in math, "" in text. Cells of typed
-// columns come as their values: $1,234.50 is 1234.5, 12.5% 0.125, a date a Date.
+// numbers, and so is a percentage as its digits (12.5% is 12.5, not 0.125 as in
+// Excel: divide by 100 for a rate); empty cells are blank (null): 0 in math, ""
+// in text. Cells of typed columns come as their values (see CsvTable's
+// formulaInput): $1,234.50 is 1234.5, 12.5% 12.5, a date a Date, a time of day
+// a fraction of a day as in Excel (18:00 is 0.75), a duration its seconds.
+// Dates do Excel's arithmetic: a date plus or minus a number of days is a date
+// (Day + 1 is the next day, Day + Time has that time), and one date minus
+// another the days between them.
 //
 // Results are plain values: number, string, boolean, Date, null for blank, or a
 // FormulaError. display() turns one into the text a cell shows; typeOf() and
@@ -106,13 +112,33 @@ const isNumeric = (v) => !(v instanceof Error) && !Number.isNaN(toNumber(v))
 /** Keep an operator's precedence, change what it does. */
 const redefine = (op, fn) => jexl.addBinaryOp(op, jexl._grammar.elements[op].precedence, fn)
 
-// + adds numbers; with text that isn't a number on either side it joins them, like Airtable.
+// Dates as Excel does them: days are whole numbers, times fractions of one.
+// They go by the wall clock, so a day is 24 hours even across a DST change.
+const DAY = 86400000
+const isDate = (v) => v instanceof Date
+const wall = (d) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds(), d.getMilliseconds())
+function fromWall(ms) {
+  // Rounded to the second, so Day + 1/24 is on the hour rather than a hair off it.
+  const u = new Date(Math.round(ms / 1000) * 1000)
+  return new Date(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate(), u.getUTCHours(), u.getUTCMinutes(), u.getUTCSeconds())
+}
+const plusDays = (d, n) => fromWall(wall(d) + n * DAY)
+
+// + adds numbers, and days to a date; with text that isn't a number on either side it joins them, like Airtable.
 redefine('+', (a, b) => {
   rethrow(a)
   rethrow(b)
+  if (isDate(a) && isDate(b)) raise('#VALUE!', 'Two dates can’t be added; subtract them for the days between')
+  if (isDate(a) && isNumeric(b)) return plusDays(a, num(b))
+  if (isDate(b) && isNumeric(a)) return plusDays(b, num(a))
   return isNumeric(a) && isNumeric(b) ? num(a) + num(b) : display(a) + display(b)
 })
-redefine('-', (a, b) => num(a) - num(b))
+// A date minus days is a date; one date minus another the days between, with a fraction for hours.
+redefine('-', (a, b) => {
+  if (isDate(a) && isDate(b)) return (wall(a) - wall(b)) / DAY
+  if (isDate(a)) return plusDays(a, -num(b))
+  return num(a) - num(b)
+})
 redefine('*', (a, b) => num(a) * num(b))
 redefine('^', (a, b) => num(a) ** num(b))
 const divide = (fn) => (a, b) => {
@@ -268,8 +294,16 @@ function syntaxMessage(e) {
   return message.replace(/ in expression: .*$|: .*$/s, '')
 }
 
-/** A cell as a formula sees it: its text, or a value a typed column already read from it (a number, a Date). */
-const cellValue = (cell) => (isBlank(cell) ? null : typeof cell === 'string' ? typed(cell) : cell)
+// A percentage as people write it: 12.5%, -3 %.
+const PERCENT = /^\s*(-?(?:0|[1-9]\d*)(?:\.\d+)?)\s*%\s*$/
+
+/** A cell as a formula sees it: its text, a percentage as its digits, or a value a typed column already read from it (a number, a Date). */
+function cellValue(cell) {
+  if (isBlank(cell)) return null
+  if (typeof cell !== 'string') return cell
+  const percent = cell.match(PERCENT)
+  return percent ? Number(percent[1]) : typed(cell)
+}
 
 /** A result settled: Formula.js's errors, NaN and infinities become FormulaErrors. */
 function settle(v) {

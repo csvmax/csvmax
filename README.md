@@ -71,15 +71,29 @@ YAML is shown.
   hold in orange, closed / archived in gray; hot, warm, cold, cool; n/a,
   unknown, none in gray. Other values get a colour of their own. A column of
   comma-separated lists ("frontend, auth") becomes multi-select, one chip per
-  item. "Chip settings…" in the same menu switches between single and
-  multi-select, edits the column's dictionary (one value per line, filled in
-  from the column; the cell editor suggests these), and can refuse values
-  outside it. Then cells holding other values are shaded red, with a tooltip
-  saying which. The settings are part of the view, kept in this browser; the
-  file only ever holds the cell text.
+  item; in Medium and Tall rows a cell's chips wrap onto as many lines as the
+  row shows. Only Text columns show as chips (the item is greyed out on typed
+  columns), and a column is chips or Markdown, not both; turning either on or
+  off is a step ⌘Z undoes. While chips are on, "Chip settings…" in the same
+  menu switches between single and multi-select, edits the column's
+  dictionary (one value per line, filled in from the column; the cell editor
+  suggests these), and can refuse values outside it. Then cells holding other
+  values are shaded red, with a tooltip saying which. When other values are
+  allowed, a new one typed or pasted into a cell joins the dictionary (each new
+  item of a list; "Yes" isn't added when "yes" is there); clean-up tools never
+  add any. Taking values out of the dictionary that cells use asks first
+  ("Remove “Maybe” and “Later” from 14 cells?"): single-select cells holding
+  one become empty, multi-select cells lose just that item. Swapping one value
+  for another on the same line offers to rename it in the cells instead
+  ("Rename “Mabye” to “Maybe” in 3 cells?"). Either is one step ⌘Z undoes,
+  cells and dictionary together; Cancel puts the values back in the list.
+  The settings are part of the view, kept in this browser; the file only ever
+  holds the cell text.
 - **Field types**: "Field type…" in a header's right-click menu makes a column
-  Number, Currency, Percent, Date, Date & time, Time or Duration (or Text, the
-  default), each with its format: decimals, thousands separator and decimal
+  Text (the default) or one of three families: Number (Number, Currency,
+  Percent), Date & time (Date, Date & time, Time) and Duration. The dialog
+  lists them in a sidebar by family, with the picked type's format, an example
+  and what applying it will do on the right. Each has its format: decimals, thousands separator and decimal
   mark; a currency symbol before or after the amount; a date pattern
   (YYYY-MM-DD, DD.MM.YYYY, MM/DD/YYYY, DD/MM/YYYY, D MMM YYYY and more); a 12-
   or 24-hour clock with or without seconds; h:mm or h:mm:ss. The dialog shows
@@ -91,13 +105,17 @@ YAML is shown.
   are left as they are and shaded red, with the format expected in the tooltip.
   The cell editor takes any format it can read and saves the column's: type
   1234.5 in a currency column, 2024-03-05 in a date column, 2pm in a time
-  column or 1h 30m in a duration column. A bare number in a percent column is
-  the percentage (12.5 → 12.5%); applying Percent leaves cells without % as
-  they are, as they could be either. Text it can't read is refused, with the
+  column or 1h 30m in a duration column. Within a family a value keeps its
+  meaning: a percent is its digits (`12.5%` is 12.5, not 0.125 as in Excel),
+  so switching a column from Percent to Number to Currency goes 12.5% → 12.5
+  → $12.50 and back, a bare 7 becomes 7% when a column turns Percent, and a
+  date keeps its moment between Date and Date & time. Switching to another
+  family converts what reads unambiguously and marks the rest. Text it can't read is refused, with the
   reason under the cell. Sorting goes by the values (amounts as numbers, dates
   and times in time order, cells that can't be read last), and so do greater
-  than, less than and the like in the filter. A column is either typed or chips:
-  choosing one turns the other off. Types are part of the view like chip
+  than, less than and the like in the filter. A typed column never shows as
+  chips or Markdown: giving a column a type turns those off, keeping its chip
+  settings for when it is Text again. Types are part of the view like chip
   settings, follow a column when it is renamed or moved, and reset when another
   file is opened.
 - **Markdown**: "Render as Markdown" in a header's right-click menu shows a
@@ -109,8 +127,9 @@ YAML is shown.
   sorting and Run SQL all work on it. Copy as SVG draws the text without the
   syntax. Nothing in a cell can reach the page: raw HTML shows as text, images
   are never loaded (their alt text shows, or their address as a link), and
-  links only go to http, https and mailto addresses, in a new tab. A column is
-  Markdown, chips or typed: choosing one turns the others off. Like types, the
+  links only go to http, https and mailto addresses, in a new tab. Only Text
+  columns render Markdown, and not while they show as chips; turning it on or
+  off is a step ⌘Z undoes. Like types, the
   setting is part of the view, follows a column when it is renamed or moved,
   and resets when another file is opened.
 - **Formula columns**: "Insert formula column…" in a header's right-click
@@ -120,11 +139,17 @@ YAML is shown.
   ROUND, IF, CONCAT, LEFT, DATE, TEXT and the rest of
   [Formula.js](https://formulajs.info)), as do `&` to join text and `=` and `<>`
   to compare; a leading `=` is ignored. Number-like cells are numbers, empty
-  ones count as 0 or "", and cells of typed columns are their values
-  (`$1,234.50` is 1234.5, `12.5%` 0.125, a date a date). The dialog suggests
+  ones count as 0 or "", and cells of typed columns are their values, as in
+  Excel: Number, Currency and Percent cells are numbers (`$1,234.50` is
+  1234.5; a percent is its digits, `12.5%` is 12.5, in a Text column too, so
+  divide by 100 for a rate), dates are dates (`Day + 1` is the next day, one
+  date minus another the days between, and `YEAR`, `MONTH`, `DATEDIF` work), a
+  time of day is a fraction of a day (`Day + Start` is that day at that time),
+  and a duration is its seconds. The dialog suggests
   examples from the file's own columns and previews the first rows' results
-  and their type. When the results are numbers or dates it offers a format for
-  them, the same as a typed column's (Currency, Percent, DD.MM.YYYY…), and the
+  and their type. When the results are numbers or dates it offers any format
+  of their family, the same as a typed column's (Number, Currency or Percent;
+  Date, Date & time or Time), and the
   column shows its results that way and sorts by their values. Results update
   as the data changes and can't be edited by hand. A formula that can't be
   worked out shows an error code in the cell (`#VALUE!`, `#DIV/0!`, `#NAME?`
@@ -166,6 +191,16 @@ YAML is shown.
   types, the choices are part of the view, follow a column when it is renamed
   or moved, and reset when another file is opened. The file, the Text tab and
   downloads never have the summary row; Copy as SVG draws it under the rows.
+- **Type suggestions**: when Text columns look typed (about 90% or more of
+  their filled cells written in one type and format, judged on a sample of
+  rows so big files stay quick), a "Review suggestions (N)" button shows in the
+  toolbar. Its dialog lists each column with the suggested type and format,
+  how many cells match, a cell before and after, and how many cells would be
+  marked; Apply, Dismiss, or "Change…" to open the Field type dialog with the
+  suggestion picked. Apply all is one step ⌘Z undoes. Formula, chips and
+  Markdown columns are never suggested. Suggestions follow the data as it
+  changes; dismissals are part of the view (and of CSVY) and reset when
+  another file is opened.
 - **Hide columns** from a checkbox list in the toolbar (with a search box on
   wide files). Hidden columns are still saved and downloaded; they stay hidden
   while you edit the text, and reset when another file is opened.
@@ -185,7 +220,7 @@ YAML is shown.
   values are numbers, so SUM and > work; ones with a leading zero (007) stay
   text. Typed columns (and formula columns with a format) are their values:
   Number, Currency and Percent are numbers (`$1,234.50` is 1234.5, `12.5%`
-  0.125), dates are `YYYY-MM-DD` text (with ` HH:mm:ss` for date & time) and
+  12.5, as in formulas), dates are `YYYY-MM-DD` text (with ` HH:mm:ss` for date & time) and
   times `HH:mm:ss`, so they compare and order correctly against literals like
   `'2024-01-01'`, and durations are seconds. Cells a type can't read are NULL.
   AlaSQL's MIN and MAX skip text, so for the earliest date use
@@ -217,9 +252,10 @@ YAML is shown.
   delimiter (when set by hand), zoom, row height, the quick filter and column
   filters, the sort, hidden, frozen and sized columns, chips with their
   settings, field types, Markdown columns, formula columns (with their place
-  and format) and summaries. The YAML has a `version` and readable keys
+  and format), summaries and dismissed type suggestions. The YAML has a `version` and readable keys
   (`quickFilter`, `filters`, `sort`, `hidden`, `frozen`, `widths`, `chips`,
-  `chipSettings`, `types`, `markdown`, `formulas`, `summaries`…); column
+  `chipSettings`, `types`, `markdown`, `formulas`, `summaries`,
+  `dismissedSuggestions`…); column
   settings are keyed by column name, column filters by position counting from
   0. Values are checked like a saved view: anything it can't use is dropped,
   unknown keys are ignored, and front matter that can't be read, or holds
@@ -273,7 +309,7 @@ src/
   csv.js                    parse and serialize (Papa Parse), delimiter names
   filter.js                 column filter conditions and how they combine
   chips.js                  chip colours for common words, multi-select lists
-  types.js                  field types: read, write, check and convert cell text in a column's format
+  types.js                  field types and their families: read, write, check, convert and suggest cell text in a column's format
   svg.js                    draw the grid as SVG for Copy as SVG
   csvy.js                   CSVY: split off YAML front matter, view ⇄ front matter, js-yaml read/write (lazy)
   editor.js                 CodeMirror setup for the Text tab: search panel, theme, line endings
@@ -286,7 +322,8 @@ src/
   components/
     CsvTable.vue            the Tabulator table: editors, chips, Markdown, typed and formula columns, invalid cells, menus, rename, move, freeze, filter, zoom, visibility, row ticks and drag
     ChipSettings.vue        the Chip settings dialog: single/multi-select, dictionary
-    FieldTypeDialog.vue     the Field type dialog: type, format, what applying it changes
+    FieldTypeDialog.vue     the Field type dialog: types by family in a sidebar, format, what applying it changes
+    SuggestionsDialog.vue   the Review suggestions dialog: suggested types per column, apply or dismiss
     FormatFields.vue        a type's format settings with an example, for that dialog and the formula one
     FormulaDialog.vue       the formula column dialog: name, formula, hint, examples, preview
     ColumnsMenu.vue         the Hide columns dropdown

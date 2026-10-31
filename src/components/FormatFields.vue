@@ -1,14 +1,18 @@
 <script setup>
 import { ref, computed } from 'vue'
-import { DATE_PATTERNS, DECIMALS, THOUSANDS, POSITIONS, defaultsOf, example, fieldType, formatValue } from '../types.js'
+import { DATE_PATTERNS, DECIMALS, FAMILIES, THOUSANDS, POSITIONS, SYMBOLS, defaultsOf, example, familyOf, fieldType, formatValue } from '../types.js'
 
 // The type and format settings of a column, with an example of the format.
-// Shared by the Field type dialog and the formula dialog.
+// Shared by the Field type dialog (types in a sidebar, by family, with the
+// dialog's own content after the settings in the default slot) and the formula
+// dialog (types in a row).
 const props = defineProps({
   // { type, ...settings } (types.js), or null for the first of types (Text, or a formula's own format).
   modelValue: { type: Object, default: null },
   // [{ value, label }] to choose from; 'text' is no type.
   types: { type: Array, required: true },
+  // 'row' or 'sidebar'.
+  layout: { type: String, default: 'row' },
 })
 const emit = defineEmits(['update:modelValue'])
 
@@ -17,6 +21,11 @@ const drafts = ref(Object.fromEntries(props.types.map((t) => [t.value, defaultsO
 if (props.modelValue) drafts.value[props.modelValue.type] = { ...props.modelValue }
 const type = computed(() => props.modelValue?.type ?? props.types[0].value)
 const field = computed(() => props.modelValue)
+// For the sidebar: the types by family, families of one type without a heading.
+const groups = computed(() =>
+  FAMILIES.map((f) => ({ ...f, types: props.types.filter((t) => familyOf(t.value) === f.value) })).filter((g) => g.types.length)
+)
+const exampleOf = (value) => (drafts.value[value] ? example(drafts.value[value]) : 'abc')
 
 function pick(value) {
   emit('update:modelValue', drafts.value[value] ? fieldType(drafts.value[value]) : null)
@@ -39,12 +48,27 @@ function setSymbol(value) {
 
 const decimalsLabel = (d) => (d === null ? 'Any' : String(d))
 const has = (key) => field.value && key in field.value
-const SYMBOLS = ['$', '€', '£', '¥', '₹', '₼', '₺', '₽', 'CHF', 'kr']
 </script>
 
 <template>
-  <div class="format-fields">
-    <div class="types" role="radiogroup" aria-label="Type" :style="{ '--cols': Math.min(types.length, 4) }">
+  <div class="format-fields" :class="layout">
+    <div v-if="layout === 'sidebar'" class="type-list" role="radiogroup" aria-label="Type">
+      <template v-for="g in groups" :key="g.value">
+        <div v-if="g.types.length > 1" class="family" aria-hidden="true">{{ g.label }}</div>
+        <button
+          v-for="t in g.types"
+          :key="t.value"
+          type="button"
+          role="radio"
+          :aria-checked="type === t.value"
+          :class="{ on: type === t.value, nested: g.types.length > 1 }"
+          @click="pick(t.value)"
+        >
+          <span class="label">{{ t.label }}</span><span class="sample mono">{{ exampleOf(t.value) }}</span>
+        </button>
+      </template>
+    </div>
+    <div v-else class="types" role="radiogroup" aria-label="Type" :style="{ '--cols': Math.min(types.length, 4) }">
       <button
         v-for="t in types"
         :key="t.value"
@@ -58,6 +82,7 @@ const SYMBOLS = ['$', '€', '£', '¥', '₹', '₼', '₺', '₽', 'CHF', 'kr'
       </button>
     </div>
 
+    <div class="settings">
     <div v-if="field" class="grid">
       <template v-if="has('symbol')">
         <label for="ff-symbol">Symbol</label>
@@ -130,11 +155,47 @@ const SYMBOLS = ['$', '€', '£', '¥', '₹', '₼', '₺', '₽', 'CHF', 'kr'
     <div v-if="field" class="example" aria-live="polite">
       <span class="label">Example</span><span class="mono">{{ example(field) }}</span>
     </div>
+    <slot />
+    </div>
   </div>
 </template>
 
 <style scoped>
 .format-fields { display: flex; flex-direction: column; gap: 10px; }
+.settings { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.format-fields.sidebar { flex-direction: row; align-items: stretch; gap: 18px; }
+.format-fields.sidebar .settings { flex: 1; }
+.type-list {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 230px;
+  padding: 4px 0;
+  border: 1px solid var(--edge);
+  background: var(--bg);
+}
+.type-list .family {
+  padding: 8px 12px 3px;
+  color: var(--muted-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.type-list button {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 12px;
+  text-align: left;
+}
+.type-list button.nested { padding-left: 22px; }
+.type-list .label { flex: none; white-space: nowrap; }
+.type-list .sample { min-width: 0; overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.type-list button:hover:not(.on) { background: var(--hover); }
+.type-list button.on { background: var(--fill); color: var(--fill-ink); }
+.type-list button.on .sample { color: inherit; opacity: 0.75; }
 button { border: none; background: transparent; color: var(--ink); }
 .types {
   display: grid;
@@ -175,4 +236,8 @@ select:focus, input:focus { outline: 1px solid var(--blue); outline-offset: -1px
 }
 .example .label { color: var(--muted-2); font-size: 12px; font-weight: 600; }
 .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+@media (max-width: 600px) {
+  .format-fields.sidebar { flex-direction: column; }
+  .type-list { width: auto; }
+}
 </style>

@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, nextTick } from 'vue'
 import FormatFields from './FormatFields.vue'
-import { TYPES, kindOf } from '../types.js'
+import { TYPES, familyOf, kindOf } from '../types.js'
 
 const props = defineProps({
   name: { type: String, default: '' },
@@ -27,12 +27,12 @@ const props = defineProps({
 const emit = defineEmits(['save', 'close'])
 
 const RESULT_TYPES = { number: 'Number', date: 'Date', boolean: 'TRUE / FALSE', text: 'Text' }
-// The formats for each kind of result; the first shows results as they are.
+// The formats for each kind of result, every one of its family (types.js FAMILIES); the first shows results as they are.
 const AS_IS = { value: 'text', label: 'As is' }
-const pickTypes = (values) => [AS_IS, ...TYPES.filter((t) => values.includes(t.value))]
-const FORMATS = { number: pickTypes(['number', 'currency', 'percent']), date: pickTypes(['date', 'datetime']) }
-// A format's kind of value against a result type: Number, Currency and Percent are for numbers.
-const RESULT_KIND = { number: 'number', percent: 'number', date: 'date' }
+const family = (name) => [AS_IS, ...TYPES.filter((t) => t.value !== 'text' && familyOf(t.value) === name)]
+const FORMATS = { number: family('number'), date: family('date') }
+// The kind of result a format is for: Number, Currency and Percent show numbers; Date, Date & time and Time dates.
+const RESULT_KIND = { number: 'number', date: 'date', time: 'date' }
 // Column names shown to click before asking for a search.
 const NAME_LIMIT = 40
 
@@ -129,7 +129,9 @@ onMounted(() => {
         Columns by name: <code>Price * Qty</code>. Names with spaces or symbols go in braces:
         <code>{Unit price}</code>. Excel's functions, like <code>ROUND(x, 2)</code>, <code>IF(x &gt; 9, "a", "b")</code>,
         <code>SUM</code>, <code>CONCAT</code>, <code>LEFT</code>, <code>DATE</code>. Text in quotes; <code>&amp;</code>
-        joins it, <code>=</code> and <code>&lt;&gt;</code> compare.
+        joins it, <code>=</code> and <code>&lt;&gt;</code> compare. A percent is its digits: <code>12.5%</code> is 12.5, so
+        divide by 100 for a rate, <code>Price * Rate / 100</code>. Dates are dates: <code>Day + 1</code> is the next day,
+        <code>YEAR(Day)</code> and <code>DATEDIF</code> work; a time is a fraction of a day, a duration its seconds.
       </p>
 
       <div class="preview" aria-live="polite">

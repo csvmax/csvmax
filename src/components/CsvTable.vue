@@ -32,6 +32,7 @@ import * as types from '../types.js'
 import * as cleanup from '../cleanup.js'
 import ChipSettings from './ChipSettings.vue'
 import FieldTypeDialog from './FieldTypeDialog.vue'
+import SuggestionsDialog from './SuggestionsDialog.vue'
 import FormulaDialog from './FormulaDialog.vue'
 import FindReplaceDialog from './FindReplaceDialog.vue'
 import SplitColumnDialog from './SplitColumnDialog.vue'
@@ -95,10 +96,10 @@ const props = defineProps({
   scale: { type: Number, default: 1 },
   // Most lines a cell shows. At 1 text stays on one line; above it, long text wraps.
   lines: { type: Number, default: 1 },
-  // Hidden, chips, chip settings, Markdown, typed, sized, frozen, formula and summarized columns and the sort from last time, as the view event gives them. Read once, when mounted.
+  // Hidden, chips, chip settings, Markdown, typed, sized, frozen, formula and summarized columns, dismissed type suggestions and the sort from last time, as the view event gives them. Read once, when mounted.
   saved: { type: Object, default: null },
 })
-const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view'])
+const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view', 'suggestions'])
 
 const host = ref(null)
 let table = null
@@ -120,12 +121,14 @@ const widths = new Map()
 // Name → type, { type, ...settings } (types.js), for typed columns; Text columns
 // have none. Kept the same way. A typed column is never shown as chips.
 const fieldTypes = new Map()
-// Names of columns whose cells render as Markdown, kept the same way. A column
-// is Markdown, chips or typed: turning one on turns the others off.
+// Names of columns whose cells render as Markdown, kept the same way. Only a
+// Text column renders Markdown or shows as chips, and never both (see setMode).
 const markdown = new Set()
 // Name → summary function (summary.js) shown under the column, kept the same way.
 // None is no entry.
 const summaries = new Map()
+// Names of columns whose type suggestion was dismissed, kept the same way.
+const dismissed = new Set()
 // Name of the last frozen column: it and every column left of it stay put when
 // scrolling sideways. Null for none. Kept the same way.
 let frozenTo = null
@@ -180,6 +183,8 @@ function restore(view) {
   fieldTypes.clear()
   widths.clear()
   summaries.clear()
+  dismissed.clear()
+  for (const title of view?.dismissed ?? []) dismissed.add(title)
   for (const title of view?.hidden ?? []) hidden.add(title)
   for (const [title, fn] of view?.summaries ?? []) summaries.set(title, fn)
   for (const title of view?.markdown ?? []) markdown.add(title)
@@ -572,11 +577,12 @@ function chipNode(value, color) {
   return chip
 }
 
-/** A chips column's cell: one chip, or in a multi-select column one per part, in a row. */
+/** A chips column's cell: one chip, or in a multi-select column one per part, in a row (wrapping in taller rows). */
 function chipsNode(t, field, value) {
   if (!settingsOf(field).multi) return chipNode(value, chipColor(t, field, value))
   const list = document.createElement('span')
-  list.className = 'chip-list'
+  // Taller rows wrap the chips onto as many lines as they show.
+  list.className = props.lines > 1 ? 'chip-list wrap' : 'chip-list'
   list.append(...chipParts(value, true).map((part) => chipNode(part, chipColor(t, field, part))))
   return list
 }
@@ -810,6 +816,7 @@ function relabel(deleted = []) {
       field,
       title,
       hidden: hidden.has(title),
+      dismissed: dismissed.has(title),
       chips: chips.has(title),
       markdown: markdown.has(title),
       settings,
@@ -822,6 +829,7 @@ function relabel(deleted = []) {
   // Formula columns keep theirs.
   for (const title of [...kept.map((k) => k.title), ...deleted]) {
     hidden.delete(title)
+    dismissed.delete(title)
     chips.delete(title)
     markdown.delete(title)
     chipSettings.delete(title)
@@ -838,6 +846,7 @@ function relabel(deleted = []) {
     titles.set(k.field, title)
     table.getColumn(k.field).getElement().querySelector('.title-text')?.replaceWith(titleNode(k.field))
     if (k.hidden) hidden.add(title)
+    if (k.dismissed) dismissed.add(title)
     if (k.chips) chips.add(title)
     if (k.markdown) markdown.add(title)
     if (k.settings) chipSettings.set(title, k.settings)
@@ -854,6 +863,7 @@ function retitle(from, to) {
   if (frozenTo === from) frozenTo = to
   if (sortBy?.title === from) sortBy = { ...sortBy, title: to }
   if (hidden.delete(from)) hidden.add(to)
+  if (dismissed.delete(from)) dismissed.add(to)
   if (chips.delete(from)) chips.add(to)
   if (markdown.delete(from)) markdown.add(to)
   for (const map of [chipSettings, fieldTypes, widths, summaries]) {
@@ -945,6 +955,7 @@ async function deleteColumn(col) {
     return
   }
   if (props.doc.header) {
+    dismissed.delete(title)
     chips.delete(title)
     markdown.delete(title)
     chipSettings.delete(title)
@@ -1061,16 +1072,19 @@ function recompute(some = null) {
 }
 
 /**
- * A cell as a formula sees it: a typed column's amount, fraction or date as
- * that value (a Date in local time, as formula.js makes them), so $1,234.50
- * multiplies. Times, durations, text and cells a type can't read go as text.
+ * A cell as a formula sees it, Excel-style, so $1,234.50 multiplies and a date
+ * plus 1 is the next day: a Number, Currency or Percent cell as its number
+ * (12.5% is 12.5), a date as a Date (in local time, as formula.js makes them),
+ * a time of day as a fraction of a day (18:00 is 0.75, so Day + Time works), a
+ * duration as its seconds. Text, and cells a type can't read, go as text.
  */
 function formulaInput(field, text) {
   const type = typeOf(field)
   const kind = types.kindOf(type)
-  if (!kind || kind === 'time' || kind === 'duration') return text
+  if (!kind) return text
   const v = types.read(text, type)
   if (v === null) return text
+  if (kind === 'time') return v / 86400
   if (kind !== 'date') return v
   const d = new Date(v)
   return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds())
@@ -1200,6 +1214,7 @@ function columnList() {
 }
 
 function emitColumns() {
+  suggestLater()
   order = table && ready ? fieldsInOrder() : []
   emit('columns', table && ready ? columnList() : [])
 }
@@ -1217,6 +1232,7 @@ const emitView = () =>
     formulas: formulaView(),
     summaries: [...summaries],
     sort: sortBy,
+    dismissed: [...dismissed],
   })
 
 /** Give the columns the user sized their widths back, after a build. */
@@ -1260,24 +1276,43 @@ function visibilityChanged() {
   emitView()
 }
 
+// --- Chips and Markdown ---------------------------------------------------
+//
+// A Text column shows plain, as chips or as Markdown: one at a time, and never
+// a typed or formula column. View-only: the cells are untouched. Turning one on
+// or off is a step in the history.
+
+/** How a column shows: 'chips', 'markdown', or null for plain. */
+const modeOf = (field) => (isChips(field) ? 'chips' : isMarkdown(field) ? 'markdown' : null)
+
 /**
- * Switch a column between plain text and chips. View-only: the data is untouched.
- * The first time, a column holding comma-separated lists becomes multi-select.
+ * Show a Text column as chips, Markdown or plain (null). The first time a
+ * column shows as chips, one holding comma-separated lists becomes
+ * multi-select; its chip settings stay when chips go off, for next time.
  */
-function toggleChips(col) {
-  const field = col.getField()
+function setMode(field, mode, record = true) {
+  const col = table?.getColumn(field)
+  const from = col && !isFormula(field) && !typeOf(field) ? modeOf(field) : mode
+  if (from === mode) return
   const title = titles.get(field)
-  if (!isChips(field)) chips.add(title)
-  else chips.delete(title)
-  // A column is chips, Markdown or typed: chips make it Text again.
-  if (chips.has(title)) markdown.delete(title)
-  if (chips.has(title) && fieldTypes.delete(title)) typeChanged(field)
-  if (chips.has(title) && !chipSettings.has(title)) {
-    const multi = looksMulti(columnValues(table, field).map(([v]) => v))
-    chipSettings.set(title, { ...CHIP_DEFAULTS, multi })
+  chips.delete(title)
+  markdown.delete(title)
+  if (mode === 'chips') {
+    chips.add(title)
+    if (!chipSettings.has(title)) {
+      const multi = looksMulti(columnValues(table, field).map(([v]) => v))
+      chipSettings.set(title, { ...CHIP_DEFAULTS, multi })
+    }
+  } else if (mode === 'markdown') {
+    markdown.add(title)
+    loadMarkdownLib()
   }
+  if (record) table.modules.history.action('viewMode', col._column, { field, from, to: mode })
   chipsChanged(col)
+  suggestLater()
 }
+HistoryModule.undoers.viewMode = ({ data }) => titles.has(data.field) && setMode(data.field, data.from, false)
+HistoryModule.redoers.viewMode = ({ data }) => titles.has(data.field) && setMode(data.field, data.to, false)
 
 /** Redraw a column after its chips were turned on or off or its settings changed. */
 function chipsChanged(col) {
@@ -1299,16 +1334,77 @@ function openChipSettings(col) {
   editing.value = { field, title: titles.get(field), settings: settingsOf(field) }
 }
 
-/** Saved from the dialog: the column shows as chips with these settings. */
-function saveChipSettings(settings) {
-  const col = table?.getColumn(editing.value.field)
+// Dictionary values match cells as the editor matches typed text: ignoring case and surrounding spaces.
+const chipKey = (v) => String(v ?? '').trim().toLowerCase()
+
+/**
+ * What taking values out of a chips column's dictionary does to its cells:
+ * [{ row, from, to }]. remove are values to take out (a single-select cell
+ * becomes empty, a multi-select one loses that part); rename is [from, to].
+ */
+function dictionaryChanges(field, multi, { remove = [], rename = null }) {
+  const gone = new Set(remove.map(chipKey))
+  const [old, next] = rename ?? []
+  const changes = []
+  for (const row of table.rowManager.rows) {
+    const text = String(row.data[field] ?? '')
+    const parts = chipParts(text, multi)
+    if (!parts.some((p) => gone.has(chipKey(p)) || (rename && chipKey(p) === chipKey(old)))) continue
+    const kept = parts.flatMap((p) => (rename && chipKey(p) === chipKey(old) ? [next] : gone.has(chipKey(p)) ? [] : [p]))
+    changes.push({ row, from: text, to: multi ? joinParts(kept) : kept[0] ?? '' })
+  }
+  return changes
+}
+
+/** For the dialog: how many cells hold any of values (or, multi-select, have one as a part). */
+const dictionaryUsage = (values, multi) => (table ? dictionaryChanges(editing.value.field, multi, { remove: values }).length : 0)
+
+/**
+ * Saved from the dialog: the column's chip settings, and the cells holding
+ * values taken out of its dictionary (edit is { remove } or { rename }, as
+ * confirmed there) rewritten. Cells and settings together are one step in the history.
+ */
+function saveChipSettings(settings, edit = null) {
+  const field = editing.value.field
+  const col = table?.getColumn(field)
   if (!col) return
-  const title = titles.get(col.getField())
-  chips.add(title)
-  markdown.delete(title)
+  const title = titles.get(field)
+  const before = settingsOf(field)
   chipSettings.set(title, settings)
-  if (fieldTypes.delete(title)) typeChanged(col.getField())
+  const changes = edit ? dictionaryChanges(field, settings.multi, edit) : []
+  if (changes.length) {
+    writeCells(field, changes, 'to')
+    table.modules.history.action('chipDictionary', col._column, { field, before, after: settings, changes })
+    emit('change')
+    focusGrid()
+  }
   chipsChanged(col)
+}
+
+function replayDictionary(data, key) {
+  // Deleting a column isn't undoable, so this can't be either.
+  if (!table || !titles.has(data.field)) return
+  chipSettings.set(titles.get(data.field), key === 'from' ? data.before : data.after)
+  writeCells(data.field, data.changes, key)
+  chipsChanged(table.getColumn(data.field))
+}
+HistoryModule.undoers.chipDictionary = (action) => replayDictionary(action.data, 'from')
+HistoryModule.redoers.chipDictionary = (action) => replayDictionary(action.data, 'to')
+
+/**
+ * A value typed or pasted into a chips column that takes values outside its
+ * dictionary joins the dictionary (each new part of a list), unless it is
+ * there in another case. Undoing the edit leaves it there; clean-ups never add.
+ */
+function learnChips(field, value) {
+  if (!titles.has(field) || !isChips(field)) return
+  const s = settingsOf(field)
+  if (s.strict || !s.dictionary) return
+  const known = new Set(s.dictionary.map(chipKey))
+  const added = chipParts(String(value ?? ''), s.multi).filter((p) => !known.has(chipKey(p)) && known.add(chipKey(p)))
+  if (!added.length) return
+  chipSettings.set(titles.get(field), { ...s, dictionary: [...s.dictionary, ...added] })
+  emitView()
 }
 
 // --- Markdown columns ----------------------------------------------------
@@ -1328,20 +1424,6 @@ function loadMarkdownLib() {
   )
 }
 
-/** Turn Markdown on or off for a column. On, it stops being chips or typed (its cells stay as they are). */
-function toggleMarkdown(col) {
-  const field = col.getField()
-  const title = titles.get(field)
-  if (isMarkdown(field)) markdown.delete(title)
-  else {
-    markdown.add(title)
-    chips.delete(title)
-    if (fieldTypes.delete(title)) typeChanged(field)
-    loadMarkdownLib()
-  }
-  redraw(col)
-  emitView()
-}
 
 // --- Typed columns -------------------------------------------------------
 //
@@ -1393,17 +1475,29 @@ function previewType(to) {
 /** Saved from the dialog: the column gets the type and its cells are rewritten, undoably. */
 function saveFieldType(to) {
   const field = typing.value?.field
-  const col = table?.getColumn(field)
-  if (!col) return
-  const from = typeOf(field)
-  // How it showed as Text, for an undo: as chips, as Markdown or plain.
-  const was = isChips(field) ? 'chips' : isMarkdown(field) ? 'markdown' : null
-  const { changes } = conversion(field, to)
-  setType(field, to)
-  if (!changes.length) return
-  writeCells(field, changes, 'to')
-  table.modules.history.action('fieldType', col._column, { field, from, to, was, changes })
-  emit('change')
+  if (table?.getColumn(field)) applyTypes([{ field, to }])
+}
+
+/**
+ * Give columns types ([{ field, to }], to null for Text) and rewrite their
+ * cells whose meaning is clear, all as one step in the history.
+ */
+function applyTypes(list) {
+  const steps = []
+  for (const { field, to } of list) {
+    const from = typeOf(field)
+    // How it showed as Text, for an undo: as chips, as Markdown or plain.
+    const was = modeOf(field)
+    const { changes } = conversion(field, to)
+    if (JSON.stringify(from) === JSON.stringify(to) && !changes.length) continue
+    setType(field, to)
+    if (changes.length) writeCells(field, changes, 'to')
+    steps.push({ field, from, to, was, changes })
+  }
+  if (!steps.length) return
+  table.modules.history.action('fieldType', table.getColumn(steps[0].field)._column, { steps })
+  if (steps.some((s) => s.changes.length)) emit('change')
+  focusGrid()
 }
 
 /** Give a column a type, or Text (null), shown as 'chips' or 'markdown' or plain. */
@@ -1440,6 +1534,7 @@ function typeChanged(field) {
   // Its summary reads the values anew, and may not apply any more.
   table.recalc()
   emitView()
+  suggestLater()
 }
 
 /** Put the from or to text of each change into its cell, quietly (no history of its own); formulas follow. */
@@ -1453,15 +1548,18 @@ function writeCells(field, changes, key) {
   if (props.lines > 1) table.rowManager.normalizeHeight(true)
   table.recalc()
   if (table.getSorters().some((s) => s.field === field)) resortSoon()
+  suggestLater()
 }
 
-// A type change with its rewritten cells is one step in the history: undoing it
-// puts the old text and the old type back.
+// Type changes with their rewritten cells are one step in the history: undoing
+// it puts the old text and the old types back.
 function replayType(data, key) {
-  // Deleting a column isn't undoable, so the type change can't be either.
-  if (!table || !titles.has(data.field)) return
-  setType(data.field, data[key], key === 'from' ? data.was : null)
-  writeCells(data.field, data.changes, key)
+  for (const step of key === 'from' ? [...data.steps].reverse() : data.steps) {
+    // Deleting a column isn't undoable, so the type change can't be either.
+    if (!table || !titles.has(step.field)) continue
+    setType(step.field, step[key], key === 'from' ? step.was : null)
+    writeCells(step.field, step.changes, key)
+  }
 }
 HistoryModule.undoers.fieldType = (action) => replayType(action.data, 'from')
 HistoryModule.redoers.fieldType = (action) => replayType(action.data, 'to')
@@ -1473,9 +1571,83 @@ HistoryModule.prototype._rebindRow = function (oldRow, newRow) {
     if (action.type === 'rowsDelete') {
       for (const step of action.data.steps) if (step.component === oldRow) step.component = newRow
     }
-    if (action.type !== 'fieldType' && action.type !== 'cleanup' && action.type !== 'paste') continue
-    for (const c of action.data.changes) if (c.row === oldRow) c.row = newRow
+    const lists =
+      action.type === 'fieldType' ? action.data.steps.map((s) => s.changes)
+      : ['cleanup', 'chipDictionary', 'paste'].includes(action.type) ? [action.data.changes]
+      : []
+    for (const c of lists.flat()) if (c.row === oldRow) c.row = newRow
   }
+}
+
+// --- Type suggestions ----------------------------------------------------
+//
+// Text columns whose cells look typed (types.js suggest, over a sample of the
+// rows so it stays cheap) are offered that type from the toolbar's Review
+// suggestions. Formula, chips and Markdown columns never are, nor are
+// dismissed ones: those are kept by name, like hidden columns, in the view.
+
+const SUGGEST_SAMPLE = 400
+let suggestions = []
+let suggestTimer
+// The open Review suggestions dialog: { rows } (see reviewRows), or null.
+const reviewing = ref(null)
+
+/** Work suggestions out again soon: the data or a column changed. */
+function suggestLater() {
+  clearTimeout(suggestTimer)
+  suggestTimer = setTimeout(findSuggestions, 300)
+}
+
+/** Each Text column that looks typed, as { field, title, type, matched }; the toolbar gets their count. */
+function findSuggestions() {
+  clearTimeout(suggestTimer)
+  if (!table || !ready) return
+  const rows = table.rowManager.rows
+  const step = Math.max(1, rows.length / SUGGEST_SAMPLE)
+  const sample = []
+  for (let i = 0; i < rows.length; i += step) sample.push(rows[Math.floor(i)].data)
+  suggestions = csvFields()
+    .filter((f) => !typeOf(f) && !modeOf(f) && !dismissed.has(titles.get(f)))
+    .map((f) => ({ field: f, title: titles.get(f), found: types.suggest(sample.map((d) => String(d[f] ?? '')).filter((t) => t.trim())) }))
+    .filter((x) => x.found)
+    .map(({ field, title, found }) => ({ field, title, type: found.field }))
+  emit('suggestions', suggestions.length)
+  if (reviewing.value) reviewing.value = suggestions.length ? { rows: reviewRows() } : null
+}
+
+/** For the dialog, each suggestion over every row: how many filled cells read in it, how many would be flagged, and a cell before and after. */
+function reviewRows() {
+  return suggestions.map(({ field, title, type }) => {
+    const { changes, bad } = conversion(field, type)
+    const filled = table.rowManager.rows.filter((r) => String(r.data[field] ?? '').trim()).length
+    const first = table.rowManager.rows.map((r) => String(r.data[field] ?? '')).find((t) => t.trim() && types.read(t, type) !== null)
+    const sample = changes[0] ? [changes[0].from, changes[0].to] : [first ?? '', first ?? '']
+    return { field, title, type, label: types.describe(type), filled, matched: filled - bad.length, flagged: bad.length, sample }
+  })
+}
+
+function reviewSuggestions() {
+  findSuggestions()
+  if (suggestions.length) reviewing.value = { rows: reviewRows() }
+}
+
+/** Apply some of the suggestions (all of them as one step in the history). */
+function applySuggestions(fields) {
+  applyTypes(suggestions.filter((s) => fields.includes(s.field)).map((s) => ({ field: s.field, to: s.type })))
+  findSuggestions()
+}
+
+function dismissSuggestions(fields) {
+  for (const f of fields) dismissed.add(titles.get(f))
+  emitView()
+  findSuggestions()
+}
+
+/** "Change…": the Field type dialog, with the suggestion picked. */
+function changeSuggestion(field) {
+  const s = suggestions.find((x) => x.field === field)
+  reviewing.value = null
+  if (s) typing.value = { field, title: s.title, settings: s.type, chips: false, markdown: false }
 }
 
 /**
@@ -1597,7 +1769,7 @@ function summaryMenu(field) {
   const item = (label, fn) => ({ label: checkLabel(label, current === fn), action: () => setSummary(field, fn) })
   const items = [item('None', null), { separator: true }]
   for (const s of summary.summariesFor(kind)) {
-    if (s.value === 'sum' || (s.value === 'min' && kind !== 'number' && kind !== 'percent')) items.push({ separator: true })
+    if (s.value === 'sum' || (s.value === 'min' && kind !== 'number')) items.push({ separator: true })
     items.push(item(s.label, s.value))
   }
   return items
@@ -1769,7 +1941,7 @@ async function removeSplit(field, fields) {
   }
   if (props.doc.header) {
     for (const title of gone) {
-      for (const set of [hidden, chips, markdown]) set.delete(title)
+      for (const set of [hidden, dismissed, chips, markdown]) set.delete(title)
       for (const map of [chipSettings, fieldTypes, widths, summaries]) map.delete(title)
     }
   }
@@ -1964,6 +2136,15 @@ function menuNote(text, note) {
   return label
 }
 
+/** A view mode item (chips, Markdown) only Text columns have: on a typed column it is greyed out and says so. */
+function modeItem(field, text, mode) {
+  const on = modeOf(field) === mode
+  if (!typeOf(field)) return { label: checkLabel(text, on), action: () => setMode(field, on ? null : mode) }
+  const label = menuNote('', 'Text columns only')
+  label.prepend(checkLabel(text, false))
+  return { label, disabled: true }
+}
+
 function headerMenu(e, col) {
   const title = titles.get(col.getField())
   const freeze = [
@@ -1993,10 +2174,10 @@ function headerMenu(e, col) {
   }
   return [
     ...(props.doc.header ? [{ label: 'Rename column', action: (e, col) => rename(col) }, { separator: true }] : []),
-    { label: checkLabel('Show as chips', isChips(col.getField())), action: (e, col) => toggleChips(col) },
-    { label: 'Chip settings…', action: (e, col) => openChipSettings(col) },
     { label: menuNote('Field type…', types.typeLabel(typeOf(col.getField())?.type)), action: (e, col) => openFieldType(col) },
-    { label: checkLabel('Render as Markdown', isMarkdown(col.getField())), action: (e, col) => toggleMarkdown(col) },
+    modeItem(col.getField(), 'Show as chips', 'chips'),
+    ...(isChips(col.getField()) ? [{ label: 'Chip settings…', action: (e, col) => openChipSettings(col) }] : []),
+    modeItem(col.getField(), 'Render as Markdown', 'markdown'),
     { label: 'Hide column', action: (e, col) => setColumnVisible(col.getField(), false) },
     { separator: true },
     { label: 'Clean up', menu: cleanupMenu(col.getField()) },
@@ -2611,6 +2792,9 @@ function build() {
   splitting.value = null
   deduping.value = null
   formulaEditing.value = null
+  reviewing.value = null
+  suggestions = []
+  clearTimeout(suggestTimer)
   formulas.clear()
   results = new WeakMap()
   dirty.clear()
@@ -2625,6 +2809,7 @@ function build() {
   host.value.classList.add('rows-movable')
   const doc = props.doc
   if (!doc) {
+    emit('suggestions', 0)
     emit('count', null)
     emit('sort', null)
     emit('columns', [])
@@ -2748,11 +2933,18 @@ function build() {
     emitColumns()
     syncChecked()
     refreshFormulas()
+    findSuggestions()
     if (fieldsInOrder().some(isMarkdown)) loadMarkdownLib()
   })
   table.on('dataChanged', () => {
     recolorChips()
     changed()
+    suggestLater()
+  })
+  // Typed or pasted; not undone or cleaned up.
+  table.on('cellEdited', (cell) => learnChips(cell.getField(), cell.getValue()))
+  table.on('clipboardPasted', (text, rows) => {
+    for (const row of rows ?? []) for (const [field, value] of Object.entries(row)) learnChips(field, value)
   })
   // Every way a cell of the file changes, and every way a row arrives, including undo.
   table.eventBus.subscribe('cell-value-changed', (cell) => {
@@ -2767,6 +2959,7 @@ function build() {
     table.recalc()
     changed()
     resortSoon()
+    suggestLater()
   }
   table.on('historyUndo', replayed)
   table.on('historyRedo', replayed)
@@ -2884,6 +3077,7 @@ onMounted(() => {
 onUnmounted(() => {
   clearTimeout(recomputeTimer)
   clearTimeout(resortTimer)
+  clearTimeout(suggestTimer)
   document.removeEventListener('pointerdown', clickAway)
   endDrag()
   table?.destroy()
@@ -2935,6 +3129,7 @@ defineExpose({
       ),
     }
   },
+  reviewSuggestions,
   undo: () => table?.undo(),
   redo: () => table?.redo(),
 })
@@ -2947,8 +3142,17 @@ defineExpose({
     :title="editing.title"
     :settings="editing.settings"
     :values="(multi) => columnValues(table, editing.field, multi).map(([v]) => v)"
+    :usage="dictionaryUsage"
     @save="saveChipSettings"
     @close="editing = null"
+  />
+  <SuggestionsDialog
+    v-if="reviewing"
+    :rows="reviewing.rows"
+    @apply="applySuggestions"
+    @dismiss="dismissSuggestions"
+    @change-type="changeSuggestion"
+    @close="reviewing = null"
   />
   <FieldTypeDialog
     v-if="typing"

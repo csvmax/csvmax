@@ -22,7 +22,7 @@ const ZOOM_KEY = 'csvhaus:zoom'
 const LINES_KEY = 'csvhaus:lines'
 // 'true' while the open file came as CSVY: the Text tab then shows its YAML too.
 const CSVY_KEY = 'csvhaus:csvy'
-// How the open file is being looked at: filters, the sort, and hidden, chip (with their settings), Markdown, typed, sized, frozen, formula and summarized columns.
+// How the open file is being looked at: filters, the sort, and hidden, chip (with their settings), Markdown, typed, sized, frozen, formula and summarized columns, and dismissed type suggestions.
 // Opening another file starts afresh (a CSVY file brings its own); zoom and row height carry over.
 const VIEW_KEY = 'csvhaus:view'
 // Grid zoom steps; 1 is 100%.
@@ -109,6 +109,8 @@ function validView(v) {
       formulas: list(v.columns?.formulas)
         .filter((f) => f && str(f.name) && str(f.formula))
         .map((f) => ({ name: f.name, formula: f.formula, format: fieldType(f.format), after: str(f.after) ? f.after : null })),
+      // Names of columns whose type suggestion was dismissed. Older views have none.
+      dismissed: list(v.columns?.dismissed).filter(str),
       // [name, function] for the summary row (summary.js); only shown, never in the file. Older views have none.
       summaries: list(v.columns?.summaries).filter((c) => Array.isArray(c) && str(c[0]) && isSummary(c[1])),
       // { title, dir } of the sorted column, or null for file order. Older views have none.
@@ -135,10 +137,12 @@ const counts = ref(null)
 const sort = ref(null)
 // [{ field, title, visible }] for the Hide columns list.
 const columns = ref([])
+// How many Text columns look typed (see CsvTable's type suggestions).
+const suggestionCount = ref(0)
 
 // Stored filters wait for the table: they name columns by position, the table by field.
 let savedRules = savedView.rules
-// The table's part of the view ({ hidden, chips, markdown, chipSettings, types, widths, frozen, formulas, summaries, sort }), as it last reported it.
+// The table's part of the view ({ hidden, chips, markdown, chipSettings, types, widths, frozen, formulas, summaries, sort, dismissed }), as it last reported it.
 let columnView = savedView.columns
 // The view as last saved, { filter, rules, columns }, for the CSVY front matter.
 const viewState = shallowRef({ filter: filter.value, rules: savedRules ?? [], columns: columnView ?? {} })
@@ -560,6 +564,14 @@ applyText()
         />
         <FilterMenu v-model:rules="rules" :columns="columns" :values="(field) => table.columnValues(field)" />
         <button :disabled="!doc" title="Query the file with SQL" @click="sqlOpen = true">Run SQL</button>
+        <button
+          v-if="doc && suggestionCount"
+          class="suggest"
+          title="Text columns that look like numbers, dates or times: give them a type"
+          @click="table.reviewSuggestions()"
+        >
+          Review suggestions ({{ suggestionCount }})
+        </button>
         <span class="div" />
         <button
           class="check-button"
@@ -625,6 +637,7 @@ applyText()
           @count="counts = $event"
           @sort="sort = $event"
           @columns="columns = $event"
+          @suggestions="suggestionCount = $event"
           @view="onView"
         />
         <div v-if="!doc" class="empty">
@@ -737,6 +750,8 @@ header {
 }
 .bar button:hover:not(:disabled) { background: var(--hover); }
 .bar button:disabled { color: var(--muted); cursor: default; }
+.bar button.suggest { display: flex; align-items: center; gap: 7px; }
+.bar button.suggest::before { content: ''; width: 8px; height: 8px; background: var(--yellow); }
 .div { width: 1px; height: 18px; background: var(--edge); margin: 0 8px; }
 .check-button { display: flex; align-items: center; gap: 8px; }
 .check {

@@ -6,8 +6,8 @@
 import { fieldType, formatValue, kindOf } from './types.js'
 
 // What a column's values are, as types.js kindOf has them; text columns have none.
-const VALUE_KINDS = ['number', 'percent', 'date', 'time', 'duration']
-const AMOUNTS = ['number', 'percent']
+const VALUE_KINDS = ['number', 'date', 'time', 'duration']
+const AMOUNTS = ['number']
 
 // label is the menu's, short what the footer shows next to the result.
 export const SUMMARIES = [
@@ -66,7 +66,7 @@ export function summarize(fn, texts, valueAt, format) {
     sum += v
     if (v < min) min = v
     if (v > max) max = v
-    if (fn === 'average') places = Math.max(places, decimalsOf(f.type === 'percent' ? v * 100 : v))
+    if (fn === 'average') places = Math.max(places, decimalsOf(v))
   }
   if (fn === 'sum') return formatValue(sum, f)
   if (!n) return '—'
@@ -82,10 +82,9 @@ export function summarize(fn, texts, valueAt, format) {
  */
 function average(v, places, f) {
   const shown = f.decimals ?? places
-  const scale = f.type === 'percent' ? 100 : 1
-  const rounded = Number((v * scale).toFixed(Math.min(shown + 2, 10))) / scale
+  const rounded = Number(v.toFixed(Math.min(shown + 2, 10)))
   if (f.decimals === null || f.decimals === undefined) return formatValue(rounded, f)
-  return formatValue(rounded, { ...f, decimals: Math.max(f.decimals, decimalsOf(rounded * scale)) })
+  return formatValue(rounded, { ...f, decimals: Math.max(f.decimals, decimalsOf(rounded)) })
 }
 
 /** The distance between the smallest and largest value: an amount, or for dates and times how long. */

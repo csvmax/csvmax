@@ -6,11 +6,11 @@ import { TYPES } from '../types.js'
 const props = defineProps({
   // The column's name, for the heading.
   title: { type: String, default: '' },
-  // Its type, { type, ...settings } (types.js), or null for Text.
+  // The type picked first, { type, ...settings } (types.js), or null for Text: its own, or one suggested for it.
   settings: { type: Object, default: null },
-  // Whether it shows as chips now: a typed column doesn't.
+  // Whether it shows as chips now: only a Text column can.
   chips: { type: Boolean, default: false },
-  // Whether it renders as Markdown now: a typed column doesn't either.
+  // Whether it renders as Markdown now: only a Text column can either.
   markdown: { type: Boolean, default: false },
   // type → what applying it would do to the cells: { changed, failed, samples: [[from, to]], bad: [text] }.
   preview: { type: Function, required: true },
@@ -40,8 +40,7 @@ onMounted(() => dialog.value.showModal())
     <form method="dialog" @submit="save">
       <h2 id="field-type-title">Field type <span class="name">{{ title || 'untitled' }}</span></h2>
 
-      <FormatFields v-model="field" :types="TYPES" />
-
+      <FormatFields v-model="field" :types="TYPES" layout="sidebar">
       <div class="effect" aria-live="polite">
         <template v-if="!field">
           <p>Cells hold any text; nothing is checked.</p>
@@ -59,11 +58,12 @@ onMounted(() => dialog.value.showModal())
             like <span class="mono">{{ result.bad.join(', ') }}</span>.
           </p>
         </template>
-        <p v-if="field && chips" class="muted">The column stops showing as chips.</p>
+        <p v-if="field && chips" class="muted">The column stops showing as chips; its chip settings are kept for later.</p>
         <p v-if="field && markdown" class="muted">The column stops rendering Markdown.</p>
       </div>
+      </FormatFields>
 
-      <p class="note">The file holds the cells' text as shown. The type decides how cells are typed, checked and sorted, and is kept in this browser.</p>
+      <p class="note">The file holds the cells' text as shown. The type decides how cells are typed, checked, sorted and read by formulas and SQL, and is kept in this browser.</p>
 
       <div class="actions">
         <button type="button" @click="dialog.close()">Cancel</button>
@@ -75,7 +75,7 @@ onMounted(() => dialog.value.showModal())
 
 <style scoped>
 .field-type {
-  width: min(460px, calc(100vw - 32px));
+  width: min(680px, calc(100vw - 32px));
   padding: 0;
   border: 2px solid var(--edge);
   background: var(--surface);
@@ -100,7 +100,7 @@ h2 {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.effect { display: flex; flex-direction: column; gap: 4px; min-height: 40px; font-size: 13px; }
+.effect { display: flex; flex-direction: column; gap: 4px; min-height: 40px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; }
 .effect p { margin: 0; }
 .samples { margin: 0; padding: 0; list-style: none; color: var(--ink); font-size: 12px; }
 .samples li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

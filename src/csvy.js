@@ -39,6 +39,8 @@ export function toMeta({ filter = '', rules = [], columns: c = {} }, { header, d
     markdown: c.markdown ?? [],
     formulas: (c.formulas ?? []).map(({ name, formula, after, format }) => ({ name, formula, after, format })),
     summaries: Object.fromEntries(c.summaries ?? []),
+    // Columns whose type suggestion was dismissed.
+    dismissedSuggestions: c.dismissed ?? [],
   }
 }
 
@@ -65,6 +67,7 @@ export function fromMeta(m) {
         frozen: m.frozen,
         formulas: m.formulas,
         summaries: entries(m.summaries),
+        dismissed: m.dismissedSuggestions,
         sort: isMap(m.sort) ? { title: m.sort.column, dir: m.sort.direction } : null,
       },
     },
