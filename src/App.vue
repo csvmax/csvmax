@@ -7,6 +7,7 @@ import TextPane from './components/TextPane.vue'
 import { DELIMITERS, delimiterName, parse, serialize } from './csv.js'
 import { mode, modeLabel, cycleTheme } from './theme.js'
 import { fieldType } from './types.js'
+import { isSummary } from './summary.js'
 
 // Loaded with its SQL engine the first time it opens.
 const SqlDialog = defineAsyncComponent(() => import('./components/SqlDialog.vue'))
@@ -17,7 +18,7 @@ const HEADER_KEY = 'csvhaus:header'
 const DELIMITER_KEY = 'csvhaus:delimiter'
 const ZOOM_KEY = 'csvhaus:zoom'
 const LINES_KEY = 'csvhaus:lines'
-// How the open file is being looked at: filters, and hidden, chip (with their settings), Markdown, typed, sized, frozen and formula columns.
+// How the open file is being looked at: filters, and hidden, chip (with their settings), Markdown, typed, sized, frozen, formula and summarized columns.
 // Opening another file starts afresh; zoom and row height carry over.
 const VIEW_KEY = 'csvhaus:view'
 // Grid zoom steps; 1 is 100%.
@@ -99,6 +100,8 @@ function loadView() {
       formulas: list(v.columns?.formulas)
         .filter((f) => f && str(f.name) && str(f.formula))
         .map((f) => ({ name: f.name, formula: f.formula, format: fieldType(f.format), after: str(f.after) ? f.after : null })),
+      // [name, function] for the summary row (summary.js); only shown, never in the file. Older views have none.
+      summaries: list(v.columns?.summaries).filter((c) => Array.isArray(c) && str(c[0]) && isSummary(c[1])),
     },
   }
 }
@@ -121,7 +124,7 @@ const columns = ref([])
 
 // Stored filters wait for the table: they name columns by position, the table by field.
 let savedRules = savedView.rules
-// The table's part of the view ({ hidden, chips, markdown, chipSettings, types, widths, frozen, formulas }), as it last reported it.
+// The table's part of the view ({ hidden, chips, markdown, chipSettings, types, widths, frozen, formulas, summaries }), as it last reported it.
 let columnView = savedView.columns
 
 // A column that is gone takes its filters with it.

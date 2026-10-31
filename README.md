@@ -144,6 +144,21 @@ with the first Markdown column.
   is a single step that ⌘Z undoes. Afterwards typed columns, chip dictionaries
   and formulas check the new text, so a trim or replace that fixes a red cell
   clears it. Formula columns have no Clean up menu: they aren't in the file.
+- **Summary row** under the table, as in Airtable: click a column's cell there
+  to pick what it shows: Count, Count empty, Count filled, Unique, and for
+  number, currency and percent columns (and untyped ones holding numbers) Sum,
+  Average, Min, Max and Range; date, time and duration columns get Min, Max and
+  Range (earliest, latest, and the span between them, like `211 days 14:15`).
+  The function's name shows small and muted next to the result. Results are in
+  the column's format, so a Currency column sums to `$2,616.09`; an average
+  may have up to two more decimals. Cells a type can't read (shaded red) are
+  left out of the numbers. Formula columns summarize their results in their
+  format. Summaries cover the rows shown, after the quick filter and column
+  filters, and follow edits, undo and redo, row moves and clean-ups. The row
+  scrolls sideways with the table, and frozen columns' cells stay put. Like
+  types, the choices are part of the view, follow a column when it is renamed
+  or moved, and reset when another file is opened. The file, the Text tab and
+  downloads never have the summary row; Copy as SVG draws it under the rows.
 - **Hide columns** from a checkbox list in the toolbar (with a search box on
   wide files). Hidden columns are still saved and downloaded; they stay hidden
   while you edit the text, and reset when another file is opened.

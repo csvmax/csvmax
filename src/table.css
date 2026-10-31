@@ -351,6 +351,66 @@ body.row-dragging * {
 }
 [data-theme='dark'] .formula-mark { color: #8fb0ef; }
 
+/* --- Summary row ------------------------------------------------------- */
+
+/* Tabulator's footer holds only the bottom calc row: one cell per column, under
+   the rows, scrolling sideways with them. Click a cell for its function's menu;
+   an empty one says so on hover. The function's name is small and muted, the
+   result after it, as in Airtable. */
+.tabulator .tabulator-footer {
+  border-top: 1px solid var(--edge);
+  background: var(--bg);
+  color: var(--ink);
+  font-weight: 400;
+}
+.tabulator .tabulator-footer .tabulator-calcs-holder,
+.tabulator .tabulator-footer .tabulator-calcs-holder .tabulator-row {
+  border: none;
+  background: var(--bg) !important;
+}
+.tabulator .tabulator-footer .tabulator-calcs-holder:only-child { margin-bottom: 0; }
+.tabulator-row.tabulator-calcs-bottom .tabulator-cell {
+  border-right-color: var(--line);
+  white-space: nowrap;
+}
+.tabulator-row.tabulator-calcs-bottom .tabulator-cell:not(.row-gutter) { cursor: pointer; }
+@media (hover: hover) and (pointer: fine) {
+  .tabulator-row.tabulator-calcs-bottom .tabulator-cell:not(.row-gutter):hover { background: var(--hover); }
+  .tabulator-row.tabulator-calcs-bottom .tabulator-cell:not(.row-gutter):empty:hover::after {
+    content: 'Summarize';
+    display: block;
+    color: var(--muted);
+    font-family: 'Jost', Helvetica, Arial, sans-serif;
+    font-size: calc(12px * var(--gs));
+    text-align: right;
+  }
+}
+.summary {
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 0.6em;
+}
+/* In a narrow column the name gives way first, then the result ends in an
+   ellipsis; the cell's title has both. */
+.summary-label {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-family: 'Jost', Helvetica, Arial, sans-serif;
+  font-size: calc(11.5px * var(--gs));
+}
+.summary-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: inherit;
+  font-weight: 600;
+}
+
 /* --- Popups ------------------------------------------------------------ */
 
 .tabulator-popup-container {

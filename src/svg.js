@@ -110,18 +110,21 @@ function baseline(font, height) {
 }
 
 /**
- * columns: [{ title, width, sort: 'asc' | 'desc' | null, chip, invalid }], chip
- *   being null, or for a chips column value → [{ text, fill, ink }], one per
- *   chip; invalid being value → whether the cell is shaded as invalid.
+ * columns: [{ title, width, sort: 'asc' | 'desc' | null, chip, invalid, summary }],
+ *   chip being null, or for a chips column value → [{ text, fill, ink }], one per
+ *   chip; invalid being value → whether the cell is shaded as invalid; summary
+ *   null, or { label, text } for the summary row under the rows.
  * rows: string[][], in the order shown; they are numbered from 1.
  * numberWidth: width of the row-number column.
  * look: colours, fonts and box sizes read off the rendered grid. Its cell and
  * number parts are only needed when there are rows, and its chip part
  * ({ padX, radius, gap }) only when a column has chips. cell.height is a one-line
  * row's; with cell.lines above 1, text wraps and a row grows to its tallest cell.
+ * Its footer part ({ label, value, height, rule, padLeft, padRight, gap }) is
+ * only needed when a column has a summary.
  */
 export function tableToSvg({ columns, rows, numberWidth, look }) {
-  const { colors: c, header: h, cell, number, chip } = look
+  const { colors: c, header: h, cell, number, chip, footer } = look
   const xs = []
   let width = numberWidth
   for (const col of columns) {
@@ -150,7 +153,9 @@ export function tableToSvg({ columns, rows, numberWidth, look }) {
     const n = Math.max(1, ...cells.map((lines) => lines?.length ?? 1))
     rowTops.push(rowTops.at(-1) + cell.height + (n - 1) * cell.lineHeight)
   }
-  const height = rowTops.at(-1)
+  // The summary row, as the grid's footer: under the last row, as tall as it is there.
+  const foot = rows.length && footer && columns.some((col) => col.summary) ? rowTops.at(-1) : null
+  const height = rowTops.at(-1) + (foot === null ? 0 : footer.height)
   const W = px(width)
   const H = px(height)
 
@@ -243,6 +248,31 @@ export function tableToSvg({ columns, rows, numberWidth, look }) {
     const across = rowTops.slice(1).map((y) => `M0 ${px(y - cell.rule / 2)}H${W}`).join('')
     const down = columns.map((col, j) => `M${px(xs[j] + col.width - 0.5)} ${px(top)}V${H}`).join('')
     out.push(`<path d="${across}${down}" fill="none" stroke="${c.lineSoft}" stroke-width="${cell.rule}"/>`)
+  }
+
+  // Each summary right-aligned: its function's name, muted, then the result; the name
+  // gives way first when the column is narrow, as in the grid.
+  if (foot !== null) {
+    out.push(`<rect y="${px(foot)}" width="${W}" height="${px(footer.height)}" fill="${c.bg}"/>`)
+    const y = px(foot + footer.rule + baseline(footer.value, footer.height - footer.rule))
+    const fitValue = fitter(footer.value)
+    const fitLabel = fitter(footer.label)
+    columns.forEach((col, j) => {
+      if (!col.summary) return
+      const right = xs[j] + col.width - 1 - footer.padRight
+      const room = col.width - 1 - footer.padLeft - footer.padRight
+      const value = fitValue(shown(col.summary.text), room)
+      const end = right - measure(footer.value, value) - footer.gap
+      const label = fitLabel(shown(col.summary.label), end - xs[j] - footer.padLeft)
+      out.push(`<g clip-path="url(#csv-col-${j})" text-anchor="end">`)
+      if (label && label !== '…')
+        out.push(`<text x="${px(end)}" y="${y}" ${attrs(footer.label)} fill="${c.muted}">${escape(label)}</text>`)
+      out.push(`<text x="${px(right)}" y="${y}" ${attrs(footer.value)} fill="${c.ink}">${escape(value)}</text>`)
+      out.push('</g>')
+    })
+    const down = columns.map((col, j) => `M${px(xs[j] + col.width - 0.5)} ${px(foot)}V${H}`).join('')
+    out.push(`<path d="${down}" fill="none" stroke="${c.line}" stroke-width="1"/>`)
+    out.push(`<path d="M0 ${px(foot + footer.rule / 2)}H${W}" fill="none" stroke="${c.edge}" stroke-width="${footer.rule}"/>`)
   }
 
   // Header column rules, the row-number column's rule, and the line under the header.

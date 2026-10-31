@@ -4,6 +4,7 @@ import {
   Tabulator,
   AccessorModule,
   ClipboardModule,
+  ColumnCalcsModule,
   EditModule,
   ExportModule,
   FilterModule,
@@ -22,7 +23,8 @@ import {
   SortModule,
   TooltipModule,
 } from 'tabulator-tables'
-import { letters } from '../csv.js'
+import { letters, typed } from '../csv.js'
+import * as summary from '../summary.js'
 import { tableToSvg } from '../svg.js'
 import { compile } from '../filter.js'
 import { chipParts, joinParts, looksMulti, wordColor } from '../chips.js'
@@ -38,6 +40,7 @@ import DedupeDialog from './DedupeDialog.vue'
 Tabulator.registerModule([
   AccessorModule,
   ClipboardModule,
+  ColumnCalcsModule,
   EditModule,
   ExportModule,
   FilterModule,
@@ -92,7 +95,7 @@ const props = defineProps({
   scale: { type: Number, default: 1 },
   // Most lines a cell shows. At 1 text stays on one line; above it, long text wraps.
   lines: { type: Number, default: 1 },
-  // Hidden, chips, chip settings, Markdown, typed, sized, frozen and formula columns from last time, as the view event gives them. Read once, when mounted.
+  // Hidden, chips, chip settings, Markdown, typed, sized, frozen, formula and summarized columns from last time, as the view event gives them. Read once, when mounted.
   saved: { type: Object, default: null },
 })
 const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view'])
@@ -120,7 +123,11 @@ const fieldTypes = new Map()
 // Names of columns whose cells render as Markdown, kept the same way. A column
 // is Markdown, chips or typed: turning one on turns the others off.
 const markdown = new Set()
+// Name → summary function (summary.js) shown under the column, kept the same way.
+// None is no entry.
+const summaries = new Map()
 for (const title of props.saved?.hidden ?? []) hidden.add(title)
+for (const [title, fn] of props.saved?.summaries ?? []) summaries.set(title, fn)
 for (const title of props.saved?.markdown ?? []) markdown.add(title)
 for (const [title, type] of props.saved?.types ?? []) fieldTypes.set(title, type)
 for (const title of props.saved?.chips ?? []) chips.add(title)
@@ -559,7 +566,8 @@ function chipsNode(t, field, value) {
 
 /** Draw a column's cells again, after its chips or settings changed. */
 function relayout(field) {
-  for (const cell of table.getColumn(field)._column.cells) if (cell.loaded) cell.layoutElement()
+  // Not its summary cell, which has a formatter of its own.
+  for (const cell of table.getColumn(field)._column.cells) if (cell.loaded && cell.row.type === 'row') cell.layoutElement()
 }
 
 /** Redraw the chips columns' cells after their colours were worked out again. */
@@ -613,6 +621,8 @@ function markdownNode(value) {
 
 /** What is wrong with the cell (see cellProblem), and the whole value if it is cut off. Built as text: CSV is untrusted. */
 function overflowTip(e, cell) {
+  // Summary cells say what they are in their title.
+  if (cell._getSelf().row.type !== 'row') return ''
   const el = cell.getElement().querySelector('.chip-list, .chip, .cell-lines, .cell-md') ?? cell.getElement()
   const value = String(cell.getValue() ?? '')
   const problem = cellProblem(cell.getField(), value)
@@ -738,6 +748,9 @@ function column(field) {
     editor: (...args) => (typeOf(field) ? typedEditor : isChips(field) ? chipEditor : textEditor)(...args),
     // Text columns: Tabulator's, guessed from the cells. See typeChanged.
     sorter: typeOf(field) ? typedSorter : undefined,
+    // Only columns with a summary have a calc; see setCalc.
+    bottomCalc: summaries.has(titles.get(field)) ? summaryCalc(field) : undefined,
+    bottomCalcFormatter: (cell) => summaryNode(field, cell.getValue()),
   }
 }
 
@@ -785,6 +798,7 @@ function relabel(deleted = []) {
       settings,
       type,
       width: widths.get(title),
+      summary: summaries.get(title),
     }
   })
   const frozenField = fieldsInOrder().find((f) => titles.get(f) === frozenTo)
@@ -796,6 +810,7 @@ function relabel(deleted = []) {
     chipSettings.delete(title)
     fieldTypes.delete(title)
     widths.delete(title)
+    summaries.delete(title)
   }
   if (!isFormula(frozenField)) frozenTo = null
   // And formulas follow the columns they refer to; one to a deleted column says so.
@@ -811,6 +826,7 @@ function relabel(deleted = []) {
     if (k.settings) chipSettings.set(title, k.settings)
     if (k.type) fieldTypes.set(title, k.type)
     if (k.width) widths.set(title, k.width)
+    if (k.summary) summaries.set(title, k.summary)
     if (k.field === frozenField) frozenTo = title
   })
   renameFormulaRefs(renames, [...kept.map((k) => k.title), ...deleted])
@@ -822,7 +838,7 @@ function retitle(from, to) {
   if (hidden.delete(from)) hidden.add(to)
   if (chips.delete(from)) chips.add(to)
   if (markdown.delete(from)) markdown.add(to)
-  for (const map of [chipSettings, fieldTypes, widths]) {
+  for (const map of [chipSettings, fieldTypes, widths, summaries]) {
     if (!map.has(from)) continue
     map.set(to, map.get(from))
     map.delete(from)
@@ -902,6 +918,7 @@ async function deleteColumn(col) {
   if (isFormula(field)) {
     // Only the view changes; the file never had it.
     widths.delete(title)
+    summaries.delete(title)
     formulaDefs = formulaDefs.filter((d) => d !== formulas.get(field).def)
     formulas.delete(field)
     report()
@@ -915,6 +932,7 @@ async function deleteColumn(col) {
     chipSettings.delete(title)
     fieldTypes.delete(title)
     widths.delete(title)
+    summaries.delete(title)
   }
   relabel([title])
   report()
@@ -1019,6 +1037,8 @@ function recompute(some = null) {
   for (const [field, f] of list) f.type = formulaLib.resultType(all.map((r) => results.get(r.data)?.[field]))
   // Wrapped rows may have grown or shrunk.
   if (changed && props.lines > 1) table.rowManager.normalizeHeight(true)
+  // Quiet writes don't reach the summaries by themselves.
+  table.recalc()
 }
 
 /**
@@ -1176,6 +1196,7 @@ const emitView = () =>
     widths: [...widths],
     frozen: frozenTo,
     formulas: formulaView(),
+    summaries: [...summaries],
   })
 
 /** Give the columns the user sized their widths back, after a build. */
@@ -1396,6 +1417,8 @@ function typeChanged(field) {
   if (props.rules.some((r) => r.field === field)) applyFilter()
   const sorters = table.getSorters()
   if (sorters.some((s) => s.field === field)) table.setSort(sorters.map((s) => ({ column: s.field, dir: s.dir })))
+  // Its summary reads the values anew, and may not apply any more.
+  table.recalc()
   emitView()
 }
 
@@ -1408,6 +1431,7 @@ function writeCells(field, changes, key) {
     markDirty(c.row)
   }
   if (props.lines > 1) table.rowManager.normalizeHeight(true)
+  table.recalc()
 }
 
 // A type change with its rewritten cells is one step in the history: undoing it
@@ -1443,6 +1467,125 @@ function filterValues(field) {
   }
   const type = typeOf(field)
   return type && { cell: (data) => types.read(data[field], type), value: (text) => types.read(text, type) }
+}
+
+// --- Summary row ---------------------------------------------------------
+//
+// The footer under the table: Tabulator's bottom calc row, one cell per column.
+// A column's cell is empty until a function is picked from its menu (summary.js);
+// only columns with one get a calc, so the rest cost nothing. Tabulator works it
+// out again over the rows shown whenever they change (filters, sorting, moves,
+// edits, rows added or deleted); quiet writes (recompute, writeCells) and type
+// changes ask for it. View-only: the footer is never part of the file.
+
+const DATE_FORMAT = types.defaultsOf('date')
+
+/**
+ * How a column's summary reads it: { kind, format, value(data) → number | null }.
+ * Typed columns by their type, with cells not in their format skipped; formula
+ * columns by their results in their format (unformatted: numbers as they are,
+ * dates as YYYY-MM-DD). Kind is undefined for an untyped column: its
+ * number-like text (csv.js typed) is a number, as formulas and Run SQL see it.
+ */
+function summarySource(field) {
+  if (isFormula(field)) {
+    const f = formulas.get(field)
+    const raw = (data) => results.get(data)?.[field]
+    const format = f.def.format ?? (f.type === 'date' ? DATE_FORMAT : null)
+    if (format) return { kind: types.kindOf(format), format, value: (data) => types.resultValue(raw(data), format) }
+    const number = (v) => (typeof v === 'number' ? v : null)
+    return { kind: f.type === 'number' ? 'number' : null, format: null, value: (data) => number(raw(data)) }
+  }
+  const type = typeOf(field)
+  if (type) {
+    const value = (data) => (types.problem(data[field], type) ? null : types.read(data[field], type))
+    return { kind: types.kindOf(type), format: type, value }
+  }
+  const value = (data) => {
+    const v = typed(String(data[field] ?? ''))
+    return typeof v === 'number' ? v : null
+  }
+  return { kind: undefined, format: null, value }
+}
+
+/** A column's function, when it still applies to the column: a type change can take Sum away. */
+function summaryFn(field) {
+  const fn = summaries.get(titles.get(field))
+  if (!fn || !titles.has(field)) return null
+  const { kind } = summarySource(field)
+  return kind === undefined || summary.summariesFor(kind).some((s) => s.value === fn) ? fn : null
+}
+
+/** The calc for a column: its summary over the rows shown (rows are their data), as text. */
+const summaryCalc = (field) => (values, rows) => {
+  const fn = summaryFn(field)
+  if (!fn) return ''
+  const { value, format } = summarySource(field)
+  return summary.summarize(fn, values.map((v) => String(v ?? '')), (i) => value(rows[i]), format)
+}
+
+/** A summary cell: the function's name, muted, then the result. Built as text. */
+function summaryNode(field, text) {
+  const fn = summaryFn(field)
+  if (!fn || text === '' || text == null) return ''
+  const label = document.createElement('span')
+  label.className = 'summary-label'
+  label.textContent = summary.summaryOf(fn).short
+  const value = document.createElement('span')
+  value.className = 'summary-value'
+  value.textContent = text
+  const node = document.createElement('span')
+  node.className = 'summary'
+  node.title = `${summary.summaryOf(fn).label}: ${text}`
+  node.append(label, value)
+  return node
+}
+
+/** Give a column (Tabulator's own) a calc when it has a summary, or take it away. */
+function setCalc(col) {
+  const calcs = table.modules.columnCalcs
+  calcs.botCalcs = calcs.botCalcs.filter((c) => c !== col)
+  delete col.modules.columnCalcs
+  const field = col.getField()
+  col.definition.bottomCalc = summaries.has(titles.get(field)) ? summaryCalc(field) : undefined
+  if (col.definition.bottomCalc) calcs.initializeColumn(col)
+}
+
+function setSummary(field, fn) {
+  const col = table?.getColumn(field)
+  if (!col) return
+  const title = titles.get(field)
+  if (fn) summaries.set(title, fn)
+  else summaries.delete(title)
+  setCalc(col._column)
+  table.recalc()
+  // Room for the result, as for the cells; a column the user sized keeps its width.
+  if (!col._column.widthFixed) refit(col)
+  emitView()
+}
+
+/** The menu a summary cell opens: None, the counts, and for columns of values the rest. */
+function summaryMenu(field) {
+  const src = summarySource(field)
+  // An untyped column offers Sum and the rest once any cell is number-like.
+  const kind = src.kind !== undefined ? src.kind : table.rowManager.rows.some((r) => src.value(r.data) !== null) ? 'number' : null
+  const current = summaryFn(field)
+  const item = (label, fn) => ({ label: checkLabel(label, current === fn), action: () => setSummary(field, fn) })
+  const items = [item('None', null), { separator: true }]
+  for (const s of summary.summariesFor(kind)) {
+    if (s.value === 'sum' || (s.value === 'min' && kind !== 'number' && kind !== 'percent')) items.push({ separator: true })
+    items.push(item(s.label, s.value))
+  }
+  return items
+}
+
+/** A click on a column's summary cell opens its menu. */
+function onSummaryClick(e) {
+  const el = e.target.closest?.('.tabulator-cell')
+  const cell = el && table?.modules.columnCalcs.botRow?.cells.find((c) => c.element === el)
+  const field = cell?.column.getField()
+  if (!titles.has(field)) return
+  table.modules.menu.loadMenu(e, cell.column, summaryMenu(field))
 }
 
 // --- Column cleanup ------------------------------------------------------
@@ -1603,7 +1746,7 @@ async function removeSplit(field, fields) {
   if (props.doc.header) {
     for (const title of gone) {
       for (const set of [hidden, chips, markdown]) set.delete(title)
-      for (const map of [chipSettings, fieldTypes, widths]) map.delete(title)
+      for (const map of [chipSettings, fieldTypes, widths, summaries]) map.delete(title)
     }
   }
   columnsChanged(gone)
@@ -2338,6 +2481,26 @@ function toSvg() {
     look.number = { font: fontOf(number), padRight: parseFloat(number.paddingRight) }
     if (fields.some(isChips)) look.chip = chipLook()
   }
+  // The summary row as the footer shows it, read off its first summary.
+  const calcs = table.modules.columnCalcs.botRow?.getData() ?? {}
+  const summaryOf = (field) => {
+    const fn = summaryFn(field)
+    return fn && calcs[field] ? { label: summary.summaryOf(fn).short, text: calcs[field] } : null
+  }
+  const foot = host.value.querySelector('.tabulator-calcs-bottom')
+  const shownSummary = foot?.querySelector('.summary')
+  if (shownSummary) {
+    const cell = getComputedStyle(shownSummary.parentElement)
+    look.footer = {
+      label: fontOf(getComputedStyle(shownSummary.querySelector('.summary-label'))),
+      value: fontOf(getComputedStyle(shownSummary.querySelector('.summary-value'))),
+      rule: parseFloat(styleOf('.tabulator-footer').borderTopWidth),
+      height: foot.offsetHeight + parseFloat(styleOf('.tabulator-footer').borderTopWidth),
+      padLeft: parseFloat(cell.paddingLeft),
+      padRight: parseFloat(cell.paddingRight),
+      gap: parseFloat(getComputedStyle(shownSummary).columnGap) || 0,
+    }
+  }
 
   const svg = tableToSvg({
     columns: cols.map((c, i) => ({
@@ -2352,6 +2515,7 @@ function toSvg() {
             }))
         : null,
       invalid: (value) => !!cellProblem(fields[i], String(value)),
+      summary: summaryOf(fields[i]),
     })),
     rows: look.cell ? rows : [],
     numberWidth: numberWidth(table.getDataCount()),
@@ -2435,6 +2599,8 @@ function build() {
       tooltip: false,
       width: rowHeaderWidth(data.length),
       cssClass: 'row-gutter',
+      // Blank, but always there: it keeps the summary row up while no column has a summary.
+      bottomCalc: () => '',
     },
     // Rows are drawn as they scroll into view; ticks come from the checked set.
     rowFormatter: (row) => row.getElement().classList.toggle('row-checked', checked.has(row._getSelf())),
@@ -2485,10 +2651,19 @@ function build() {
   }
 
   const changed = () => emit('change')
+  // A press on the summary row opens its menu; it never selects cells.
+  const footer = table.modules.columnCalcs.botElement
+  footer.addEventListener('mousedown', (e) => e.stopPropagation())
+  footer.addEventListener('click', onSummaryClick)
   table.on('tableBuilt', () => {
     ready = true
     guardClear()
     restoreWidths()
+    // Columns were sized before their summaries were in.
+    for (const field of fieldsInOrder()) {
+      const col = table.getColumn(field)
+      if (summaries.has(titles.get(field)) && !col._column.widthFixed) refit(col)
+    }
     applyFreeze()
     applyFilter()
     report()
@@ -2507,6 +2682,8 @@ function build() {
   // Undoing a delete puts the row back without renumbering the rows.
   const replayed = () => {
     table.rowManager.regenerateRowPositions()
+    // Rows a replay puts back or takes out reach the summary row only once they are shown.
+    table.recalc()
     changed()
   }
   table.on('historyUndo', replayed)
@@ -2608,7 +2785,7 @@ defineExpose({
   showAllColumns,
   /** A column's distinct non-empty values in natural order, for filter suggestions. */
   columnValues: (field) => (table && ready ? columnValues(table, field).map(([value]) => value) : []),
-  /** Forget hidden, chip (and chip settings), Markdown, typed, sized, frozen and formula columns, for a newly opened file. Takes effect on the next build. */
+  /** Forget hidden, chip (and chip settings), Markdown, typed, sized, frozen, formula and summarized columns, for a newly opened file. Takes effect on the next build. */
   resetColumns: () => {
     hidden.clear()
     chips.clear()
@@ -2618,6 +2795,7 @@ defineExpose({
     widths.clear()
     frozenTo = null
     formulaDefs = []
+    summaries.clear()
   },
   /**
    * Formula columns' names and the text their cells show, row by row in file
