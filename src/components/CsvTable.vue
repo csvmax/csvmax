@@ -1473,7 +1473,7 @@ HistoryModule.prototype._rebindRow = function (oldRow, newRow) {
     if (action.type === 'rowsDelete') {
       for (const step of action.data.steps) if (step.component === oldRow) step.component = newRow
     }
-    if (action.type !== 'fieldType' && action.type !== 'cleanup') continue
+    if (action.type !== 'fieldType' && action.type !== 'cleanup' && action.type !== 'paste') continue
     for (const c of action.data.changes) if (c.row === oldRow) c.row = newRow
   }
 }
@@ -2732,6 +2732,7 @@ function build() {
   table.on('tableBuilt', () => {
     ready = true
     guardClear()
+    recordPaste()
     restoreWidths()
     // Columns were sized before their summaries were in.
     for (const field of fieldsInOrder()) {
@@ -2826,6 +2827,36 @@ function guardClear() {
   }
   proto.clearValues.formulaSafe = true
 }
+
+/**
+ * Tabulator's range paste writes rows without history. Each row's text from
+ * just before the paste is kept here, and the whole paste becomes one step
+ * that ⌘Z puts back (a sorted view sorts again, as after any undo).
+ */
+function recordPaste() {
+  const clip = table.modules.clipboard
+  const paste = clip.pasteAction
+  clip.pasteAction = function (data) {
+    const was = new Map()
+    const keep = (row) => void (was.has(row) || was.set(row, { ...row.data }))
+    table.eventBus.subscribe('row-data-save-before', keep)
+    try {
+      return paste.call(this, data)
+    } finally {
+      table.eventBus.unsubscribe('row-data-save-before', keep)
+      const changes = []
+      for (const [row, before] of was) {
+        const from = {}
+        const to = {}
+        for (const f of csvFields()) if (row.data[f] !== before[f]) [from[f], to[f]] = [before[f], row.data[f]]
+        if (Object.keys(to).length) changes.push({ row, from, to })
+      }
+      if (changes.length) table.modules.history.action('paste', changes[0].row, { changes })
+    }
+  }
+}
+HistoryModule.undoers.paste = ({ data }) => data.changes.forEach((c) => c.row.updateData(c.from))
+HistoryModule.redoers.paste = ({ data }) => data.changes.forEach((c) => c.row.updateData(c.to))
 
 function rebuild() {
   if (props.active) build()

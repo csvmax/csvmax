@@ -7,8 +7,6 @@ Remove an item when it is fixed; add new ones as they come up.
 
 - **Turning chips or Markdown on or off can't be undone.** Field type changes
   are one ⌘Z step; the chips and Markdown toggles are not in the history.
-- **Pasting can't be undone.** Tabulator's range paste writes cells without
-  recording history, so ⌘Z skips over a paste to the step before it.
 
 ## Run SQL
 
