@@ -3,7 +3,8 @@
 A quick CSV viewer and editor in the browser. Open, drop or paste a file, browse
 it as a table, fix a few cells, and download it again. Nothing is uploaded;
 parsing happens in the page, and the file you were last working on is kept in
-`localStorage` on your own machine.
+`localStorage` on your own machine. Or connect to your own simple file server
+and work on files there, saved back as you edit.
 
 Vue 3, Vite, [Tabulator](https://tabulator.info) for the table,
 [CodeMirror](https://codemirror.net) for the text editor and
@@ -306,6 +307,38 @@ YAML is shown.
   whole word; paste, copy, clear, open from file. Edits in either tab show up
   in the other, and a file's line endings are kept as they are. The editor is
   loaded the first time the tab is opened.
+- **Connect to your server**: the button in the bottom-right corner takes the
+  URL of your own file server and a bearer token, tests them with `GET /`, and
+  says what went wrong (a refused token, a server that can't be reached or
+  doesn't allow CORS, a URL that isn't one). Connected, it shows a green dot
+  and the host; both are kept in this browser's `localStorage` until you click
+  it and Disconnect, which forgets them and closes a file open from the server.
+  While connected, "Open file…" opens a dialog with two tabs: **Work on a file
+  from server** (the default) lists the server's `.csv` and `.csvy` files as a
+  tree of folders, with a search that filters as you type and opens the folders
+  with matches, and the last 5 server files you opened at the top; **Work on a
+  local file** opens, takes a drop or pastes as before (disconnected, the
+  button reads "Open local file…"). **New file…** asks for a folder, a name and
+  CSV (just the data, readable by any tool; view settings stay in this
+  browser) or CSVY (data plus all view settings, so the setup comes back
+  anywhere); the file starts empty and is created on the server with its first
+  edit. A server file **autosaves**: about a second after each change, a CSV
+  file saves its text, a CSVY file its front matter and text (view changes
+  save too). Next to its path the status says Saving…, Saved, or in red why it
+  wasn't ("Not saved: file over 10 MB", a refused token, offline); a failed
+  save is tried again with the next edit and when the browser is back online,
+  and closing the page with unsaved changes asks first. The view of a server
+  CSV file is kept in this browser per server and path, so reopening it brings
+  the view back. Before each save, and whenever the page gets the focus back,
+  the server's copy is checked (`GET /`, its time and size, then its text): a
+  newer one is loaded, with editing blocked until it is in and a note saying
+  so; when there are unsaved edits here too, you pick "Keep mine (overwrite the
+  server)" or "Load the server's version". A reload fetches the open server
+  file again instead of keeping a copy in `localStorage`, so the 1 MB limit
+  below doesn't apply to it. While connected the Download menu has **Save to
+  server…**: pick a folder, name and CSV or CSVY, and the open file is
+  uploaded (overwriting an existing file only after asking) and autosaves
+  there from then on.
 - **Light and dark themes**, as in jsonhaus and pelehaus, switched with a
   two-state toggle. Until you pick one, the operating system's preference
   chooses at start; your pick is remembered and applied before first paint,
@@ -319,6 +352,32 @@ The view of the open file is kept in `localStorage` under `csvhaus:view` (see
 `saveView` in `App.vue`). Anything new kept there per file must also go into
 CSVY: written in `csvy.js` (`toMeta`), read back in `fromMeta` and checked in
 `validView`.
+
+## Your file server
+
+Any server with this API works; the URL is yours, csvhaus never has one built in.
+
+- `GET <url>/` lists the files: `{"count": N, "files": [{"key", "size", "uploaded"}]}`.
+- `GET <url>/<key>` returns a file's contents as they are (404 when missing).
+- `POST <url>/<key>` creates or overwrites a file with the request body and
+  returns `{"key", "size", "uploaded"}`. Keys are paths: `a/b/c.csv` needs no
+  folders set up. Last write wins; there is no locking.
+- Every request sends `Authorization: Bearer <token>`.
+- Text only: UTF-8 without null bytes, up to 10 MB (otherwise 415 or 413; an
+  empty body is a 400). `mcp` is reserved. Errors are JSON `{"error": "..."}`.
+- **CORS**: the browser only lets the page talk to the server if it answers
+  preflight `OPTIONS` requests and its responses with
+  `Access-Control-Allow-Origin` (this site's origin, or `*`),
+  `Access-Control-Allow-Headers: Authorization, Content-Type` and
+  `Access-Control-Allow-Methods: GET, POST, OPTIONS`. Without them the
+  connection fails, and csvhaus says it couldn't reach the server or that the
+  server doesn't allow CORS (the browser doesn't tell which). From the https
+  site, the server must be https too (localhost aside).
+
+`scripts/mock-server.mjs` is a local stand-in that follows this API, with the
+files in memory: `node scripts/mock-server.mjs` serves on port 8787 with the
+token `test-token` (`TOKEN=...` to change it, `NO_CORS=1` to leave out the
+CORS headers).
 
 ## Development
 
@@ -341,6 +400,7 @@ npm run firebase-deploy
 
 ```
 index.html                  pre-paint theme script, icons, manifest
+scripts/mock-server.mjs     a local file server for trying Connect to your server (not part of the build)
 src/
   main.js                   entry
   App.vue                   layout, tabs, toolbar, file open/drop, download options, persistence
@@ -352,6 +412,7 @@ src/
   mdtable.js                a GitHub-style Markdown table, for Copy as Markdown and SQL results
   prompts.js                Copy prompt for AI: the formula and SQL prompts, with columns and samples
   csvy.js                   CSVY: split off YAML front matter, view ⇄ front matter, js-yaml read/write (lazy)
+  server.js                 Connect to your server: connection, list/read/write requests and their errors, recent files, server CSV files' views
   editor.js                 CodeMirror setup for the Text tab: search panel, theme, line endings
   sql.js                    SQL reports: AlaSQL over the parsed rows, MIN/MAX for dates, column checks, examples, SQL editor (lazy)
   markdown.js               Markdown cells: marked's tokens built into safe DOM nodes, plain text for SVG (lazy)
@@ -368,6 +429,10 @@ src/
     FormulaDialog.vue       the formula column dialog: name, formula, hint, examples, preview
     ColumnsMenu.vue         the Hide columns dropdown
     DownloadMenu.vue        the Download and Copy as dropdowns: one item per option (App.vue's DOWNLOADS, COPIES), each with a note
+    ServerConnect.vue       the Connect to your server button and form, in the bottom-right corner; Disconnect
+    OpenDialog.vue          the Open file dialog while connected: the server's file tree, search and recent files; local file
+    ServerPathDialog.vue    New file and Save to server…: folder, name, CSV or CSVY, overwrite check
+    ConflictDialog.vue      a server file changed there and here: keep mine or load the server's version
     FilterMenu.vue          the Filter dropdown: column conditions joined by AND / OR
     TextPane.vue            Text tab toolbar around the editor; CSV / YAML sub-tabs for CSVY
     SqlDialog.vue           the SQL report popup: title, examples, editor, results table, Download CSV, Copy as Markdown

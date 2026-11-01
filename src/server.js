@@ -1,0 +1,183 @@
+// Connect to your server: the user's own file server, its requests and what this browser keeps about it.
+// GET <url>/ lists the files, GET <url>/<key> reads one, POST <url>/<key> writes one; every request sends
+// Authorization: Bearer <token>. See README's Connect to your server section.
+import { ref, computed } from 'vue'
+
+const CONNECTION_KEY = 'csvhaus:server'
+// The last server files opened, per server URL: { [url]: key[] }, newest first.
+const RECENT_KEY = 'csvhaus:server-recent'
+// The view of each server CSV file (a CSVY file keeps its own), by URL and key: { [url\nkey]: view }.
+const VIEWS_KEY = 'csvhaus:server-views'
+const RECENT = 5
+const VIEWS = 100
+// The server's limit. It may count a megabyte as a million bytes; then it says so with a 413.
+export const MAX_BYTES = 10 * 1024 * 1024
+
+const read = (key) => {
+  try {
+    return JSON.parse(localStorage.getItem(key))
+  } catch {
+    return null
+  }
+}
+const write = (key, value) => {
+  try {
+    if (value === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, JSON.stringify(value))
+  } catch {}
+}
+
+const stored = read(CONNECTION_KEY)
+/** { url, token } while connected, else null. */
+export const connection = ref(stored && typeof stored.url === 'string' && typeof stored.token === 'string' ? stored : null)
+export const host = computed(() => {
+  try {
+    return connection.value && new URL(connection.value.url).host
+  } catch {
+    return ''
+  }
+})
+
+/** The URL as typed, without trailing slashes; throws a ServerError when it isn't an http(s) URL. */
+export function normalUrl(url) {
+  let u
+  try {
+    u = new URL(url.trim())
+  } catch {
+    throw new ServerError('Enter the server’s full URL, starting with https://.')
+  }
+  if (!/^https?:$/.test(u.protocol)) throw new ServerError('The URL has to start with https:// or http://.')
+  return u.href.replace(/\/+$/, '')
+}
+
+// Messages read after "Not saved: " or "Couldn't open …: ". A failed fetch is 'offline' or UNREACHABLE
+// (down, wrong address, or no CORS: the browser doesn't tell which); status is the HTTP one, 0 without.
+const UNREACHABLE = 'couldn’t reach the server'
+export class ServerError extends Error {
+  constructor(message, status = 0) {
+    super(message)
+    this.status = status
+  }
+}
+
+const encodeKey = (key) => key.split('/').map(encodeURIComponent).join('/')
+
+async function request(conn, key, init = {}) {
+  let res
+  try {
+    res = await fetch(`${conn.url}/${encodeKey(key)}`, {
+      ...init,
+      cache: 'no-store',
+      headers: { Authorization: `Bearer ${conn.token}` },
+    })
+  } catch {
+    if (!navigator.onLine) throw new ServerError('offline')
+    const page = location.protocol === 'https:'
+    const plain = /^http:\/\/(?!localhost[:/]|127\.0\.0\.1[:/]|\[::1\])/.test(`${conn.url}/`)
+    throw new ServerError(page && plain ? 'the browser blocks http:// servers from an https page' : UNREACHABLE)
+  }
+  if (res.ok) return res
+  let reason = ''
+  try {
+    reason = (await res.json()).error ?? ''
+  } catch {}
+  const s = res.status
+  throw new ServerError(
+    s === 401 || s === 403
+      ? `the server refused the token (${s})`
+      : s === 413
+        ? 'file over 10 MB'
+        : s === 415
+          ? 'the server only takes UTF-8 text without null characters'
+          : s === 404
+            ? 'not found on the server (404)'
+            : `${reason || 'server error'} (${s})`,
+    s
+  )
+}
+
+/** [{ key, size, uploaded }] on the server. */
+export async function listFiles(conn = connection.value) {
+  const res = await request(conn, '')
+  let data
+  try {
+    data = await res.json()
+  } catch {}
+  if (!Array.isArray(data?.files)) throw new ServerError('That doesn’t look like a file server: GET / didn’t return a list of files.')
+  return data.files.filter((f) => f && typeof f.key === 'string')
+}
+
+/** A file's text, exactly as stored. */
+export async function readFile(key) {
+  return (await request(connection.value, key)).text()
+}
+
+/** Write a file; { key, size, uploaded } as the server has it now. */
+export async function writeFile(key, text) {
+  if (!text) throw new ServerError('the server can’t keep an empty file')
+  if (text.includes('\0')) throw new ServerError('the file has null characters, which the server doesn’t take')
+  if (new Blob([text]).size > MAX_BYTES) throw new ServerError('file over 10 MB', 413)
+  return (await request(connection.value, key, { method: 'POST', body: text })).json()
+}
+
+/** Test a URL and token with GET /, then keep them. Throws a ServerError saying what went wrong. */
+export async function connect(url, token) {
+  const conn = { url: normalUrl(url), token: token.trim() }
+  if (!conn.token) throw new ServerError('Enter the bearer token.')
+  try {
+    await listFiles(conn)
+  } catch (e) {
+    if (e.status === 401 || e.status === 403) throw new ServerError(`The server refused the token (${e.status}).`)
+    if (e.status === 404) throw new ServerError('Nothing at that URL (404). Check the address.')
+    if (e.message === 'offline') throw new ServerError('You’re offline.')
+    if (e.message === UNREACHABLE)
+      throw new ServerError(
+        'Couldn’t reach the server: it is down, the URL is wrong, or it doesn’t allow cross-origin (CORS) requests from this page with an Authorization header.'
+      )
+    throw new ServerError(e.status ? `The server answered: ${e.message}.` : `${e.message[0].toUpperCase()}${e.message.slice(1)}.`)
+  }
+  connection.value = conn
+  write(CONNECTION_KEY, conn)
+}
+
+export function disconnect() {
+  connection.value = null
+  write(CONNECTION_KEY, null)
+}
+
+export const isCsvy = (key) => /\.csvy$/i.test(key)
+export const isTable = (key) => /\.csvy?$/i.test(key)
+
+/**
+ * A key as typed: no leading or trailing slashes, no empty, . or .. folders, not under the reserved mcp.
+ * Returns an error message, or '' when it is fine.
+ */
+export function keyProblem(key) {
+  const parts = key.split('/')
+  if (!key || parts.some((p) => !p.trim())) return 'Folder and name can’t be empty or have empty parts (//).'
+  if (parts.some((p) => p === '.' || p === '..')) return 'Folders can’t be . or ..'
+  if (parts[0] === 'mcp') return 'mcp is reserved on the server; pick another folder.'
+  return ''
+}
+
+export const recentFiles = () => {
+  const all = read(RECENT_KEY)
+  return (connection.value && Array.isArray(all?.[connection.value.url]) && all[connection.value.url]) || []
+}
+export function addRecent(key) {
+  const all = read(RECENT_KEY) ?? {}
+  const url = connection.value.url
+  all[url] = [key, ...(Array.isArray(all[url]) ? all[url] : []).filter((k) => k !== key)].slice(0, RECENT)
+  write(RECENT_KEY, all)
+}
+
+const viewId = (key) => `${connection.value.url}\n${key}`
+export const serverView = (key) => read(VIEWS_KEY)?.[viewId(key)] ?? null
+export function saveServerView(key, view) {
+  const all = read(VIEWS_KEY) ?? {}
+  const id = viewId(key)
+  delete all[id]
+  all[id] = view
+  // Newest last: the oldest go first when there are too many.
+  write(VIEWS_KEY, Object.fromEntries(Object.entries(all).slice(-VIEWS)))
+}

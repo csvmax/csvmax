@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, shallowRef, watch, onUnmounted, defineAsyncComponent } from 'vue'
+import { ref, computed, shallowRef, watch, nextTick, onUnmounted, defineAsyncComponent } from 'vue'
 import CsvTable from './components/CsvTable.vue'
 import ColumnsMenu from './components/ColumnsMenu.vue'
 import FilterMenu from './components/FilterMenu.vue'
@@ -7,12 +7,17 @@ import DownloadMenu from './components/DownloadMenu.vue'
 import ReportsMenu from './components/ReportsMenu.vue'
 import FormulasMenu from './components/FormulasMenu.vue'
 import TextPane from './components/TextPane.vue'
+import ServerConnect from './components/ServerConnect.vue'
+import OpenDialog from './components/OpenDialog.vue'
+import ServerPathDialog from './components/ServerPathDialog.vue'
+import ConflictDialog from './components/ConflictDialog.vue'
 import { DELIMITERS, delimiterName, parse, serialize, columnNames } from './csv.js'
 import { samplesOf } from './prompts.js'
 import { theme, toggleTheme } from './theme.js'
 import { fieldType } from './types.js'
 import { isSummary } from './summary.js'
 import { splitFrontMatter, toMeta, fromMeta, readYaml, writeCsvy } from './csvy.js'
+import * as server from './server.js'
 
 // Loaded with its SQL engine the first time it opens.
 const SqlDialog = defineAsyncComponent(() => import('./components/SqlDialog.vue'))
@@ -28,6 +33,8 @@ const CSVY_KEY = 'csvhaus:csvy'
 // How the open file is being looked at: filters, the sort, and hidden, chip (with their settings), Markdown, typed, sized, frozen, formula and summarized columns, dismissed type suggestions, and its SQL reports.
 // Opening another file starts afresh (a CSVY file brings its own); zoom and row height carry over.
 const VIEW_KEY = 'csvhaus:view'
+// The key of the file open from the server (see Server files below); its text isn't kept here, it is fetched again.
+const SERVER_FILE_KEY = 'csvhaus:server-file'
 // Run SQL's one last query, before SQL reports: moved into the open file's reports on first load, then removed.
 const LEGACY_SQL_KEY = 'csvhaus:sql'
 // Grid zoom steps; 1 is 100%.
@@ -57,7 +64,8 @@ const save = (key, value) => {
   }
 }
 
-const text = ref(load(TEXT_KEY) || '')
+const serverKey = ref((server.connection.value && load(SERVER_FILE_KEY)) || '')
+const text = ref((!serverKey.value && load(TEXT_KEY)) || '')
 const name = ref(load(NAME_KEY) || '')
 const header = ref(load(HEADER_KEY) !== 'false')
 const storedDelimiter = load(DELIMITER_KEY)
@@ -221,7 +229,7 @@ function applyText() {
 
 function persist() {
   try {
-    if (text.value.length > MAX_STORED) localStorage.removeItem(TEXT_KEY)
+    if (serverKey.value || text.value.length > MAX_STORED) localStorage.removeItem(TEXT_KEY)
     else localStorage.setItem(TEXT_KEY, text.value)
   } catch {}
   save(NAME_KEY, name.value)
@@ -233,6 +241,7 @@ let textPending = false
 function onText(value) {
   text.value = value
   edited.value = true
+  changed()
   textPending = true
   clearTimeout(textTimer)
   textTimer = setTimeout(() => {
@@ -246,6 +255,7 @@ let tableTimer
 let tablePending = false
 function onTableChange() {
   edited.value = true
+  changed()
   tablePending = true
   clearTimeout(tableTimer)
   tableTimer = setTimeout(flushTable, 400)
@@ -272,6 +282,7 @@ function saveView() {
     reports: reports.value.map(({ title, query }) => ({ title, query })),
   }
   save(VIEW_KEY, JSON.stringify(viewState.value))
+  if (serverKey.value && !server.isCsvy(serverKey.value)) server.saveServerView(serverKey.value, viewState.value)
 }
 watch([filter, rules, reports], saveView, { deep: true })
 
@@ -282,9 +293,10 @@ function onView(view) {
 
 /**
  * Replace everything with a newly opened or pasted document. Its front matter, when it is CSVY,
- * brings the view and settings back; without one the view starts afresh.
+ * brings the view and settings back; without one the view starts afresh, or as view (a server CSV file's).
+ * csvy marks it CSVY even without front matter (an empty server .csvy file); keepTab stays on the Text tab.
  */
-async function loadText(content, fileName = '') {
+async function loadText(content, fileName = '', { view: fallback = null, csvy: asCsvy = false, keepTab = false } = {}) {
   content = content.replace(/^﻿/, '')
   const front = splitFrontMatter(content)
   let restored = null
@@ -302,9 +314,9 @@ async function loadText(content, fileName = '') {
   text.value = front ? front.csv : content
   name.value = fileName
   edited.value = false
-  csvy.value = !!front
+  csvy.value = !!front || asCsvy
   save(CSVY_KEY, String(csvy.value))
-  const view = restored ? validView(restored.view) : {}
+  const view = validView(restored ? restored.view : fallback)
   if (restored) restoreSettings(restored.settings)
   filter.value = view.filter ?? ''
   rules.value = []
@@ -314,7 +326,7 @@ async function loadText(content, fileName = '') {
   columnView = view.columns ?? {}
   saveView()
   table.value?.resetColumns(view.columns)
-  tab.value = 'table'
+  if (!keepTab) tab.value = 'table'
   applyText()
   persist()
   if (notice && !parseError.value) parseError.value = notice
@@ -331,7 +343,7 @@ function restoreSettings(s) {
 }
 
 async function openFile(file) {
-  if (!file) return
+  if (!file || !(await leaveServerFile())) return
   let content
   try {
     content = await file.text()
@@ -339,6 +351,7 @@ async function openFile(file) {
     parseError.value = `Could not read ${file.name}. Try opening it again.`
     return
   }
+  detach()
   await loadText(content, file.name)
 }
 
@@ -356,6 +369,14 @@ async function pasteDocument() {
     parseError.value = 'Clipboard not available. Paste into the Text tab instead.'
     return
   }
+  // Into an empty server file, it becomes that file's content and saves.
+  const key = serverKey.value
+  if (key && !doc.value) {
+    await loadText(content, name.value, { view: viewState.value, csvy: server.isCsvy(key) })
+    return changed()
+  }
+  if (!(await leaveServerFile())) return
+  detach()
   await loadText(content)
 }
 
@@ -387,7 +408,16 @@ const DOWNLOADS = [
   },
 ]
 
+// While connected, the Download menu also uploads the file, which then saves there as it is edited.
+const SAVE_TO_SERVER = {
+  id: 'server',
+  title: 'Save to server…',
+  note: 'Upload this file to your server as CSV or CSVY, and keep saving it there as you edit.',
+}
+const downloads = computed(() => (server.connection.value ? [...DOWNLOADS, SAVE_TO_SERVER] : DOWNLOADS))
+
 async function download(id) {
+  if (id === 'server') return (pathDialog.value = 'save')
   flushTable()
   const tsv = dialect.value.delimiter === '\t'
   const [, base = 'data', own] = name.value.match(/^(.+?)(\.[^.]*)?$/) ?? []
@@ -556,6 +586,282 @@ function showTab(next) {
   tab.value = next
 }
 
+// --- Server files --------------------------------------------------------
+// A file opened from (or saved to) the user's server, see server.js, is saved back as it changes: a CSV file as
+// its text, a CSVY file as front matter and text, so its view saves too. Before each save, and when the page
+// gets the focus back, the server's copy is checked; a newer one is loaded, or, with unsaved edits here, the
+// user picks which stays. Its text isn't kept in localStorage: a reload fetches it again.
+
+const SAVE_DELAY = 1200
+// 'new' (on the server only from its first save), 'saved', 'saving' (a change on its way), 'error' (saveError says why).
+const saveState = ref('saved')
+const saveError = ref('')
+// For a moment after a newer version was loaded.
+const serverNote = ref('')
+// What the page is blocked for while a server file opens or a newer version loads; '' when it isn't.
+const busy = ref('')
+// { entry, content } of the server's version while asking whether to keep it or the edits here.
+const conflict = shallowRef(null)
+// Which dialog is open: the Open file one, and 'new' or 'save' for the server path one.
+const openDialog = ref(false)
+const pathDialog = ref('')
+// The server's { size, uploaded } and text as last loaded or saved, and what was last loaded or saved (baseline):
+// there are unsaved edits when the file as it would be saved now differs from it.
+let remote = null
+let remoteText = null
+let baseline = null
+// While a file loads, the view it brings in isn't a change.
+let settling = false
+let lastMeta = ''
+let saveTimer
+let noteTimer
+let saving = null
+
+const openLabel = computed(() => (server.connection.value ? 'Open file…' : 'Open local file…'))
+const saveLabel = computed(
+  () =>
+    ({ new: 'New · saves with the first edit', saved: 'Saved', saving: 'Saving…' })[saveState.value] ??
+    `Not saved: ${saveError.value}`
+)
+
+/** The open server file as it would be saved now. */
+async function body() {
+  flushTable()
+  return server.isCsvy(serverKey.value) ? writeCsvy(meta.value, text.value) : text.value
+}
+
+/** An edit (or, for CSVY, a view change): save it shortly. A failed save is tried again here too. */
+function changed() {
+  if (!serverKey.value || settling) return
+  saveState.value = 'saving'
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(saveNow, SAVE_DELAY)
+}
+watch(meta, (m) => {
+  if (!serverKey.value || settling || !server.isCsvy(serverKey.value)) return
+  const json = JSON.stringify(m)
+  if (json !== lastMeta) {
+    lastMeta = json
+    changed()
+  }
+})
+
+/** { entry, content } when the server's copy is no longer the one last loaded or saved, else null. */
+async function serverChange(key) {
+  const entry = (await server.listFiles()).find((f) => f.key === key)
+  if (!entry || (remote && entry.size === remote.size && entry.uploaded === remote.uploaded)) return null
+  const content = await server.readFile(key)
+  if (content === remoteText) {
+    remote = entry
+    return null
+  }
+  return { entry, content }
+}
+
+/** Save the open server file if it changed, unless the server's copy changed too: then ask. */
+function saveNow() {
+  clearTimeout(saveTimer)
+  if (!serverKey.value) return
+  if (saving) return saving
+  const key = serverKey.value
+  saving = (async () => {
+    try {
+      const b = await body()
+      if (b === baseline) return void (saveState.value = remote ? 'saved' : 'new')
+      saveState.value = 'saving'
+      const change = await serverChange(key)
+      if (key !== serverKey.value) return
+      if (change) {
+        saveState.value = 'error'
+        saveError.value = 'the server’s copy changed too'
+        conflict.value = change
+        return
+      }
+      const info = await server.writeFile(key, b)
+      if (key !== serverKey.value) return
+      remote = info
+      remoteText = baseline = b
+      saveError.value = ''
+      if ((await body()) === b) saveState.value = 'saved'
+      else changed()
+    } catch (e) {
+      if (key !== serverKey.value) return
+      saveState.value = 'error'
+      saveError.value = e.message
+    } finally {
+      saving = null
+    }
+  })()
+  return saving
+}
+
+/** Show a server file's content as the open file; entry is null for one not on the server yet. */
+async function applyServer(key, content, entry, keepTab = false) {
+  clearTimeout(saveTimer)
+  settling = true
+  serverKey.value = key
+  save(SERVER_FILE_KEY, key)
+  const csvyFile = server.isCsvy(key)
+  await loadText(content, key.split('/').at(-1), { view: csvyFile ? null : server.serverView(key), csvy: csvyFile, keepTab })
+  remote = entry
+  remoteText = entry ? content : null
+  // The table settles the view it was given (widths, a sort) as it builds: that isn't an edit.
+  await nextTick()
+  await new Promise((r) => setTimeout(r, 300))
+  baseline = await body()
+  lastMeta = JSON.stringify(meta.value)
+  settling = false
+  saveState.value = entry ? 'saved' : 'new'
+  saveError.value = ''
+}
+
+/** Back to a local file: nothing saves to the server any more. */
+function detach() {
+  clearTimeout(saveTimer)
+  serverKey.value = ''
+  save(SERVER_FILE_KEY, '')
+  remote = remoteText = baseline = null
+  conflict.value = null
+  saveState.value = 'saved'
+  saveError.value = ''
+}
+
+/** Before another file replaces the server one: save what's waiting, and ask when that fails. */
+async function leaveServerFile() {
+  if (!serverKey.value) return true
+  if (saveState.value === 'saving') await saveNow()
+  if (saveState.value !== 'saving' && saveState.value !== 'error') return true
+  return confirm(`${serverKey.value} has changes that aren’t saved to the server. Leave them?`)
+}
+
+async function openServerFile(key) {
+  if (!(await leaveServerFile())) return
+  busy.value = `Opening ${key}…`
+  try {
+    // The list first: the text read after it is never older than the entry.
+    const entry = (await server.listFiles()).find((f) => f.key === key) ?? null
+    const content = await server.readFile(key)
+    server.addRecent(key)
+    await applyServer(key, content, entry)
+  } catch (e) {
+    parseError.value = `Couldn’t open ${key} from ${server.host.value}: ${e.message}.`
+  } finally {
+    busy.value = ''
+  }
+}
+
+/** After a reload: the server file that was open, fetched again (one never saved comes back empty). */
+async function reopenServerFile() {
+  const key = serverKey.value
+  busy.value = `Opening ${key} from ${server.host.value}…`
+  try {
+    const entry = (await server.listFiles()).find((f) => f.key === key) ?? null
+    await applyServer(key, entry ? await server.readFile(key) : '', entry)
+  } catch (e) {
+    detach()
+    parseError.value = `Couldn’t reopen ${key} from ${server.host.value}: ${e.message}. Open it again from Open file….`
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function pull(change) {
+  busy.value = 'Loading the server’s newer version…'
+  try {
+    await applyServer(serverKey.value, change.content, change.entry, true)
+  } finally {
+    busy.value = ''
+  }
+  serverNote.value = 'Loaded a newer version from the server.'
+  clearTimeout(noteTimer)
+  noteTimer = setTimeout(() => (serverNote.value = ''), 6000)
+}
+
+/** Back in this tab: has the file changed on the server meanwhile? Then load it, or ask when edits here aren't saved. */
+async function checkServer() {
+  if (!serverKey.value || busy.value || conflict.value || saving || settling || document.visibilityState !== 'visible') return
+  const key = serverKey.value
+  let change
+  try {
+    change = await serverChange(key)
+  } catch {
+    return // Offline or refused: the next save says so.
+  }
+  if (!change || key !== serverKey.value || conflict.value) return
+  if ((await body()) !== baseline) {
+    clearTimeout(saveTimer)
+    saveState.value = 'error'
+    saveError.value = 'the server’s copy changed too'
+    conflict.value = change
+  } else await pull(change)
+}
+
+// The server's version is now known: it is overwritten by this save or a retry, and only a later one asks again.
+function keepMine() {
+  remote = conflict.value.entry
+  remoteText = conflict.value.content
+  conflict.value = null
+  saveNow()
+}
+function loadTheirs() {
+  const change = conflict.value
+  conflict.value = null
+  pull(change)
+}
+
+// The format is in the key's extension.
+async function createServerFile(key) {
+  if (!(await leaveServerFile())) return
+  server.addRecent(key)
+  await applyServer(key, '', null)
+}
+
+/** Save to server…: upload the open file to key, which it then saves to as it changes. */
+async function saveToServer(key, asCsvy) {
+  flushTable()
+  const b = asCsvy ? await writeCsvy(meta.value, text.value) : text.value
+  const info = await server.writeFile(key, b)
+  clearTimeout(saveTimer)
+  serverKey.value = key
+  save(SERVER_FILE_KEY, key)
+  name.value = key.split('/').at(-1)
+  csvy.value = asCsvy
+  save(CSVY_KEY, String(asCsvy))
+  remote = info
+  remoteText = baseline = b
+  lastMeta = JSON.stringify(meta.value)
+  saveState.value = 'saved'
+  saveError.value = ''
+  server.addRecent(key)
+  saveView()
+  persist()
+}
+
+/** Disconnect: forget the server, and close a file open from it. */
+async function disconnectServer() {
+  if (serverKey.value) {
+    if (!(await leaveServerFile())) return
+    detach()
+    await loadText('', '')
+  }
+  server.disconnect()
+}
+
+function openPicker() {
+  if (server.connection.value) openDialog.value = true
+  else fileInput.value.click()
+}
+
+const onFocus = () => checkServer()
+const onOnline = () => saveState.value === 'error' && !conflict.value && saveNow()
+const onBeforeUnload = (e) => {
+  if (serverKey.value && (saveState.value === 'saving' || saveState.value === 'error')) e.preventDefault()
+}
+addEventListener('focus', onFocus)
+document.addEventListener('visibilitychange', onFocus)
+addEventListener('online', onOnline)
+addEventListener('beforeunload', onBeforeUnload)
+
 // --- Drag and drop -------------------------------------------------------
 
 const dragging = ref(false)
@@ -589,11 +895,18 @@ onUnmounted(() => {
   clearTimeout(textTimer)
   clearTimeout(tableTimer)
   clearTimeout(copiedTimer)
+  clearTimeout(saveTimer)
+  clearTimeout(noteTimer)
   removeEventListener('pagehide', onUnload)
+  removeEventListener('focus', onFocus)
+  document.removeEventListener('visibilitychange', onFocus)
+  removeEventListener('online', onOnline)
+  removeEventListener('beforeunload', onBeforeUnload)
 })
 
 // Restore whatever was open last time.
 applyText()
+if (serverKey.value) reopenServerFile()
 </script>
 
 <template>
@@ -604,7 +917,7 @@ applyText()
     @dragleave="onDragLeave"
     @drop.prevent="onDrop"
   >
-    <header>
+    <header :inert="!!busy">
       <button class="tab" :class="{ on: tab === 'table' }" @click="showTab('table')">Table</button>
       <button class="tab" :class="{ on: tab === 'text' }" @click="showTab('text')">Text</button>
       <div class="spacer" />
@@ -625,18 +938,21 @@ applyText()
 
     <TextPane
       v-if="tab === 'text'"
+      :inert="!!busy"
       :model-value="text"
       :error="parseError"
       :meta="csvy ? meta : null"
+      :open-label="openLabel"
+      :server="!!serverKey"
       @update:model-value="onText"
-      @open-file="fileInput.click()"
+      @open-file="openPicker"
       @show-table="showTab('table')"
     />
 
-    <main v-show="tab === 'table'" class="viewer">
+    <main v-show="tab === 'table'" class="viewer" :inert="!!busy">
       <div class="bar">
-        <button @click="fileInput.click()">Open file…</button>
-        <DownloadMenu :options="DOWNLOADS" :disabled="!doc" @pick="download" />
+        <button @click="openPicker">{{ openLabel }}</button>
+        <DownloadMenu :options="downloads" :disabled="!doc" @pick="download" />
         <DownloadMenu label="Copy as" :status="copied" :options="COPIES" :disabled="!doc" @pick="copyAs" />
         <span class="div" />
         <button :disabled="!doc" @click="table.addRow()">Add row</button>
@@ -743,29 +1059,52 @@ applyText()
           @formulas="formulaList = $event"
           @view="onView"
         />
-        <div v-if="!doc" class="empty">
+        <div v-if="!doc && serverKey" class="empty">
+          <p class="lead"><span class="mono">{{ serverKey }}</span> is empty.</p>
+          <p>Paste CSV text, or type it in the Text tab. It saves to the server as you edit.</p>
+          <div class="actions">
+            <button class="primary" @click="pasteDocument">Paste</button>
+            <button @click="showTab('text')">Type in the Text tab</button>
+          </div>
+        </div>
+        <div v-else-if="!doc" class="empty">
           <p class="lead">Open a CSV file to view and edit it.</p>
           <p>Drop a file anywhere on the page, open one, or paste CSV text.</p>
           <div class="actions">
-            <button class="primary" @click="fileInput.click()">Open file…</button>
+            <button class="primary" @click="openPicker">{{ openLabel }}</button>
             <button @click="pasteDocument">Paste</button>
           </div>
-          <p class="note">Everything stays in this browser. Nothing is uploaded.</p>
+          <p v-if="server.connection.value" class="note">
+            Connected to {{ server.host.value }}: files opened from it save back there. Local files stay in this browser.
+          </p>
+          <p v-else class="note">Everything stays in this browser. Nothing is uploaded.</p>
         </div>
       </div>
+    </main>
 
-      <div class="status">
+    <footer class="status">
+      <template v-if="tab === 'table'">
         <div v-if="parseError" class="error"><span class="dot" />{{ parseError }}</div>
         <template v-if="doc">
           <div class="ok"><span class="tick" />{{ summary }}</div>
           <span class="meta">{{ delimiterName(dialect.delimiter) }}-separated</span>
-          <span v-if="name" class="meta name mono">{{ name }}</span>
-          <span v-if="edited" class="meta edited"><span class="tri" />Edited</span>
-          <div class="spacer" />
-          <span class="hint">Double-click or Enter to edit · Right-click for rows and columns</span>
         </template>
-      </div>
-    </main>
+      </template>
+      <template v-if="serverKey">
+        <span class="meta name mono" :title="`${server.connection.value?.url}/${serverKey}`">{{ serverKey }}</span>
+        <span class="save" :class="saveState" role="status" :title="saveState === 'error' ? saveLabel : undefined">
+          <span class="mark" />{{ saveLabel }}
+        </span>
+      </template>
+      <template v-else-if="doc">
+        <span v-if="name" class="meta name mono">{{ name }}</span>
+        <span v-if="edited" class="meta edited"><span class="tri" />Edited</span>
+      </template>
+      <span v-if="serverNote" class="server-note" role="status"><span class="tick" />{{ serverNote }}</span>
+      <div class="spacer" />
+      <span v-if="doc && tab === 'table'" class="hint">Double-click or Enter to edit · Right-click for rows and columns</span>
+      <ServerConnect :inert="!!busy" @disconnect="disconnectServer" />
+    </footer>
 
     <SqlDialog
       v-if="sqlReport"
@@ -778,6 +1117,26 @@ applyText()
     />
 
     <div v-if="dragging" class="drop"><span>Drop to open</span></div>
+    <div v-if="busy" class="busy" role="status"><span>{{ busy }}</span></div>
+
+    <OpenDialog
+      v-if="openDialog"
+      @open-server="openServerFile"
+      @new="pathDialog = 'new'"
+      @pick-local="fileInput.click()"
+      @drop-local="openFile"
+      @paste="pasteDocument"
+      @close="openDialog = false"
+    />
+    <ServerPathDialog
+      v-if="pathDialog"
+      :mode="pathDialog"
+      :name="pathDialog === 'save' ? name.replace(/\.[^.]*$/, '') || 'data' : ''"
+      :csvy="pathDialog === 'save' && csvy"
+      :action="pathDialog === 'save' ? saveToServer : createServerFile"
+      @close="pathDialog = ''"
+    />
+    <ConflictDialog v-if="conflict" :name="serverKey" @keep="keepMine" @load="loadTheirs" />
 
     <input
       ref="fileInput"
@@ -992,6 +1351,23 @@ header {
 .edited { display: flex; align-items: center; gap: 7px; }
 .edited .tri { width: 10px; height: 10px; }
 .hint { color: var(--muted); }
+.save { display: flex; align-items: center; gap: 7px; color: var(--muted-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.save .mark { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #2f9e44; }
+.save.new .mark, .save.saving .mark { background: none; border: 1.5px solid var(--muted); }
+.save.error { color: var(--red); font-weight: 600; }
+.save.error .mark { border-radius: 0; background: var(--red); }
+.server-note { display: flex; align-items: center; gap: 8px; color: var(--blue); }
+.empty .lead .mono { font-size: 16px; }
+.busy {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  cursor: progress;
+}
+.busy span { padding: 10px 18px; border: 2px solid var(--edge); background: var(--surface); font-weight: 600; }
 
 .drop {
   position: absolute;

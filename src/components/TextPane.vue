@@ -8,6 +8,10 @@ const props = defineProps({
   error: { type: String, default: '' },
   // The CSVY front matter (csvy.js toMeta) when the file is CSVY, else null: then the tab has CSV and YAML sub-tabs.
   meta: { type: Object, default: null },
+  // The Open file button's text: Open local file… while not connected to a server.
+  openLabel: { type: String, default: 'Open file…' },
+  // True while the text is a server file's, which saves there.
+  server: Boolean,
 })
 const emit = defineEmits(['update:modelValue', 'open-file', 'show-table'])
 
@@ -78,7 +82,9 @@ onMounted(async () => {
   editor = createEditor(host.value, {
     doc: props.modelValue,
     label: 'CSV text',
-    placeholder: 'Paste CSV here (it stays in this browser — nothing is uploaded)',
+    placeholder: props.server
+      ? 'Paste or type CSV here (it saves to your server as you edit)'
+      : 'Paste CSV here (it stays in this browser — nothing is uploaded)',
     onChange: set,
   })
   editor.focus()
@@ -116,7 +122,7 @@ onUnmounted(() => {
         <button @click="copy">Copy</button>
         <span class="div" />
         <button @click="set('')">Clear</button>
-        <button @click="emit('open-file')">Open file…</button>
+        <button @click="emit('open-file')">{{ openLabel }}</button>
         <span class="div" />
         <button title="Find (⌘F)" @click="editor?.openSearch()">Find</button>
         <button title="Find and replace (⌘⌥F)" @click="editor?.openReplace()">Replace</button>

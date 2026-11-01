@@ -1,0 +1,244 @@
+<script setup>
+import { ref, computed, onMounted } from 'vue'
+import { host, listFiles, recentFiles, isTable } from '../server.js'
+
+const emit = defineEmits(['open-server', 'new', 'pick-local', 'drop-local', 'paste', 'close'])
+
+const dialog = ref(null)
+const tab = ref('server')
+const files = ref(null)
+const error = ref('')
+const query = ref('')
+// Folder paths the user opened; while searching, folders with matches open by themselves.
+const expanded = ref(new Set())
+
+async function refresh() {
+  error.value = ''
+  try {
+    files.value = (await listFiles()).filter((f) => isTable(f.key))
+  } catch (e) {
+    error.value = `Couldn’t list the files: ${e.message}.`
+  }
+}
+
+const byKey = computed(() => new Map((files.value ?? []).map((f) => [f.key, f])))
+const recent = computed(() => recentFiles().filter((k) => byKey.value.has(k)))
+
+/** The tree flattened into the rows shown: folders first, then files, by name; only matches while searching. */
+const rows = computed(() => {
+  const q = query.value.trim().toLowerCase()
+  const root = { folders: new Map(), files: [] }
+  for (const f of files.value ?? []) {
+    if (q && !f.key.toLowerCase().includes(q)) continue
+    const parts = f.key.split('/')
+    let node = root
+    parts.slice(0, -1).forEach((p, i) => {
+      if (!node.folders.has(p)) node.folders.set(p, { path: parts.slice(0, i + 1).join('/'), folders: new Map(), files: [] })
+      node = node.folders.get(p)
+    })
+    node.files.push(f)
+  }
+  const out = []
+  const order = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+  const walk = (node, depth) => {
+    for (const [name, folder] of [...node.folders].sort(([a], [b]) => order(a, b))) {
+      const open = !!q || expanded.value.has(folder.path)
+      out.push({ type: 'folder', path: folder.path, name, depth, open })
+      if (open) walk(folder, depth + 1)
+    }
+    for (const f of [...node.files].sort((a, b) => order(a.key, b.key)))
+      out.push({ type: 'file', path: f.key, name: f.key.split('/').at(-1), depth, file: f })
+  }
+  walk(root, 0)
+  return out
+})
+
+function toggle(path) {
+  const next = new Set(expanded.value)
+  next.has(path) ? next.delete(path) : next.add(path)
+  expanded.value = next
+}
+
+const size = (n) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
+const when = (iso) => {
+  const d = new Date(iso)
+  return isNaN(d) ? '' : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+function pick(event, ...args) {
+  dialog.value.close()
+  emit(event, ...args)
+}
+
+const over = ref(false)
+function onDrop(e) {
+  over.value = false
+  const file = e.dataTransfer?.files?.[0]
+  if (file) pick('drop-local', file)
+}
+
+onMounted(() => {
+  dialog.value.showModal()
+  refresh()
+})
+</script>
+
+<template>
+  <dialog ref="dialog" class="open-dialog" aria-labelledby="open-title" @close="emit('close')" @pointerdown.self="dialog.close()">
+    <div class="inner">
+      <h2 id="open-title">Open file</h2>
+      <div class="tabs" role="tablist">
+        <button role="tab" :aria-selected="tab === 'server'" :class="{ on: tab === 'server' }" @click="tab = 'server'">
+          Work on a file from server
+        </button>
+        <button role="tab" :aria-selected="tab === 'local'" :class="{ on: tab === 'local' }" @click="tab = 'local'">
+          Work on a local file
+        </button>
+      </div>
+
+      <div v-if="tab === 'server'" class="pane" role="tabpanel">
+        <div class="tools">
+          <input v-model="query" type="search" placeholder="Search files…" aria-label="Search files" autofocus />
+          <button class="primary" @click="pick('new', files)">New file…</button>
+        </div>
+        <p v-if="error" class="error" role="alert"><span class="dot" />{{ error }} <button class="link" @click="refresh">Try again</button></p>
+        <p v-else-if="!files" class="muted">Loading the files on {{ host }}…</p>
+        <template v-else>
+          <section v-if="recent.length && !query.trim()" class="recent" aria-label="Recent">
+            <h3>Recent</h3>
+            <button v-for="k in recent" :key="k" class="row file" @click="pick('open-server', k)">
+              <span class="icon file-icon" /><span class="name">{{ k }}</span>
+              <span class="meta">{{ when(byKey.get(k).uploaded) }}</span>
+            </button>
+          </section>
+          <h3 v-if="recent.length && !query.trim()">All files</h3>
+          <div class="tree" role="tree" aria-label="Files on the server">
+            <button
+              v-for="r in rows"
+              :key="r.type + r.path"
+              class="row"
+              :class="r.type"
+              role="treeitem"
+              :aria-expanded="r.type === 'folder' ? r.open : undefined"
+              :style="{ paddingLeft: `${10 + r.depth * 18}px` }"
+              @click="r.type === 'folder' ? toggle(r.path) : pick('open-server', r.path)"
+            >
+              <span class="caret" :class="{ open: r.open, none: r.type !== 'folder' }" />
+              <span class="icon" :class="r.type === 'folder' ? 'folder-icon' : 'file-icon'" />
+              <span class="name">{{ r.name }}</span>
+              <span v-if="r.file" class="meta">{{ size(r.file.size) }} · {{ when(r.file.uploaded) }}</span>
+            </button>
+            <p v-if="!rows.length" class="muted">
+              {{ query.trim() ? 'No .csv or .csvy file matches.' : 'No .csv or .csvy files on the server yet.' }}
+            </p>
+          </div>
+        </template>
+      </div>
+
+      <div v-else class="pane local" role="tabpanel">
+        <div
+          class="drop"
+          :class="{ over }"
+          @dragenter.prevent.stop="over = true"
+          @dragover.prevent.stop
+          @dragleave.stop="over = false"
+          @drop.prevent.stop="onDrop"
+        >
+          <p>Drop a file here, open one from this computer, or paste CSV text.</p>
+          <div class="actions">
+            <button class="primary" @click="pick('pick-local')">Open local file…</button>
+            <button @click="pick('paste')">Paste</button>
+          </div>
+        </div>
+        <p class="muted">A local file stays in this browser: it isn’t saved to the server. To keep it there, use Download → Save to server….</p>
+      </div>
+
+      <div class="foot">
+        <button @click="dialog.close()">Close</button>
+      </div>
+    </div>
+  </dialog>
+</template>
+
+<style scoped>
+.open-dialog {
+  width: min(620px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px);
+  padding: 0;
+  border: 2px solid var(--edge);
+  background: var(--surface);
+  color: var(--ink);
+}
+.open-dialog::backdrop { background: color-mix(in srgb, var(--bg) 60%, transparent); }
+.inner { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px 14px; max-height: calc(100vh - 68px); }
+h2 { margin: 0; font-size: 16px; font-weight: 600; }
+h3 { margin: 4px 0 2px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted-2); }
+button { border: none; background: transparent; color: var(--ink); font: inherit; }
+.tabs { display: flex; border-bottom: 2px solid var(--edge); }
+.tabs button { padding: 7px 14px 9px; margin-bottom: -2px; border-bottom: 2px solid transparent; font-weight: 600; }
+.tabs button:hover:not(.on) { background: var(--hover); }
+.tabs button.on { background: var(--fill); color: var(--fill-ink); border-bottom-color: var(--fill); }
+.pane { display: flex; flex-direction: column; gap: 6px; min-height: 260px; overflow: auto; }
+.tools { display: flex; gap: 8px; margin-bottom: 4px; }
+.tools input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 0;
+  background: var(--surface);
+}
+.tools input:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
+.primary, .actions button, .foot button { padding: 6px 14px; border: 1px solid var(--edge); }
+.primary { font-weight: 600; background: var(--fill); border-color: var(--fill); color: var(--fill-ink); }
+.primary:hover { background: var(--red); border-color: var(--red); color: #fff; }
+.actions button:not(.primary):hover, .foot button:hover { background: var(--hover); }
+.recent, .tree { display: flex; flex-direction: column; }
+.recent { margin-bottom: 6px; }
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 10px;
+  text-align: left;
+}
+.row:hover, .row:focus-visible { background: var(--hover); outline: none; }
+.name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name.mono { font-size: 12.5px; }
+.folder .name { font-weight: 600; }
+.meta { flex: none; color: var(--muted); font-size: 12px; }
+.caret {
+  flex: none;
+  width: 8px;
+  height: 10px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  transition: transform 0.1s;
+}
+.caret.open { transform: rotate(90deg); }
+.caret.none { visibility: hidden; }
+.recent .row { padding-left: 10px; }
+.icon { flex: none; width: 12px; height: 12px; }
+.folder-icon { background: var(--yellow); clip-path: polygon(0 10%, 40% 10%, 50% 25%, 100% 25%, 100% 100%, 0 100%); }
+.file-icon { border: 1.5px solid var(--blue); width: 10px; }
+.muted { margin: 4px 0; color: var(--muted-2); font-size: 13px; }
+.error { display: flex; align-items: center; gap: 8px; margin: 4px 0; color: var(--red); font-size: 13px; }
+.dot { flex: none; width: 10px; height: 10px; background: var(--red); }
+.link { color: var(--blue); text-decoration: underline; padding: 0; }
+.local { justify-content: flex-start; gap: 12px; }
+.drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 40px 20px;
+  border: 2px dashed var(--line);
+  text-align: center;
+}
+.drop.over { border-color: var(--edge); background: var(--hover); }
+.drop p { margin: 0; }
+.actions { display: flex; gap: 8px; }
+.foot { display: flex; justify-content: flex-end; }
+</style>

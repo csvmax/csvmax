@@ -1,0 +1,152 @@
+<script setup>
+import { ref, computed, onMounted } from 'vue'
+import { host, listFiles, keyProblem } from '../server.js'
+
+const props = defineProps({
+  // 'new' for New file (an existing key is refused), 'save' for Save to server… (an existing key is overwritten after asking).
+  mode: { type: String, default: 'new' },
+  // The name to start from, without its extension, and whether CSVY is picked at first.
+  name: { type: String, default: '' },
+  csvy: Boolean,
+  // async (key, csvy): creates or uploads the file; what it throws shows in the dialog.
+  action: { type: Function, required: true },
+})
+const emit = defineEmits(['close'])
+
+const dialog = ref(null)
+const folder = ref('')
+const base = ref(props.name)
+const format = ref(props.csvy ? 'csvy' : 'csv')
+const files = ref([])
+const error = ref('')
+const busy = ref(false)
+// The key the user was asked about overwriting; a second submit with it goes ahead.
+const confirming = ref('')
+
+const folders = computed(() => [...new Set(files.value.flatMap((f) => f.key.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/'))))].sort())
+const key = computed(() => {
+  const dir = folder.value.trim().replace(/^\/+|\/+$/g, '')
+  const file = base.value.trim().replace(/\.csvy?$/i, '')
+  return file ? `${dir ? `${dir}/` : ''}${file}.${format.value}` : ''
+})
+
+async function submit() {
+  error.value = ''
+  const problem = keyProblem(key.value)
+  if (problem) return (error.value = problem)
+  busy.value = true
+  try {
+    files.value = await listFiles()
+    const exists = files.value.some((f) => f.key === key.value)
+    if (exists && props.mode === 'new') {
+      error.value = `${key.value} already exists on the server. Open it from the list, or pick another name.`
+      return
+    }
+    if (exists && confirming.value !== key.value) {
+      confirming.value = key.value
+      return
+    }
+    await props.action(key.value, format.value === 'csvy')
+    dialog.value.close()
+  } catch (e) {
+    error.value = `Couldn’t ${props.mode === 'new' ? 'check the files on' : 'save to'} ${host.value}: ${e.message}.`
+  } finally {
+    busy.value = false
+  }
+}
+
+onMounted(async () => {
+  dialog.value.showModal()
+  try {
+    files.value = await listFiles()
+  } catch {}
+})
+</script>
+
+<template>
+  <dialog ref="dialog" class="path-dialog" aria-labelledby="path-title" @close="emit('close')" @pointerdown.self="dialog.close()">
+    <form @submit.prevent="submit">
+      <h2 id="path-title">{{ mode === 'new' ? 'New file on the server' : 'Save to server' }}</h2>
+      <label class="field">
+        <span>Folder</span>
+        <input v-model="folder" list="path-folders" placeholder="top level, or a/b" spellcheck="false" @input="confirming = ''" />
+        <datalist id="path-folders"><option v-for="f in folders" :key="f" :value="f" /></datalist>
+      </label>
+      <label class="field">
+        <span>Name</span>
+        <input v-model="base" required spellcheck="false" autofocus @input="confirming = ''" />
+      </label>
+      <fieldset class="formats">
+        <legend>Format</legend>
+        <label class="format" :class="{ on: format === 'csv' }">
+          <input v-model="format" type="radio" value="csv" @change="confirming = ''" />
+          <span><strong>CSV</strong> Just the data, readable by any tool. View settings stay in this browser.</span>
+        </label>
+        <label class="format" :class="{ on: format === 'csvy' }">
+          <input v-model="format" type="radio" value="csvy" @change="confirming = ''" />
+          <span><strong>CSVY</strong> Data plus all view settings, so the setup comes back anywhere.</span>
+        </label>
+      </fieldset>
+      <p class="key">
+        <template v-if="key">Saves as <span class="mono">{{ key }}</span> on {{ host }}</template>
+        <template v-else>&nbsp;</template>
+      </p>
+      <p v-if="confirming" class="warn" role="alert">
+        <span class="tri" /><span><span class="mono">{{ confirming }}</span> already exists on the server. Overwrite it with this file?</span>
+      </p>
+      <p v-if="error" class="error" role="alert"><span class="dot" />{{ error }}</p>
+      <p v-if="mode === 'new'" class="note">The file starts empty. It is created on the server with your first edit, and saves there as you edit.</p>
+      <p v-else class="note">From now on this file saves to the server as you edit.</p>
+      <div class="actions">
+        <button type="button" @click="dialog.close()">Cancel</button>
+        <button type="submit" class="primary" :disabled="busy">
+          {{ confirming ? 'Overwrite' : mode === 'new' ? 'Create' : 'Save to server' }}
+        </button>
+      </div>
+    </form>
+  </dialog>
+</template>
+
+<style scoped>
+.path-dialog {
+  width: min(480px, calc(100vw - 32px));
+  padding: 0;
+  border: 2px solid var(--edge);
+  background: var(--surface);
+  color: var(--ink);
+}
+.path-dialog::backdrop { background: color-mix(in srgb, var(--bg) 60%, transparent); }
+form { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px 18px; }
+h2 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+p { margin: 0; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.field > span, legend { font-weight: 600; font-size: 13px; }
+.field input {
+  padding: 5px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--ink);
+}
+.field input:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
+.formats { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; border: none; }
+legend { padding: 0; margin-bottom: 4px; }
+.format { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); font-size: 13px; line-height: 1.4; cursor: pointer; }
+.format.on { border-color: var(--edge); background: var(--hover); }
+.format input { margin: 3px 0 0; accent-color: var(--blue); }
+.format strong { margin-right: 6px; }
+.key { font-size: 13px; color: var(--muted-2); }
+.mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--ink); }
+.error, .warn { display: flex; gap: 8px; font-size: 13px; line-height: 1.4; }
+.error { color: var(--red); }
+.dot { flex: none; width: 10px; height: 10px; margin-top: 4px; background: var(--red); }
+.tri { flex: none; width: 11px; height: 11px; margin-top: 3px; background: var(--yellow); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.note { color: var(--muted); font-size: 12.5px; }
+button { border: none; background: transparent; color: var(--ink); font: inherit; }
+.actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.actions button { padding: 6px 16px; border: 1px solid var(--edge); }
+.actions button:hover:not(:disabled) { background: var(--hover); }
+.actions .primary { font-weight: 600; background: var(--fill); border-color: var(--fill); color: var(--fill-ink); }
+.actions .primary:hover:not(:disabled) { background: var(--red); border-color: var(--red); color: #fff; }
+.actions button:disabled { opacity: 0.6; cursor: default; }
+</style>

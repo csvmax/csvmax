@@ -35,6 +35,21 @@ Remove an item when it is fixed; add new ones as they come up.
 - Renaming a header by editing the Text tab breaks formula references
   (`#NAME?`); renaming from the column menu rewrites them.
 
+## Connect to your server
+
+- A new server file exists on the server only from its first edit: the server
+  refuses empty files. For the same reason, emptying a server CSV file can't be
+  saved ("Not saved: the server can't keep an empty file").
+- No locking: the check before each save narrows the window, but a write from
+  another device between that check and the save is overwritten (last write
+  wins), without asking.
+- Changes from elsewhere are only noticed when the page gets the focus back or
+  before a save, not while you look at it.
+- Edits made in the second before closing the page are lost if you leave
+  anyway; the page only warns, it can't save while closing.
+- No rename, move or delete of server files: the API has none.
+- Recent files and server CSV files' views are kept per browser.
+
 ## Other
 
 - An edit doesn't re-run filters: a row that stops matching the quick filter
