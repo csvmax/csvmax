@@ -17,6 +17,7 @@
 // below, and hides while the anchor is scrolled out of bounds.
 
 import * as types from './types.js'
+import { icon } from './icons.js'
 
 const DAY = 86400000
 const SLOTS = Array.from({ length: 48 }, (_, i) => i * 1800)
@@ -132,8 +133,10 @@ function calendar(onPick) {
   function render() {
     root.replaceChildren()
     const head = el('div', 'picker-head')
-    const prev = button('picker-nav', '‹', mode === 'days' ? 'Previous month' : 'Previous year')
-    const next = button('picker-nav', '›', mode === 'days' ? 'Next month' : 'Next year')
+    const prev = button('picker-nav', '', mode === 'days' ? 'Previous month' : 'Previous year')
+    const next = button('picker-nav', '', mode === 'days' ? 'Next month' : 'Next year')
+    prev.innerHTML = icon('chevron-left')
+    next.innerHTML = icon('chevron-right')
     const title = button('picker-title', mode === 'days' ? monthTitle.format(dayValue(view.y, view.m, 1)) : String(view.y))
     title.title = mode === 'days' ? 'Pick a month and year' : 'Back to the days'
     const step = mode === 'days' ? 1 : 12

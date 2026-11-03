@@ -35,6 +35,7 @@ import * as cleanup from '../cleanup.js'
 import { typedField, mountPopup } from '../pickers.js'
 import { linkOf, markdownLink } from '../links.js'
 import { pointerDrag } from '../drag.js'
+import { icon } from '../icons.js'
 import ChipSettings from './ChipSettings.vue'
 import FieldTypeDialog from './FieldTypeDialog.vue'
 import SuggestionsDialog from './SuggestionsDialog.vue'
@@ -2369,6 +2370,7 @@ function checkLabel(text, on) {
   label.className = 'menu-check'
   const box = document.createElement('span')
   box.className = on ? 'box on' : 'box'
+  if (on) box.innerHTML = icon('check')
   label.append(box, text)
   return label
 }
@@ -2384,6 +2386,20 @@ function menuNote(text, note) {
   return label
 }
 
+/** Items with a submenu get a chevron on the right, centred like the rest of the row (Tabulator's own arrow is hidden). */
+function withArrows(items) {
+  return items.map((item) => {
+    if (!item.menu) return item
+    const label = document.createElement('span')
+    label.className = 'menu-sub'
+    const text = document.createElement('span')
+    text.append(item.label)
+    label.append(text)
+    label.insertAdjacentHTML('beforeend', icon('chevron-right', 'menu-arrow'))
+    return { ...item, label, menu: withArrows(item.menu) }
+  })
+}
+
 const MODES = [
   { mode: null, label: 'None' },
   { mode: 'chips', label: 'Chips' },
@@ -2391,14 +2407,45 @@ const MODES = [
   { mode: 'url', label: 'URL' },
 ]
 
-/** The Render as submenu, one mode at a time; only Text columns have it: on a typed column it is greyed out and says so. */
-function renderItem(field) {
-  if (typeOf(field)) return { label: menuNote('Render as', 'Text columns only'), disabled: true }
-  const now = modeOf(field)
-  return {
-    label: menuNote('Render as', MODES.find((m) => m.mode === now).label),
-    menu: MODES.map(({ mode, label }) => ({ label: checkLabel(label, now === mode), action: () => setMode(field, mode) })),
+/**
+ * Render as, inline in the header menu: a small heading, then one item per mode
+ * with the current one ticked; a click switches (one step ⌘Z undoes) and closes
+ * the menu. Chip settings… follows, indented, while Chips is on. Only Text
+ * columns have it: on a typed column it is greyed out and says so.
+ */
+function renderItems(col) {
+  const field = col.getField()
+  const typed = !!typeOf(field)
+  const now = typed ? undefined : modeOf(field)
+  const heading = document.createElement('span')
+  heading.className = 'menu-heading'
+  heading.textContent = 'Render as'
+  if (typed) {
+    const note = document.createElement('span')
+    note.className = 'note'
+    note.textContent = 'Text columns only'
+    heading.append(note)
   }
+  const option = (text, on) => {
+    const label = document.createElement('span')
+    label.className = 'menu-radio'
+    label.setAttribute('role', 'menuitemradio')
+    label.setAttribute('aria-checked', String(on))
+    label.insertAdjacentHTML('afterbegin', on ? icon('check', 'mark') : '<span class="mark"></span>')
+    label.append(text)
+    return label
+  }
+  const indented = (text) => {
+    const label = document.createElement('span')
+    label.className = 'menu-indent'
+    label.textContent = text
+    return label
+  }
+  return [
+    { label: heading, disabled: true },
+    ...MODES.map(({ mode, label }) => ({ label: option(label, now === mode), disabled: typed, action: () => setMode(field, mode) })),
+    ...(now === 'chips' ? [{ label: indented('Chip settings…'), action: () => openChipSettings(col) }] : []),
+  ]
 }
 
 function headerMenu(e, col) {
@@ -2428,12 +2475,12 @@ function headerMenu(e, col) {
       { label: 'Delete formula column', action: (e, col) => deleteColumn(col) },
     ]
   }
-  return [
+  return withArrows([
     ...(props.doc.header ? [{ label: 'Rename column', action: (e, col) => rename(col) }, { separator: true }] : []),
     { label: menuNote('Field type…', types.typeLabel(typeOf(col.getField())?.type)), action: (e, col) => openFieldType(col) },
-    renderItem(col.getField()),
-    ...(isChips(col.getField()) ? [{ label: 'Chip settings…', action: (e, col) => openChipSettings(col) }] : []),
     { label: 'Hide column', action: (e, col) => setColumnVisible(col.getField(), false) },
+    { separator: true },
+    ...renderItems(col),
     { separator: true },
     { label: 'Clean up', menu: cleanupMenu(col.getField()) },
     { separator: true },
@@ -2442,7 +2489,7 @@ function headerMenu(e, col) {
     ...insert,
     { separator: true },
     { label: 'Delete column', action: (e, col) => deleteColumn(col) },
-  ]
+  ])
 }
 
 // --- Rows ----------------------------------------------------------------
@@ -2611,13 +2658,13 @@ function addControls() {
   plus.className = 'add-column-button'
   plus.title = 'Add a column'
   plus.setAttribute('aria-label', 'Add a column')
-  plus.textContent = '+'
+  plus.innerHTML = icon('plus')
   plus.addEventListener('click', openAddColumn)
   table.columnManager.headersElement.append(plus)
   const bar = document.createElement('button')
   bar.type = 'button'
   bar.className = 'add-row-bar'
-  bar.textContent = '+ Add row'
+  bar.innerHTML = `${icon('plus')}<span>Add row</span>`
   bar.addEventListener('click', addRow)
   table.footerManager.prepend(bar)
   // The added row stays last whatever the sort, until its first edit is done.

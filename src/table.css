@@ -401,12 +401,18 @@ body.row-dragging * {
   border-right: 1px solid var(--line);
   background: var(--bg);
   color: var(--muted-2);
-  font: 400 calc(18px * var(--gs)) / 1 'Jost', Helvetica, Arial, sans-serif;
+  /* The icon's size; flex centres it in the button. */
+  font-size: calc(16px * var(--gs));
+  display: flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
 }
 /* "+ Add row": always there, under the rows and above the summary row. */
 .tabulator .tabulator-footer .add-row-bar {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
   width: 100%;
   padding: calc(5px * var(--gs)) calc(12px * var(--gs));
   border: none;
@@ -510,8 +516,22 @@ body.row-dragging * {
   min-width: 180px;
 }
 .tabulator-menu .tabulator-menu-item {
+  display: flex;
+  align-items: center;
   padding: 7px 14px;
 }
+/* A label node fills the row, so notes and arrows reach the right edge. */
+.tabulator-menu .tabulator-menu-item > span { flex: 1; }
+/* Submenus: a chevron icon (withArrows) instead of Tabulator's bordered square. */
+.tabulator-menu .tabulator-menu-item.tabulator-menu-item-submenu { padding-right: 10px; }
+.tabulator-menu .tabulator-menu-item.tabulator-menu-item-submenu::after { display: none; }
+.tabulator-menu .menu-sub {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.tabulator-menu .menu-sub > :first-child { flex: 1; }
+.tabulator-menu .menu-arrow { color: var(--muted); font-size: 14px; }
 @media (hover: hover) and (pointer: fine) {
   .tabulator-menu .tabulator-menu-item:not(.tabulator-menu-item-disabled):hover {
     background: var(--hover);
@@ -621,6 +641,9 @@ body.row-dragging * {
   gap: 10px;
 }
 .tabulator-menu .menu-check .box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
   width: 12px;
   height: 12px;
@@ -629,7 +652,45 @@ body.row-dragging * {
 .tabulator-menu .menu-check .box.on {
   background: var(--blue);
   border-color: var(--blue);
+  color: #fff;
+  font-size: 10px;
 }
+
+/* Render as, inline: a small heading, the modes with the current one ticked,
+   then Chip settings… indented under them while Chips is on. */
+.tabulator-menu .tabulator-menu-item-disabled:has(.menu-heading) {
+  opacity: 1;
+  padding-top: 6px;
+  padding-bottom: 3px;
+}
+.tabulator-menu .menu-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 24px;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.tabulator-menu .menu-heading .note {
+  font-size: 11.5px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.tabulator-menu .menu-radio {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tabulator-menu .menu-radio .mark {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--link);
+}
+.tabulator-menu .menu-indent { padding-left: 22px; }
 
 /* A context menu item with its current setting on the right ("Field type…  Date"). */
 .tabulator-menu .menu-note {
@@ -688,7 +749,15 @@ body.row-dragging * {
   margin-bottom: 4px;
 }
 .picker-title { padding: 3px 8px; font-weight: 600; }
-.picker-nav { width: 28px; height: 26px; font-size: 18px; line-height: 1; }
+.picker-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  font-size: 16px;
+}
 .picker-days {
   display: grid;
   grid-template-columns: repeat(7, 30px);

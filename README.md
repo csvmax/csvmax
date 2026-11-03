@@ -107,8 +107,9 @@ YAML is shown.
   A, B, C…
 - **Delimiter**, in the "⋯" menu: detected automatically (comma, semicolon,
   tab, pipe), or set by hand. Downloads keep the delimiter and line endings the file came with.
-- **Render as**: a Text column's header menu has a "Render as" submenu, None,
-  Chips, Markdown or URL, one at a time; typed columns have it greyed out
+- **Render as**: a Text column's header menu has a "Render as" group right in
+  the menu, None, Chips, Markdown or URL, one at a time, one click to switch
+  (Chip settings… shows under it while Chips is on); typed columns have it greyed out
   ("Text columns only"), formula columns don't have it. Switching is a step ⌘Z
   undoes, and like the rest of the view it is kept per file and in CSVY.
 - **Chips**: right-click a header and pick Render as → Chips to show a column's
