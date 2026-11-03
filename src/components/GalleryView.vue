@@ -1,11 +1,15 @@
 <script setup>
 import { ref, shallowRef, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import CardPopup from './CardPopup.vue'
+import { pointerDrag } from '../drag.js'
 
 // The Gallery tab: one card per row the filters pass, in the order shown, with
 // the title column on top and the chosen fields under it, each as the grid
-// shows it (CsvTable's gallery API draws them). A card is dragged to move its
-// row in the file (off while sorted), and clicked to open it in CardPopup.
+// shows it (CsvTable's gallery API draws them). Every card is as tall as the
+// title and the fields at a fixed number of lines each, whatever they hold, so
+// the grid is a regular one: only the rows of cards in view are drawn. A card
+// is dragged to move its row in the file (off while sorted; on touch after a
+// long press), clicked to open it in CardPopup, right-clicked for a menu.
 const props = defineProps({
   // CsvTable's gallery API.
   api: { type: Object, required: true },
@@ -13,45 +17,116 @@ const props = defineProps({
   tick: { type: Number, default: 0 },
   // { title, fields, main } as App works them out: column fields, title the card's title, main a Markdown column or null.
   settings: { type: Object, required: true },
+  // Text size, shared with the table (1 is 100%): card text, height and width follow it.
+  scale: { type: Number, default: 1 },
+  // The narrowest a card gets at 100%, in px (Card size).
+  width: { type: Number, default: 240 },
 })
 
-// Cards drawn at once; more come as the end scrolls into view.
-const STEP = 200
-// Lines a card's field shows before it is cut off.
-const CARD_LINES = 4
+// Lines the title and each field have room for; longer values are cut off.
+const TITLE_LINES = 2
+const FIELD_LINES = 3
+// A card's parts at 100%, in px: line heights, the gap between parts, padding. The CSS below uses the same.
+const TITLE_LINE = 21
+const LABEL_LINE = 16
+const LINE = 19
+const PART_GAP = 8
+const PAD_TOP = 12
+const PAD_BOTTOM = 14
+const GRID_GAP = 14
+const PAD = 20
+// Rows of cards drawn above and below the ones in view.
+const OVERSCAN = 2
+// A press this long on touch picks a card up.
+const LONG_PRESS = 300
 
 const scroller = ref(null)
-const more = ref(null)
-const limit = ref(STEP)
 // The row open in the popup, or null. Rows are Tabulator's own: shallow, never wrapped in proxies.
 const open = shallowRef(null)
 // Rows in the order a drag shows them, before it drops; null otherwise.
 const dragOrder = shallowRef(null)
 const dragging = shallowRef(null)
+// The scroller's scroll position and size, read on scroll and resize.
+const viewport = ref({ top: 0, height: 0, width: 0 })
+// "Card deleted · Undo" for a moment after a delete.
+const note = ref('')
 
 const rows = computed(() => (props.tick, props.api.rows()))
 const sorted = computed(() => (props.tick, props.api.sorted()))
 const titles = computed(() => (props.tick, new Map(props.api.columns().map((c) => [c.field, c.title]))))
 
-// Values are drawn once per tick: a card's nodes are reused until something changes.
-const cards = computed(() => {
+// The grid's geometry: every card's height, columns that fit, and which slots (cards, then + New card) are drawn.
+const cardHeight = computed(() => {
+  const s = props.scale
+  const field = PART_GAP + LABEL_LINE + FIELD_LINES * LINE
+  return Math.ceil(2 + s * (PAD_TOP + PAD_BOTTOM + TITLE_LINES * TITLE_LINE + props.settings.fields.length * field))
+})
+const gap = computed(() => Math.round(GRID_GAP * props.scale))
+const columns = computed(() => {
+  const inner = viewport.value.width - 2 * PAD
+  return Math.max(1, Math.floor((inner + gap.value) / (props.width * props.scale + gap.value)))
+})
+const list = computed(() => dragOrder.value ?? rows.value)
+const layout = computed(() => {
+  const cols = columns.value
+  const step = cardHeight.value + gap.value
+  const slots = list.value.length + 1
+  const lines = Math.ceil(slots / cols)
+  const { top, height } = viewport.value
+  const first = Math.max(0, Math.floor((top - PAD) / step) - OVERSCAN)
+  const last = Math.min(lines, Math.ceil((top + height - PAD) / step) + OVERSCAN)
+  return { cols, step, height: lines * step - gap.value, offset: first * step, start: first * cols, end: Math.min(slots, last * cols) }
+})
+
+// A card's nodes are drawn once and reused while it scrolls, until the rows or the settings change.
+let cache = new Map()
+watch(() => [props.tick, props.settings], () => (cache = new Map()))
+function cardOf(row) {
+  let card = cache.get(row)
+  if (card) return card
   const { title, fields } = props.settings
-  const list = dragOrder.value ?? rows.value
-  return list.slice(0, limit.value).map((row) => ({
+  card = {
     row,
-    title: title && props.api.text(row, title) ? props.api.value(row, title, 2) : null,
+    title: title && props.api.text(row, title) ? props.api.value(row, title, TITLE_LINES) : null,
     fields: fields.map((field) => ({
       field,
       name: titles.value.get(field) || 'Untitled',
-      node: props.api.text(row, field) ? props.api.value(row, field, CARD_LINES) : null,
+      node: props.api.text(row, field) ? props.api.value(row, field, FIELD_LINES) : null,
     })),
-  }))
+  }
+  cache.set(row, card)
+  return card
+}
+const cards = computed(() => {
+  props.tick
+  props.settings
+  const { start, end } = layout.value
+  return list.value.slice(start, Math.min(end, list.value.length)).map(cardOf)
 })
+const showNew = computed(() => layout.value.end > list.value.length)
 
 // A node from the API in its place: <div v-node="node" />.
 const vNode = {
   mounted: (el, { value }) => el.replaceChildren(value),
   updated: (el, { value, oldValue }) => value !== oldValue && el.replaceChildren(value),
+}
+
+let frame = 0
+function measure() {
+  cancelAnimationFrame(frame)
+  frame = requestAnimationFrame(() => {
+    const el = scroller.value
+    if (el) viewport.value = { top: el.scrollTop, height: el.clientHeight, width: el.clientWidth }
+  })
+}
+
+/** Scroll so the slot at index i is in view. */
+function reveal(i) {
+  const el = scroller.value
+  if (!el || i < 0) return
+  const y = PAD + Math.floor(i / layout.value.cols) * layout.value.step
+  if (y < el.scrollTop + PAD) el.scrollTop = y - PAD
+  else if (y + cardHeight.value > el.scrollTop + el.clientHeight - PAD) el.scrollTop = y + cardHeight.value - el.clientHeight + PAD
 }
 
 // ⌘Z and ⌘Y (or ⇧⌘Z) undo and redo here as in the table, outside text boxes.
@@ -63,29 +138,31 @@ function onUndoKey(e) {
   else if (k === 'y') props.api.redo()
   else return
   e.preventDefault()
+  note.value = ''
 }
 
-let observer
+let resizer
 onMounted(() => {
   document.addEventListener('keydown', onUndoKey)
-  observer = new IntersectionObserver((entries) => {
-    if (entries.some((e) => e.isIntersecting)) limit.value += STEP
-  }, { root: scroller.value, rootMargin: '400px' })
-  watch(more, (el, old) => {
-    if (old) observer.unobserve(old)
-    if (el) observer.observe(el)
-  }, { immediate: true })
+  resizer = new ResizeObserver(measure)
+  resizer.observe(scroller.value)
+  measure()
 })
 onUnmounted(() => {
   document.removeEventListener('keydown', onUndoKey)
-  observer?.disconnect()
+  resizer?.disconnect()
+  cancelAnimationFrame(frame)
+  clearTimeout(noteTimer)
   endDrag()
+  closeMenu()
 })
 
 // The open row is gone (an undo took the added one away): close it.
 watch(rows, () => {
   if (open.value && !props.api.has(open.value)) open.value = null
 })
+// The popup went to another card: keep it in view behind it.
+watch(open, (row) => row && reveal(rows.value.indexOf(row)))
 
 let suppressClick = false
 function onClick(e, row) {
@@ -100,66 +177,137 @@ async function addCard() {
   if (!row) return
   open.value = row
   await nextTick()
-  const tile = scroller.value?.querySelector('.new-card')
-  tile?.scrollIntoView({ block: 'nearest' })
+  reveal(list.value.length)
+}
+
+// --- Deleting and duplicating ----------------------------------------------
+
+let noteTimer
+/** Delete a card's row (one ⌘Z). The popup goes on to the next card, or the previous one after the last. */
+function deleteCard(row) {
+  const i = rows.value.indexOf(row)
+  const next = rows.value[i + 1] ?? rows.value[i - 1] ?? null
+  if (open.value === row) open.value = next
+  props.api.delete(row)
+  note.value = 'Card deleted'
+  clearTimeout(noteTimer)
+  noteTimer = setTimeout(() => (note.value = ''), 6000)
+}
+function undoDelete() {
+  props.api.undo()
+  note.value = ''
+}
+async function duplicateCard(row) {
+  const copy = await props.api.duplicate(row)
+  if (copy) open.value = copy
+}
+
+// The right-click menu: a Tabulator-styled popup, like the table's row menu.
+let menu = null
+function onContextMenu(e, row) {
+  e.preventDefault()
+  // A long press on touch picks the card up instead.
+  if (drag || Date.now() - lastTouch < 1000) return
+  closeMenu()
+  const root = document.createElement('div')
+  root.className = 'tabulator-popup-container tabulator-menu card-menu'
+  root.setAttribute('role', 'menu')
+  const item = (label, action, className = '') => {
+    const el = document.createElement('div')
+    el.className = `tabulator-menu-item ${className}`
+    el.setAttribute('role', 'menuitem')
+    el.textContent = label
+    el.addEventListener('click', () => {
+      closeMenu()
+      action()
+    })
+    root.append(el)
+  }
+  item('Open', () => (open.value = row))
+  item('Duplicate card', () => duplicateCard(row))
+  root.append(Object.assign(document.createElement('div'), { className: 'tabulator-menu-separator' }))
+  item('Delete card', () => deleteCard(row), 'danger')
+  document.body.append(root)
+  root.style.left = `${Math.min(e.clientX, innerWidth - root.offsetWidth - 8)}px`
+  root.style.top = `${Math.min(e.clientY, innerHeight - root.offsetHeight - 8)}px`
+  menu = root
+  document.addEventListener('pointerdown', menuOutside, true)
+  document.addEventListener('keydown', menuKey, true)
+  scroller.value?.addEventListener('scroll', closeMenu)
+}
+const menuOutside = (e) => menu && !menu.contains(e.target) && closeMenu()
+function menuKey(e) {
+  if (e.key !== 'Escape') return
+  e.stopPropagation()
+  closeMenu()
+}
+function closeMenu() {
+  menu?.remove()
+  menu = null
+  document.removeEventListener('pointerdown', menuOutside, true)
+  document.removeEventListener('keydown', menuKey, true)
+  scroller.value?.removeEventListener('scroll', closeMenu)
 }
 
 // --- Dragging cards ------------------------------------------------------
+// With a mouse or pen a card follows the pointer once it moved a few pixels; on touch, once held still for
+// LONG_PRESS (a swipe before that scrolls, a tap opens). The cards make room where it would land; near the
+// top or bottom edge the gallery scrolls (drag.js). A drop is one move in the history.
 
 let drag = null
+let lastTouch = 0
 function onPointerDown(e, row) {
+  const touch = e.pointerType === 'touch'
+  if (touch) lastTouch = Date.now()
   if (sorted.value || e.button !== 0 || e.target.closest('a[href]') || drag) return
-  drag = { row, x: e.clientX, y: e.clientY, started: false, ghost: null, raf: 0, py: e.clientY }
-  document.addEventListener('pointermove', onPointerMove)
-  document.addEventListener('pointerup', onPointerUp)
-  document.addEventListener('pointercancel', cancelDrag)
-  document.addEventListener('keydown', onDragKey, true)
+  const d = (drag = { row, x: e.clientX, y: e.clientY, touch, ghost: null })
+  d.handle = pointerDrag(e, {
+    threshold: touch ? 8 : 5,
+    hold: touch ? LONG_PRESS : 0,
+    scroller: () => scroller.value,
+    start: () => pickUp(d),
+    move: (x, y) => drag === d && d.ghost && place(d, x, y),
+    end: () => drop(d),
+    cancel: () => drag === d && endDrag(),
+  })
 }
 
-function onPointerMove(e) {
-  const d = drag
-  if (!d) return
-  if (!d.started) {
-    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return
-    d.started = true
-    dragging.value = d.row
-    dragOrder.value = rows.value.slice()
-    const el = [...scroller.value.querySelectorAll('.card')].find((c) => c.__row === d.row)
-    const rect = el.getBoundingClientRect()
-    d.dx = d.x - rect.left
-    d.dy = d.y - rect.top
-    d.ghost = el.cloneNode(true)
-    d.ghost.classList.add('card-ghost')
-    d.ghost.style.width = `${rect.width}px`
-    document.body.append(d.ghost)
-    document.body.classList.add('card-dragging')
-    // Holding the pointer near the top or bottom edge scrolls.
-    const tick = () => {
-      if (drag !== d) return
-      const r = scroller.value.getBoundingClientRect()
-      if (d.py < r.top + 40) scroller.value.scrollTop -= 14
-      else if (d.py > r.bottom - 40) scroller.value.scrollTop += 14
-      d.raf = requestAnimationFrame(tick)
-    }
-    d.raf = requestAnimationFrame(tick)
-  }
-  d.py = e.clientY
-  d.ghost.style.left = `${e.clientX - d.dx}px`
-  d.ghost.style.top = `${e.clientY - d.dy}px`
+function pickUp(d) {
+  const el = [...scroller.value.querySelectorAll('.card')].find((c) => c.__row === d.row)
+  if (!el) return endDrag()
+  closeMenu()
+  dragging.value = d.row
+  dragOrder.value = rows.value.slice()
+  const rect = el.getBoundingClientRect()
+  d.dx = d.x - rect.left
+  d.dy = d.y - rect.top
+  d.ghost = el.cloneNode(true)
+  d.ghost.classList.add('card-ghost')
+  if (d.touch) d.ghost.classList.add('lifted')
+  d.ghost.style.width = `${rect.width}px`
+  d.ghost.style.height = `${rect.height}px`
+  d.ghost.style.setProperty('--s', String(props.scale))
+  document.body.append(d.ghost)
+  document.body.classList.add('card-dragging')
+  if (d.touch) navigator.vibrate?.(12)
+}
+
+function place(d, x, y) {
+  d.ghost.style.left = `${x - d.dx}px`
+  d.ghost.style.top = `${y - d.dy}px`
   // The card under the pointer makes room: the dragged one goes before it from its left half, after it from its right half.
-  const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('.card')
+  const over = document.elementFromPoint(x, y)?.closest('.card')
   if (!over || !scroller.value.contains(over) || over.__row === d.row) return
   const rect = over.getBoundingClientRect()
   const order = dragOrder.value.filter((r) => r !== d.row)
-  order.splice(order.indexOf(over.__row) + (e.clientX > rect.left + rect.width / 2 ? 1 : 0), 0, d.row)
+  order.splice(order.indexOf(over.__row) + (x > rect.left + rect.width / 2 ? 1 : 0), 0, d.row)
   dragOrder.value = order
 }
 
-function onPointerUp() {
-  const d = drag
+function drop(d) {
   const order = dragOrder.value
   endDrag()
-  if (!d?.started) return
+  if (!order) return
   suppressClick = true
   setTimeout(() => (suppressClick = false))
   const at = order.indexOf(d.row)
@@ -168,26 +316,14 @@ function onPointerUp() {
   props.api.move(d.row, at > 0 ? { row: order[at - 1], after: true } : { row: order[1], after: false })
 }
 
-function onDragKey(e) {
-  if (e.key !== 'Escape') return
-  e.stopPropagation()
-  cancelDrag()
-}
-const cancelDrag = () => endDrag()
-
 function endDrag() {
-  if (drag) {
-    cancelAnimationFrame(drag.raf)
-    drag.ghost?.remove()
-  }
+  const d = drag
   drag = null
+  d?.ghost?.remove()
+  d?.handle?.cancel()
   dragOrder.value = null
   dragging.value = null
   document.body.classList.remove('card-dragging')
-  document.removeEventListener('pointermove', onPointerMove)
-  document.removeEventListener('pointerup', onPointerUp)
-  document.removeEventListener('pointercancel', cancelDrag)
-  document.removeEventListener('keydown', onDragKey, true)
 }
 
 // Rows as keys for the cards.
@@ -200,33 +336,48 @@ const bindRow = (row) => (el) => el && (el.__row = row)
 </script>
 
 <template>
-  <div ref="scroller" class="gallery" :class="{ movable: !sorted }">
-    <div class="grid">
+  <div ref="scroller" class="gallery" :style="{ '--s': scale }" @scroll.passive="measure">
+    <div v-if="rows.length || dragOrder" class="space" :style="{ height: `${layout.height}px` }">
       <div
-        v-for="card in cards"
-        :key="idOf(card.row)"
-        :ref="bindRow(card.row)"
-        class="card"
-        :class="{ dragging: dragging === card.row }"
-        tabindex="0"
-        @pointerdown="onPointerDown($event, card.row)"
-        @click="onClick($event, card.row)"
-        @keydown.enter.self="open = card.row"
+        class="grid"
+        :style="{
+          top: `${layout.offset}px`,
+          gap: `${gap}px`,
+          gridTemplateColumns: `repeat(${layout.cols}, minmax(0, 1fr))`,
+          gridAutoRows: `${cardHeight}px`,
+        }"
       >
-        <div v-if="card.title" v-node="card.title" class="card-title" />
-        <div v-else class="card-title untitled">Untitled</div>
-        <div v-for="f in card.fields" :key="f.field" class="card-field">
-          <div class="card-label">{{ f.name }}</div>
-          <div v-if="f.node" v-node="f.node" class="card-slot" />
-          <div v-else class="card-empty">—</div>
+        <div
+          v-for="card in cards"
+          :key="idOf(card.row)"
+          :ref="bindRow(card.row)"
+          class="card"
+          :class="{ dragging: dragging === card.row }"
+          tabindex="0"
+          @pointerdown="onPointerDown($event, card.row)"
+          @click="onClick($event, card.row)"
+          @contextmenu="onContextMenu($event, card.row)"
+          @keydown.enter.self="open = card.row"
+        >
+          <div v-if="card.title" v-node="card.title" class="card-title" />
+          <div v-else class="card-title untitled">Untitled</div>
+          <div v-for="f in card.fields" :key="f.field" class="card-field">
+            <div class="card-label">{{ f.name }}</div>
+            <div v-if="f.node" v-node="f.node" class="card-slot" />
+            <div v-else class="card-slot card-empty">—</div>
+          </div>
         </div>
+        <button v-if="showNew" class="new-card" title="Add a row at the end of the file and open it" @click="addCard">
+          + New card
+        </button>
       </div>
-      <button v-if="limit >= rows.length" class="new-card" title="Add a row at the end of the file and open it" @click="addCard">
-        + New card
-      </button>
     </div>
-    <div v-if="limit < rows.length" ref="more" class="more">Showing {{ limit.toLocaleString() }} of {{ rows.length.toLocaleString() }} cards…</div>
-    <p v-if="!rows.length" class="none">No rows match the filters.</p>
+    <template v-else>
+      <p class="none">No rows match the filters.</p>
+      <div class="grid" :style="{ gap: `${gap}px`, gridTemplateColumns: `repeat(${layout.cols}, minmax(0, 1fr))`, gridAutoRows: `${cardHeight}px` }">
+        <button class="new-card" title="Add a row at the end of the file and open it" @click="addCard">+ New card</button>
+      </div>
+    </template>
   </div>
   <CardPopup
     v-if="open"
@@ -236,8 +387,14 @@ const bindRow = (row) => (el) => el && (el.__row = row)
     :tick="tick"
     :settings="settings"
     @go="(row) => (open = row)"
+    @delete="deleteCard"
     @close="open = null"
   />
+  <Teleport to="body">
+    <div v-if="note" class="card-note" role="status">
+      {{ note }} · <button @click="undoDelete">Undo</button>
+    </div>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -250,73 +407,82 @@ const bindRow = (row) => (el) => el && (el.__row = row)
   padding: 20px;
   background: var(--bg);
 }
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 14px;
-  align-items: start;
-}
+.space { position: relative; }
+.space > .grid { position: absolute; left: 0; right: 0; }
+.grid { display: grid; }
 .card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: calc(8px * var(--s));
   min-width: 0;
-  padding: 12px 14px 14px;
+  overflow: hidden;
+  padding: calc(12px * var(--s)) calc(14px * var(--s)) calc(14px * var(--s));
   border: 1px solid var(--line);
   background: var(--surface);
   cursor: pointer;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
-.movable .card { cursor: grab; }
 .card:hover { border-color: var(--edge); }
 .card:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .card.dragging { opacity: 0.35; }
-.card-title {
+.new-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--line);
+  background: transparent;
+  color: var(--muted-2);
+  font-size: calc(14px * var(--s));
   font-weight: 600;
-  font-size: 15px;
+  cursor: pointer;
+}
+.new-card:hover { border-color: var(--edge); background: var(--hover); color: var(--ink); }
+.none { margin: 0 0 16px; color: var(--muted-2); font-size: 13px; text-align: center; }
+</style>
+
+<style>
+/* A card's parts (also on the drag ghost, in <body>): fixed heights at the text size, so every card is as tall
+   (GalleryView's cardHeight adds the same numbers). Values come from CsvTable's gallery API: not scoped. */
+.card-title {
+  flex: none;
+  height: calc(2 * 21px * var(--s));
   overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  font-size: calc(15px * var(--s));
+  font-weight: 600;
+  line-height: calc(21px * var(--s));
   overflow-wrap: anywhere;
 }
 .card-title.untitled { color: var(--muted); font-weight: 400; font-style: italic; }
-.card-field { min-width: 0; }
+.card-field { flex: none; min-width: 0; }
 .card-label {
-  margin-bottom: 1px;
+  height: calc(16px * var(--s));
   color: var(--muted-2);
-  font-size: 11px;
+  font-size: calc(11px * var(--s));
   font-weight: 600;
+  line-height: calc(16px * var(--s));
   letter-spacing: 0.04em;
   text-transform: uppercase;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.card-empty { color: var(--muted); font-size: 13px; }
-.card-slot { font-size: 13px; }
-.new-card {
-  min-height: 96px;
-  border: 1px dashed var(--line);
-  background: transparent;
-  color: var(--muted-2);
-  font-weight: 600;
-}
-.new-card:hover { border-color: var(--edge); background: var(--hover); color: var(--ink); }
-.more, .none { padding: 18px 0; color: var(--muted-2); font-size: 13px; text-align: center; }
-</style>
-
-<style>
-/* A card's values (CsvTable's gallery API draws them; not scoped): a few lines, then cut off. */
-.card .card-value,
-.card-ghost .card-value {
-  max-height: calc(4 * 1.45em);
+.card-slot {
+  height: calc(3 * 19px * var(--s));
   overflow: hidden;
-  line-height: 1.45;
+  font-size: calc(13px * var(--s));
+  line-height: calc(19px * var(--s));
+}
+.card-empty { color: var(--muted); }
+.card-slot .card-value,
+.card-title .card-value {
+  max-height: none;
+  line-height: inherit;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.card-title .card-value { max-height: none; white-space: normal; line-height: 1.35; }
+.card-title .card-value { white-space: normal; }
 .card-value.cell-invalid,
 .card-popup .card-value.cell-invalid {
   padding: 0 4px;
@@ -336,5 +502,23 @@ const bindRow = (row) => (el) => el && (el.__row = row)
   border-color: var(--edge) !important;
   cursor: grabbing;
 }
+/* Picked up by a long press: lifted a little off the page. */
+.card-ghost.lifted { transform: scale(1.03); box-shadow: 0 14px 32px rgb(0 0 0 / 0.26); }
 body.card-dragging, body.card-dragging * { cursor: grabbing !important; user-select: none; }
+.card-menu { position: fixed; }
+.card-menu .tabulator-menu-item { cursor: pointer; }
+.card-menu .danger { color: var(--red); }
+.card-note {
+  position: fixed;
+  left: 50%;
+  bottom: 64px;
+  z-index: 9500;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  border: 2px solid var(--edge);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+}
+.card-note button { padding: 0; border: none; background: none; color: var(--link); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
 </style>

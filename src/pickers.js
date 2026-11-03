@@ -22,6 +22,22 @@ import { icon } from './icons.js'
 const DAY = 86400000
 const SLOTS = Array.from({ length: 48 }, (_, i) => i * 1800)
 
+/**
+ * Attributes that keep browsers and password managers (1Password, LastPass, Bitwarden, Dashlane) from offering
+ * to fill or save a box that only ever holds a cell's value or a file name. v-bind them in Vue, or noFill(input).
+ */
+export const NO_FILL = {
+  autocomplete: 'off',
+  'data-1p-ignore': '',
+  'data-lpignore': 'true',
+  'data-bwignore': '',
+  'data-form-type': 'other',
+}
+export const noFill = (input) => {
+  for (const [k, v] of Object.entries(NO_FILL)) input.setAttribute(k, v)
+  return input
+}
+
 /** Whether a type gets a picker (Duration keeps the plain box). */
 export const hasPicker = (type) => ['date', 'datetime', 'time'].includes(type?.type)
 
@@ -373,7 +389,7 @@ export function typedField({ value, type, save, cancel, anchor = null, bounds = 
   const input = document.createElement('input')
   input.value = start
   input.spellcheck = false
-  input.autocomplete = 'off'
+  noFill(input)
   const format = `${types.typeLabel(type.type)} · ${types.patternOf(type)}`
   let picker = null
 

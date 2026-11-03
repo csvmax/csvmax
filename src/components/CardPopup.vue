@@ -1,5 +1,7 @@
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { Icon } from '../icons.js'
+import { NO_FILL } from '../pickers.js'
 
 // A gallery card opened: every field of its row, each as the grid shows it and
 // edited with the grid's editors (CsvTable's gallery API): typed fields with
@@ -8,6 +10,9 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 // it. ← and → go to the previous and next card, Esc closes. With a Markdown
 // column as the main content, it reads like a document: that column rendered
 // on the left (Edit switches it to its source), the other fields beside it.
+// Text boxes grow to fit their whole text: the popup scrolls as one page.
+// Delete card, at the bottom, deletes the row (one ⌘Z); GalleryView then
+// shows the next card.
 const props = defineProps({
   api: { type: Object, required: true },
   // The row open (Tabulator's internal one), and the rows the gallery shows, in order.
@@ -17,7 +22,7 @@ const props = defineProps({
   // { title, fields, main } as columns' fields; see GalleryView.
   settings: { type: Object, required: true },
 })
-const emit = defineEmits(['go', 'close'])
+const emit = defineEmits(['go', 'delete', 'close'])
 
 const dialog = ref(null)
 const textBox = ref(null)
@@ -125,11 +130,15 @@ function onTextKey(e, c) {
 function onTextBlur(c) {
   if (!cancelled) finish(c.field, draft.value)
 }
+/** The text box as tall as its text, borders included, so it never scrolls inside. */
 function fit() {
   const t = textBox.value
-  if (!t || t.classList.contains('source')) return
-  t.style.height = ''
-  t.style.height = `${t.scrollHeight + 2}px`
+  if (!t) return
+  const page = dialog.value?.querySelector('.content')
+  const keep = page?.scrollTop
+  t.style.height = 'auto'
+  t.style.height = `${t.scrollHeight + t.offsetHeight - t.clientHeight}px`
+  if (page) page.scrollTop = keep
 }
 
 function go(step) {
@@ -155,16 +164,21 @@ watch(
   () => props.row,
   () => {
     editing.value = null
-    dialog.value?.querySelector('.fields')?.scrollTo(0, 0)
-    dialog.value?.querySelector('.reader-body')?.scrollTo?.(0, 0)
+    dialog.value?.querySelector('.content')?.scrollTo(0, 0)
   }
 )
 
+// The width changes how a box's text wraps.
+const resized = () => fit()
 onMounted(() => {
   window.addEventListener('keydown', onKey)
+  window.addEventListener('resize', resized)
   dialog.value?.focus({ preventScroll: true })
 })
-onUnmounted(() => window.removeEventListener('keydown', onKey))
+onUnmounted(() => {
+  window.removeEventListener('keydown', onKey)
+  window.removeEventListener('resize', resized)
+})
 
 const setTextBox = (el) => el && (textBox.value = el)
 const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(field))
@@ -185,11 +199,12 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
         <header>
           <h2 :class="{ untitled: !heading }">{{ heading || 'Untitled' }}</h2>
           <span class="pos">{{ index >= 0 ? `${(index + 1).toLocaleString()} of ${rows.length.toLocaleString()}` : 'Not shown by the filters' }}</span>
-          <button class="nav" title="Previous card (←)" aria-label="Previous card" :disabled="index <= 0" @click="go(-1)">‹</button>
-          <button class="nav" title="Next card (→)" aria-label="Next card" :disabled="index < 0 || index >= rows.length - 1" @click="go(1)">›</button>
+          <button class="nav" title="Previous card (←)" aria-label="Previous card" :disabled="index <= 0" @click="go(-1)"><Icon name="chevron-left" /></button>
+          <button class="nav" title="Next card (→)" aria-label="Next card" :disabled="index < 0 || index >= rows.length - 1" @click="go(1)"><Icon name="chevron-right" /></button>
           <button class="close" title="Close (Esc)" aria-label="Close" @click="emit('close')"><span class="x" /></button>
         </header>
         <div class="content">
+          <div class="page">
           <section v-if="main" class="main">
             <div class="main-bar">
               <span class="label">{{ main.title }}</span>
@@ -210,6 +225,8 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
               v-model="draft"
               class="source mono"
               spellcheck="false"
+              v-bind="NO_FILL"
+              @input="fit"
               :aria-label="`${main.title} (Markdown)`"
               @keydown="onTextKey($event, main)"
               @blur="onTextBlur(main)"
@@ -234,6 +251,7 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
                     :class="{ mono: c.kind === 'markdown' }"
                     rows="1"
                     spellcheck="false"
+                    v-bind="NO_FILL"
                     :aria-label="c.title"
                     @input="fit"
                     @keydown="onTextKey($event, c)"
@@ -255,7 +273,11 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
               </dd>
             </div>
           </dl>
+          </div>
         </div>
+        <footer>
+          <button class="delete" title="Delete this card's row (⌘Z to undo)" @click="emit('delete', row)">Delete card</button>
+        </footer>
       </div>
     </div>
   </Teleport>
@@ -302,14 +324,15 @@ h2 {
 h2.untitled { color: var(--muted); font-style: italic; font-weight: 400; }
 .pos { margin-right: 6px; color: var(--muted-2); font-size: 13px; white-space: nowrap; }
 header button {
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 32px;
   height: 30px;
   padding: 0;
   border: 1px solid var(--line);
   background: transparent;
-  font-size: 20px;
+  font-size: 18px;
   line-height: 1;
 }
 header button:hover:not(:disabled) { background: var(--hover); border-color: var(--edge); }
@@ -324,13 +347,14 @@ header .close { border: none; }
   transform: rotate(45deg);
 }
 .x::after { transform: rotate(-45deg); }
-.content { display: flex; flex: 1; min-height: 0; }
+/* The one scrolling part: the page in it is at least as tall, so the reader's sidebar reaches the bottom. */
+.content { flex: 1; min-height: 0; overflow: auto; }
+.page { display: flex; min-height: 100%; }
 .fields {
   flex: 1;
   min-width: 0;
   margin: 0;
   padding: 8px 20px 20px;
-  overflow: auto;
 }
 .reader .fields {
   flex: 0 0 340px;
@@ -384,7 +408,7 @@ dd { margin: 0; font-size: 14px; }
   outline: none;
 }
 .slot :deep(.field-input.cell-invalid) { background: var(--invalid); }
-textarea.field-input { min-height: 28px; max-height: 320px; overflow: auto; }
+textarea.field-input { overflow: hidden; }
 .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
 .tip { display: block; margin-top: 3px; color: var(--muted); font-size: 11.5px; }
 
@@ -406,7 +430,6 @@ textarea.field-input { min-height: 28px; max-height: 320px; overflow: auto; }
 .edit.on { background: var(--fill); color: var(--fill-ink); }
 .reader-body {
   flex: 1;
-  overflow: auto;
   padding: 4px 24px 28px;
   font-size: 15px;
   line-height: 1.6;
@@ -417,7 +440,9 @@ textarea.field-input { min-height: 28px; max-height: 320px; overflow: auto; }
 .reader-body :deep(.md h3) { font-size: 1.1em; }
 .reader-body :deep(.md :is(p, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, pre) + *) { margin-top: 0.7em; }
 .source {
-  flex: 1;
+  display: block;
+  min-height: 320px;
+  overflow: hidden;
   margin: 0 24px 24px;
   padding: 10px 12px;
   border: 1px solid var(--blue);
@@ -428,13 +453,15 @@ textarea.field-input { min-height: 28px; max-height: 320px; overflow: auto; }
   resize: none;
   outline: none;
 }
+footer { display: flex; padding: 8px 14px; border-top: 1px solid var(--line); }
+.delete { padding: 4px 6px; border: none; background: none; color: var(--red); font-size: 13px; font-weight: 600; }
+.delete:hover { background: color-mix(in srgb, var(--red) 10%, transparent); }
 .reader-empty { padding: 4px 24px; color: var(--muted-2); }
 .link { padding: 0; border: none; background: none; color: var(--link); text-decoration: underline; }
 
 @media (max-width: 760px) {
-  .content { flex-direction: column; overflow: auto; }
-  .reader .fields { flex: none; border-left: none; border-top: 1px solid var(--line); overflow: visible; }
-  .reader-body { overflow: visible; }
+  .page { flex-direction: column; }
+  .reader .fields { flex: none; border-left: none; border-top: 1px solid var(--line); }
   .card-popup.reader { height: auto; }
 }
 </style>

@@ -30,18 +30,27 @@ YAML is shown.
   sorted formula column); the selected cell goes with its row and scrolls
   into view. The sort is remembered for the
   open file and resets when another is opened.
-- **Gallery view**: tick "Gallery view" in the "⋯" menu (per file, off to
-  start with) and a Gallery tab appears next to Table and Text. Each row the
+- **Gallery view**: tick "Gallery view" in the "⋯ More" menu (per file, off
+  to start with) and a Gallery tab appears next to Table and Text. Each row the
   filters pass is a card, in the order shown, with a chosen column as its
   title (the first visible one to start with) and the fields under it as the
   table shows them: chips, typed formats, rendered Markdown, links, formula
-  results and invalid values in red with the reason on hover; long values are
-  cut off after a few lines. **Customize cards** in the toolbar picks the
-  title, ticks which fields cards show and orders them (drag the grips), and
-  can show one Markdown column as an opened card's main content. The quick
-  filter, column filters and sort apply, and the Sorted by chip shows there
-  too. Drag a card to move its row in the file (one ⌘Z puts it back); it is
-  off while sorted, and with a filter on, rows it hides keep their places.
+  results and invalid values in red with the reason on hover. Every card is
+  the same height: two lines for the title and three for each field shown,
+  whatever they hold (empty fields keep their space, longer values are cut
+  off), and **+ New card** at the end is a card's size. Only the cards in view
+  are drawn, so tens of thousands of rows scroll smoothly. The Gallery tab has
+  its own toolbar: Open file, Undo / Redo, Filter and the Sorted by chip on the
+  left; the quick filter, Text size (shared with the table: card text, height
+  and width follow it) and a **Gallery** menu on the right, with **Customize
+  cards…** (the title, which fields cards show and their order, by dragging
+  the grips, and one Markdown column as an opened card's main content),
+  **Card size** (Small, Medium or Large card width, per file and in CSVY) and
+  **Turn off Gallery view**. Drag a card to move its row in the file (one ⌘Z
+  puts it back); on a touch screen, hold a card for a moment to pick it up (a
+  swipe scrolls, a tap opens it). Dragging is off while sorted, and with a
+  filter on, rows it hides keep their places. Right-click a card for Open,
+  **Duplicate card** (a copy just below it, opened) and **Delete card**.
   **+ New card** adds an empty row at the end of the file and opens it.
 - **Card popup**: click a card to see every field, larger; ← and → go to the
   previous and next card, Esc closes. Click a value to edit it with the
@@ -50,22 +59,24 @@ YAML is shown.
   the CSV, undo with ⌘Z, and the table, summaries and formulas follow. With a
   main content column, the popup reads like a document: that column rendered
   on the left with an Edit button for its source (⌘Enter saves), the other
-  fields in a sidebar.
+  fields in a sidebar. Text boxes grow to fit their whole value; a long card
+  scrolls as one page. **Delete card**, at the bottom, deletes the row without
+  asking (a note offers Undo, and ⌘Z works too) and goes on to the next card.
 - **Last tab**: each file opens on the tab (Table, Gallery or Text) last used
   on it, kept with its view, in CSVY and, for server files, per path. A file
   with none opens on the tab last used on any file; Gallery falls back to
   Table when the file's Gallery view is off.
-- **Toolbar** on one line: Open file, Download, Copy as, Undo ↶ / Redo ↷,
-  Hide columns, Filter, SQL reports, Formulas, Review suggestions, the Sorted
-  by chip, the quick filter box (it widens while in use), Row height, Text size
-  and a "⋯" (More options) menu with Header row, Gallery view and Delimiter.
-  The Gallery tab has the same toolbar, with Customize cards. A dot on "⋯"
-  says the delimiter was set by hand or Header row differs from what the first
-  row looks like. In a narrow window, items that don't fit move into "⋯"
-  instead of wrapping, the rightmost first and Row height and Text size last.
+- **Toolbar** on one line: on the left Open file, Download, Copy as, Undo /
+  Redo, Hide columns, Filter, SQL reports, Formulas, Review suggestions and the
+  Sorted by chip; on the right the quick filter box (it widens while in use),
+  Row height, Text size and a "⋯ More" menu with Header row, Gallery view and
+  Delimiter. A dot on "⋯ More" says the delimiter was set by hand or Header
+  row differs from what the first row looks like. In a narrow window, items
+  that don't fit move into "⋯ More" instead of wrapping: the left side's menus
+  first, the rightmost first, and Row height and Text size last.
 - **Zoom** the grid's text from 70% to 200% with − / + in the toolbar (click
-  the percentage to reset). Only the table scales; the rest of the page stays
-  as it is. The level is remembered.
+  the percentage to reset). Only the table, and in the Gallery the cards,
+  scale; the rest of the page stays as it is. The level is remembered.
 - **Editing** like a spreadsheet: click to select, then type, press Enter or
   double-click to edit. Enter saves, Shift+Enter adds a line break, Escape
   cancels. Delete clears the selection; copy and paste work on ranges; ⌘Z / ⌘Y
@@ -391,7 +402,8 @@ YAML is shown.
   While connected, "Open file…" opens a dialog with two tabs: **Work on a file
   from server** (the default) lists the server's `.csv` and `.csvy` files as a
   tree of folders, with a search that filters as you type and opens the folders
-  with matches, and the last 5 server files you opened at the top; **Work on a
+  with matches, and the last 5 server files you opened at the top (CSV and
+  CSVY files and folders each with their icon); **Work on a
   local file** opens, takes a drop or pastes as before (disconnected, the
   button reads "Open local file…"). **New file…** asks for a folder, a name and
   CSV (just the data, readable by any tool; view settings stay in this
@@ -413,7 +425,11 @@ YAML is shown.
   below doesn't apply to it. While connected the Download menu has **Save to
   server…**: pick a folder, name and CSV or CSVY, and the open file is
   uploaded (overwriting an existing file only after asking) and autosaves
-  there from then on.
+  there from then on. With a server file open it reads **Save a copy to
+  server…** instead: the copy starts in the same folder as "<name> copy" in
+  the file's own format, can't go over the open file, and is uploaded as the
+  file is now; you stay on the original, and the note after saving has an
+  **Open the copy** button that switches to it (autosaving there).
 - **Light and dark themes**, as in jsonhaus and pelehaus, switched with a
   two-state toggle. Until you pick one, the operating system's preference
   chooses at start; your pick is remembered and applied before first paint,
@@ -499,7 +515,7 @@ src/
     CsvTable.vue            the Tabulator table: editors, chips, Markdown, typed and formula columns, invalid cells, menus, rename, move, freeze, filter, zoom, visibility, row ticks and drag; the gallery's way in
     GalleryView.vue         the Gallery tab: cards, card drag, + New card, ⌘Z
     CardPopup.vue           an opened card: every field, edited with the table's editors; ← / →; the Markdown reader
-    CustomizeCards.vue      the Customize cards dropdown: title, fields and their order, main content
+    CustomizeCards.vue      Customize cards (from the Gallery menu): title, fields and their order, main content
     ChipSettings.vue        the Chip settings dialog: single/multi-select, dictionary
     FieldTypeDialog.vue     the Field type dialog: types by family in a sidebar, format, what applying it changes
     SuggestionsDialog.vue   the Review suggestions dialog: suggested types per column, apply or dismiss
@@ -509,7 +525,7 @@ src/
     DownloadMenu.vue        the Download and Copy as dropdowns: one item per option (App.vue's DOWNLOADS, COPIES), each with a note
     ServerConnect.vue       the Connect to your server button and form, in the bottom-right corner; Disconnect
     OpenDialog.vue          the Open file dialog while connected: the server's file tree, search and recent files; local file
-    ServerPathDialog.vue    New file and Save to server…: folder, name, CSV or CSVY, overwrite check
+    ServerPathDialog.vue    New file, Save to server… and Save a copy: folder, name, CSV or CSVY, overwrite check
     ConflictDialog.vue      a server file changed there and here: keep mine or load the server's version
     FilterMenu.vue          the Filter dropdown: column conditions joined by AND / OR
     TextPane.vue            Text tab toolbar around the editor; CSV / YAML sub-tabs for CSVY

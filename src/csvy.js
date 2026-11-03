@@ -46,8 +46,9 @@ export function toMeta({ filter = '', rules = [], columns: c = {}, reports = [],
     // SQL reports, in the order the menu lists them.
     reports: reports.map(({ title, query }) => ({ title, query })),
     // Gallery view: on or off, the cards' title column, the fields they show in order (null: every
-    // visible column) and the Markdown column an opened card shows as its main content.
-    gallery: { enabled: !!g?.on, title: g?.title ?? null, fields: g?.fields ?? null, mainContent: g?.main ?? null },
+    // visible column), the Markdown column an opened card shows as its main content, and the cards' width:
+    // small, medium or large.
+    gallery: { enabled: !!g?.on, title: g?.title ?? null, fields: g?.fields ?? null, mainContent: g?.main ?? null, cardSize: g?.size ?? 'medium' },
     // The tab last used on the file: table, gallery or text.
     tab,
   }
@@ -67,7 +68,7 @@ export function fromMeta(m) {
       filter: m.quickFilter,
       reports: list(m.reports),
       gallery: isMap(m.gallery)
-        ? { on: m.gallery.enabled, title: m.gallery.title, fields: m.gallery.fields, main: m.gallery.mainContent }
+        ? { on: m.gallery.enabled, title: m.gallery.title, fields: m.gallery.fields, main: m.gallery.mainContent, size: m.gallery.cardSize }
         : null,
       tab: m.tab,
       rules: list(m.filters),

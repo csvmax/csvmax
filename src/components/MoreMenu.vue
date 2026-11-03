@@ -1,11 +1,15 @@
 <script setup>
 import { ref, nextTick, onMounted, onUnmounted } from 'vue'
+import { Icon } from '../icons.js'
 
-// The toolbar's "⋯" (More options) menu, at its right end. Its items are the default slot, so each is
+// The menu at the toolbar's right end: "⋯ More" (More options) in the Table tab, Gallery in the Gallery tab. Its items are the default slot, so each is
 // written where its state lives (App.vue): a settings row is a .more-item, a checkbox one a button with
 // role="menuitemcheckbox" and a .check inside. The panel stays in the page while closed (v-show), so
 // toolbar items that don't fit can be teleported into its #toolbar-overflow part (see App.vue fitBar).
 defineProps({
+  // The button's text; with dots it starts with "⋯", else it ends with a caret like the other menus.
+  label: { type: String, default: 'More' },
+  dots: { type: Boolean, default: true },
   // A small dot on the button: something in the menu differs from how it starts.
   dot: Boolean,
   dotTitle: { type: String, default: '' },
@@ -47,13 +51,15 @@ defineExpose({ close })
       :class="{ on: open }"
       aria-haspopup="true"
       :aria-expanded="open"
-      aria-label="More options"
-      :title="dot && dotTitle ? `More options — ${dotTitle}` : 'More options'"
+      :title="dots ? (dot && dotTitle ? `More options — ${dotTitle}` : 'More options') : `${label} options`"
       @click="toggle"
     >
-      <span class="dots" aria-hidden="true">⋯</span><span v-if="dot" class="dot" />
+      <span v-if="dots" class="dots" aria-hidden="true">⋯</span>{{ label }}<Icon v-if="!dots" name="chevron-down" class="caret" /><span
+        v-if="dot"
+        class="dot"
+      />
     </button>
-    <div v-show="open" class="more-panel" role="group" aria-label="More options">
+    <div v-show="open" class="more-panel" role="group" :aria-label="dots ? 'More options' : `${label} options`">
       <div id="toolbar-overflow" class="overflow" :class="{ some: overflowing }" />
       <slot :close="close" />
     </div>
@@ -64,20 +70,22 @@ defineExpose({ close })
 .more { position: relative; flex: none; }
 .more-trigger {
   position: relative;
-  display: grid;
-  place-items: center;
-  width: 34px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   height: 28px;
-  padding: 0;
+  padding: 0 12px 0 8px;
   border: none;
   background: transparent;
+  white-space: nowrap;
 }
 .more-trigger:hover, .more-trigger.on { background: var(--hover); }
-.dots { font-size: 20px; line-height: 1; }
+.dots { font-size: 20px; line-height: 1; margin-top: -3px; }
+.caret { font-size: 14px; }
 .dot {
   position: absolute;
   top: 3px;
-  right: 4px;
+  right: 3px;
   width: 7px;
   height: 7px;
   border-radius: 50%;

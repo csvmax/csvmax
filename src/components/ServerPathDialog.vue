@@ -2,22 +2,27 @@
 import { ref, computed, onMounted } from 'vue'
 import { host, listFiles, keyProblem } from '../server.js'
 import ComboBox from './ComboBox.vue'
+import { NO_FILL } from '../pickers.js'
 
 const props = defineProps({
-  // 'new' for New file (an existing key is refused), 'save' for Save to server… (an existing key is overwritten after asking).
+  // 'new' for New file (an existing key is refused), 'save' for Save to server… and 'copy' for Save a copy to server…
+  // (an existing key is overwritten after asking; a copy never goes over the open file, current).
   mode: { type: String, default: 'new' },
   // The name to start from, without its extension, and whether CSVY is picked at first.
   name: { type: String, default: '' },
   csvy: Boolean,
+  // Save a copy: the open server file's key. The copy starts in its folder as "<name> copy", in its format.
+  current: { type: String, default: '' },
   // async (key, csvy): creates or uploads the file; what it throws shows in the dialog.
   action: { type: Function, required: true },
 })
 const emit = defineEmits(['close'])
 
 const dialog = ref(null)
-const folder = ref('')
-const base = ref(props.name)
-const format = ref(props.csvy ? 'csvy' : 'csv')
+const [, startDir = '', startName = '', startExt = ''] = props.current.match(/^(?:(.*)\/)?(.*?)(?:\.(csvy?))?$/i) ?? []
+const folder = ref(props.current ? startDir : '')
+const base = ref(props.current ? `${startName} copy` : props.name)
+const format = ref(props.current ? (startExt.toLowerCase() === 'csvy' ? 'csvy' : 'csv') : props.csvy ? 'csvy' : 'csv')
 const files = ref([])
 const error = ref('')
 const busy = ref(false)
@@ -35,6 +40,8 @@ async function submit() {
   error.value = ''
   const problem = keyProblem(key.value)
   if (problem) return (error.value = problem)
+  if (props.current && key.value === props.current)
+    return (error.value = `${key.value} is the file you are editing. Pick another name for the copy.`)
   busy.value = true
   try {
     files.value = await listFiles()
@@ -67,12 +74,13 @@ onMounted(async () => {
 <template>
   <dialog ref="dialog" class="path-dialog" aria-labelledby="path-title" @close="emit('close')" @pointerdown.self="dialog.close()">
     <form @submit.prevent="submit">
-      <h2 id="path-title">{{ mode === 'new' ? 'New file on the server' : 'Save to server' }}</h2>
+      <h2 id="path-title">{{ { new: 'New file on the server', save: 'Save to server', copy: 'Save a copy to server' }[mode] }}</h2>
       <div class="field">
         <label for="path-folder">Folder</label>
         <ComboBox
           v-model="folder"
           input-id="path-folder"
+          v-bind="NO_FILL"
           :options="folders"
           placeholder="top level, or a/b"
           @update:model-value="confirming = ''"
@@ -81,7 +89,7 @@ onMounted(async () => {
       </div>
       <label class="field">
         <span>Name</span>
-        <input v-model="base" required spellcheck="false" autofocus @input="confirming = ''" />
+        <input v-model="base" required spellcheck="false" autofocus v-bind="NO_FILL" @input="confirming = ''" />
       </label>
       <fieldset class="formats">
         <legend>Format</legend>
@@ -103,11 +111,12 @@ onMounted(async () => {
       </p>
       <p v-if="error" class="error" role="alert"><span class="dot" />{{ error }}</p>
       <p v-if="mode === 'new'" class="note">The file starts empty. It is created on the server with your first edit, and saves there as you edit.</p>
+      <p v-else-if="mode === 'copy'" class="note">The copy is uploaded as this file is now. You keep editing {{ current }}.</p>
       <p v-else class="note">From now on this file saves to the server as you edit.</p>
       <div class="actions">
         <button type="button" @click="dialog.close()">Cancel</button>
         <button type="submit" class="primary" :disabled="busy">
-          {{ confirming ? 'Overwrite' : mode === 'new' ? 'Create' : 'Save to server' }}
+          {{ confirming ? 'Overwrite' : { new: 'Create', save: 'Save to server', copy: 'Save copy' }[mode] }}
         </button>
       </div>
     </form>

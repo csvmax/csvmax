@@ -62,10 +62,7 @@ Remove an item when it is fixed; add new ones as they come up.
 
 ## Gallery view
 
-- Card drag works with a mouse or pen; touch scrolls instead of dragging.
-- Only the first 200 cards are drawn at first; more come as you scroll, and
-  every change redraws the drawn ones (fine for thousands of rows, slow for
-  very large files).
+- Text size changes the cards but not the popup.
 - Customize cards keeps the order of the fields that are shown; hidden ones go
   back to table order, and a column added later isn't on cards until ticked.
 - An edit in the popup doesn't re-run filters (as in the table): a card that

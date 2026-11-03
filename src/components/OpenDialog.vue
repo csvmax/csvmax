@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { host, listFiles, recentFiles, isTable } from '../server.js'
+import { host, listFiles, recentFiles, isTable, isCsvy } from '../server.js'
+import { Icon } from '../icons.js'
 
 const emit = defineEmits(['open-server', 'new', 'pick-local', 'drop-local', 'paste', 'close'])
 
@@ -107,7 +108,7 @@ onMounted(() => {
           <section v-if="recent.length && !query.trim()" class="recent" aria-label="Recent">
             <h3>Recent</h3>
             <button v-for="k in recent" :key="k" class="row file" @click="pick('open-server', k)">
-              <span class="icon file-icon" /><span class="name">{{ k }}</span>
+              <Icon :name="isCsvy(k) ? 'file-csvy' : 'file-csv'" class="kind" /><span class="name">{{ k }}</span>
               <span class="meta">{{ when(byKey.get(k).uploaded) }}</span>
             </button>
           </section>
@@ -124,7 +125,7 @@ onMounted(() => {
               @click="r.type === 'folder' ? toggle(r.path) : pick('open-server', r.path)"
             >
               <span class="caret" :class="{ open: r.open, none: r.type !== 'folder' }" />
-              <span class="icon" :class="r.type === 'folder' ? 'folder-icon' : 'file-icon'" />
+              <Icon :name="r.type === 'folder' ? 'folder' : isCsvy(r.path) ? 'file-csvy' : 'file-csv'" class="kind" :class="r.type" />
               <span class="name">{{ r.name }}</span>
               <span v-if="r.file" class="meta">{{ size(r.file.size) }} · {{ when(r.file.uploaded) }}</span>
             </button>
@@ -220,9 +221,10 @@ button { border: none; background: transparent; color: var(--ink); font: inherit
 .caret.open { transform: rotate(90deg); }
 .caret.none { visibility: hidden; }
 .recent .row { padding-left: 10px; }
-.icon { flex: none; width: 12px; height: 12px; }
-.folder-icon { background: var(--yellow); clip-path: polygon(0 10%, 40% 10%, 50% 25%, 100% 25%, 100% 100%, 0 100%); }
-.file-icon { border: 1.5px solid var(--blue); width: 10px; }
+/* File and folder icons (icons.js), centred on the name's line by the row's align-items. */
+.kind { font-size: 16px; color: var(--muted-2); }
+.kind.folder { color: var(--ink); }
+.kind.folder :deep(path) { fill: var(--yellow); }
 .muted { margin: 4px 0; color: var(--muted-2); font-size: 13px; }
 .error { display: flex; align-items: center; gap: 8px; margin: 4px 0; color: var(--red); font-size: 13px; }
 .dot { flex: none; width: 10px; height: 10px; background: var(--red); }

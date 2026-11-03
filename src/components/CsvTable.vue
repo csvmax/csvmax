@@ -3007,6 +3007,18 @@ const galleryApi = {
     if (!table || sorted) return
     moveRows([row], table.rowManager.getRows('active'), target)
   },
+  /** Delete a card's row: one ⌘Z puts it back in its place. */
+  delete(row) {
+    if (table && table.rowManager.rows.includes(row)) table.deleteRow(row.getComponent())
+  },
+  /** A copy of a row's cells just below it in the file (one ⌘Z); the copy's row. */
+  async duplicate(row) {
+    if (!table || !ready || !table.rowManager.rows.includes(row)) return null
+    const data = Object.fromEntries(csvFields().map((f) => [f, row.data[f] ?? '']))
+    const copy = await table.addRow(data, false, row.getComponent())
+    resortSoon()
+    return copy._getSelf()
+  },
   /** "+ New card": an empty row at the end of the file (one ⌘Z), kept shown and last until its first edit. */
   async add() {
     if (!table || !ready) return null

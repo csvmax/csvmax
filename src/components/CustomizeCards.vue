@@ -1,7 +1,8 @@
 <script setup>
-import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { NO_FILL } from '../pickers.js'
 
-// The Gallery tab's "Customize cards": the column every card has as its title,
+// The Gallery menu's "Customize cards…", a panel under it: the column every card has as its title,
 // which fields a card shows and in what order (drag the grips), and a Markdown
 // column to show as the main content of an opened card. Changes go up by
 // column name, as App keeps them: { title, fields, main }.
@@ -11,9 +12,8 @@ const props = defineProps({
   // { title, fields, main } as fields, as the gallery shows them now.
   settings: { type: Object, required: true },
 })
-const emit = defineEmits(['update'])
+const emit = defineEmits(['update', 'close'])
 
-const open = ref(false)
 const root = ref(null)
 // Fields in the order a drag shows them, before it drops; null otherwise.
 const dragOrder = ref(null)
@@ -47,25 +47,21 @@ function setTitle(field) {
 const showAll = () => setFields(items.value.map((i) => i.c.field))
 const hideAll = () => setFields([])
 
-async function toggleOpen() {
-  open.value = !open.value
-  if (open.value) {
-    await nextTick()
-    root.value?.querySelector('.panel select')?.focus()
-  }
-}
 function onKeydown(e) {
-  if (e.key === 'Escape' && open.value) {
+  if (e.key === 'Escape') {
     e.preventDefault()
     e.stopPropagation()
-    open.value = false
-    root.value?.querySelector('.trigger')?.focus()
+    emit('close')
+    root.value?.parentElement?.querySelector('.more-trigger')?.focus()
   }
 }
 const outside = (e) => {
-  if (open.value && !root.value?.contains(e.target)) open.value = false
+  if (!root.value?.contains(e.target)) emit('close')
 }
-onMounted(() => document.addEventListener('pointerdown', outside))
+onMounted(() => {
+  document.addEventListener('pointerdown', outside)
+  root.value?.querySelector('select')?.focus()
+})
 onUnmounted(() => {
   document.removeEventListener('pointerdown', outside)
   endDrag()
@@ -110,26 +106,17 @@ function endDrag() {
 
 <template>
   <div ref="root" class="customize" @keydown="onKeydown">
-    <button
-      class="trigger"
-      :class="{ on: open }"
-      aria-haspopup="true"
-      :aria-expanded="open"
-      title="Choose each card's title, its fields and the main content"
-      @click="toggleOpen"
-    >
-      Customize cards<span class="caret" />
-    </button>
-    <div v-if="open" class="panel" role="group" aria-label="Customize cards">
+    <div class="panel" role="dialog" aria-label="Customize cards">
+      <div class="head">Customize cards</div>
       <label class="pick">
         <span>Title</span>
-        <select :value="settings.title ?? ''" @change="setTitle($event.target.value)">
+        <select :value="settings.title ?? ''" v-bind="NO_FILL" @change="setTitle($event.target.value)">
           <option v-for="c in columns" :key="c.field" :value="c.field">{{ label(c) }}</option>
         </select>
       </label>
       <label class="pick" :title="markdownColumns.length ? 'An opened card shows this Markdown column as a document, with the other fields beside it' : 'Render a column as Markdown to use it here'">
         <span>Show as main content</span>
-        <select :value="settings.main ?? ''" :disabled="!markdownColumns.length" @change="emit('update', { main: byField.get($event.target.value)?.title ?? null })">
+        <select :value="settings.main ?? ''" v-bind="NO_FILL" :disabled="!markdownColumns.length" @change="emit('update', { main: byField.get($event.target.value)?.title ?? null })">
           <option value="">None</option>
           <option v-for="c in markdownColumns" :key="c.field" :value="c.field">{{ label(c) }}</option>
         </select>
@@ -161,22 +148,10 @@ function endDrag() {
 </template>
 
 <style scoped>
-.customize { position: relative; }
-.trigger {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 10px;
-  border: none;
-  background: transparent;
-  white-space: nowrap;
-}
-.trigger:hover, .trigger.on { background: var(--hover); }
-.caret { width: 9px; height: 7px; background: currentColor; clip-path: polygon(0 0, 100% 0, 50% 100%); }
 .panel {
   position: absolute;
   top: calc(100% + 6px);
-  left: 0;
+  right: 0;
   z-index: 30;
   display: flex;
   flex-direction: column;
@@ -186,6 +161,7 @@ function endDrag() {
   background: var(--surface);
   font-size: 13px;
 }
+.head { padding: 2px 14px 8px; font-weight: 600; }
 .pick { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 14px; }
 .pick > span { font-weight: 600; white-space: nowrap; }
 .pick select {

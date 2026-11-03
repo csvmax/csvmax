@@ -21,6 +21,7 @@ import { fieldType } from './types.js'
 import { isSummary } from './summary.js'
 import { splitFrontMatter, toMeta, fromMeta, readYaml, writeCsvy } from './csvy.js'
 import * as server from './server.js'
+import { Icon } from './icons.js'
 
 // Loaded with its SQL engine the first time it opens.
 const SqlDialog = defineAsyncComponent(() => import('./components/SqlDialog.vue'))
@@ -50,6 +51,12 @@ const ROW_HEIGHTS = [
   { label: 'Short', lines: 1, title: 'Short rows — one line per cell' },
   { label: 'Medium', lines: 3, title: 'Medium rows — wrap long text, up to 3 lines' },
   { label: 'Tall', lines: 10, title: 'Tall rows — wrap long text, up to 10 lines' },
+]
+// Gallery card widths: the narrowest a card gets at 100% text size; columns fill the rest.
+const CARD_SIZES = [
+  { id: 'small', label: 'Small', width: 190 },
+  { id: 'medium', label: 'Medium', width: 240 },
+  { id: 'large', label: 'Large', width: 320 },
 ]
 // Above this, keep it in memory only — localStorage quota is ~5MB and a write
 // that throws would lose the document that is already there.
@@ -100,12 +107,14 @@ function validView(v) {
     // The tab last used on this file, or null for none yet. Older views have none.
     tab: TABS.includes(v.tab) ? v.tab : null,
     // Gallery view: on, the cards' title column, the fields they show in order (null: every visible
-    // column) and a Markdown column as an opened card's main content; all by name. Older views have none.
+    // column), a Markdown column as an opened card's main content, all by name, and the cards' width
+    // (CARD_SIZES). Older views have none.
     gallery: {
       on: v.gallery?.on === true,
       title: str(v.gallery?.title) ? v.gallery.title : null,
       fields: Array.isArray(v.gallery?.fields) ? v.gallery.fields.filter(str) : null,
       main: str(v.gallery?.main) ? v.gallery.main : null,
+      size: CARD_SIZES.some((c) => c.id === v.gallery?.size) ? v.gallery.size : 'medium',
     },
     // [{ title, query }] in the order the SQL reports menu lists them. Older views have none.
     reports: list(v.reports)
@@ -180,7 +189,7 @@ function tabFor(view) {
 }
 const tab = ref(tabFor(savedView))
 // The open file's Gallery view settings (see validView).
-const NO_GALLERY = { on: false, title: null, fields: null, main: null }
+const NO_GALLERY = { on: false, title: null, fields: null, main: null, size: 'medium' }
 const gallery = ref(savedView.gallery ?? NO_GALLERY)
 // Bumped whenever the table's rows or how they show changed (CsvTable's rows event): the gallery reads them again.
 const galleryTick = ref(0)
@@ -352,6 +361,12 @@ function setGallery(on) {
   else if (tab.value === 'gallery') showTab('table')
 }
 const updateGallery = (patch) => (gallery.value = { ...gallery.value, ...patch })
+const inGallery = computed(() => tab.value === 'gallery')
+const cardSize = computed(() => gallery.value.size ?? 'medium')
+const cardWidth = computed(() => CARD_SIZES.find((c) => c.id === cardSize.value).width)
+// Customize cards, opened from the Gallery menu.
+const customizing = ref(false)
+watch(inGallery, (on) => on || (customizing.value = false))
 
 function onView(view) {
   columnView = view
@@ -482,10 +497,18 @@ const SAVE_TO_SERVER = {
   title: 'Save to server…',
   note: 'Upload this file to your server as CSV or CSVY, and keep saving it there as you edit.',
 }
-const downloads = computed(() => (server.connection.value ? [...DOWNLOADS, SAVE_TO_SERVER] : DOWNLOADS))
+// With a server file open, it uploads a copy instead: the open file stays the one being edited.
+const SAVE_COPY = {
+  id: 'server',
+  title: 'Save a copy to server…',
+  note: 'Upload a copy under a new name. You keep editing this file.',
+}
+const downloads = computed(() =>
+  server.connection.value ? [...DOWNLOADS, serverKey.value ? SAVE_COPY : SAVE_TO_SERVER] : DOWNLOADS
+)
 
 async function download(id) {
-  if (id === 'server') return (pathDialog.value = 'save')
+  if (id === 'server') return (pathDialog.value = serverKey.value ? 'copy' : 'save')
   flushTable()
   const tsv = dialect.value.delimiter === '\t'
   const [, base = 'data', own] = name.value.match(/^(.+?)(\.[^.]*)?$/) ?? []
@@ -584,12 +607,17 @@ const settingsNote = computed(() =>
 )
 
 // --- Toolbar fit ---------------------------------------------------------
-// The toolbar stays on one line: when it doesn't fit, its items move into the "⋯" menu (Teleport), in this
-// order, the rightmost menus first and Row height and Text size last, and come back when there is room again.
-const OVERFLOW = ['review', 'formulas', 'reports', 'filter', 'columns', 'copy', 'download', 'rows', 'zoom']
+// The toolbar stays on one line: when it doesn't fit, its items move into the menu at its right end ("⋯ More",
+// or Gallery) by Teleport, in this order: the left side's menus first, rightmost first, then Row height and Text
+// size, and come back when there is room again. The Gallery tab has fewer items.
+const OVERFLOW = {
+  table: ['review', 'formulas', 'reports', 'filter', 'columns', 'copy', 'download', 'rows', 'zoom'],
+  gallery: ['filter', 'zoom'],
+}
+const overflow = computed(() => OVERFLOW[inGallery.value ? 'gallery' : 'table'])
 const bar = ref(null)
 const movedCount = ref(0)
-const moved = computed(() => new Set(OVERFLOW.slice(0, movedCount.value)))
+const moved = computed(() => new Set(overflow.value.slice(0, movedCount.value)))
 let fitting = false
 async function fitBar() {
   const el = bar.value
@@ -597,7 +625,7 @@ async function fitBar() {
   fitting = true
   movedCount.value = 0
   await nextTick()
-  while (movedCount.value < OVERFLOW.length && el.scrollWidth > el.clientWidth) {
+  while (movedCount.value < overflow.value.length && el.scrollWidth > el.clientWidth) {
     movedCount.value++
     await nextTick()
   }
@@ -703,11 +731,13 @@ const saveState = ref('saved')
 const saveError = ref('')
 // For a moment after a newer version was loaded.
 const serverNote = ref('')
+// The key of a copy just saved (Save a copy to server…), for the note's "Open the copy"; '' otherwise.
+const copyKey = ref('')
 // What the page is blocked for while a server file opens or a newer version loads; '' when it isn't.
 const busy = ref('')
 // { entry, content } of the server's version while asking whether to keep it or the edits here.
 const conflict = shallowRef(null)
-// Which dialog is open: the Open file one, and 'new' or 'save' for the server path one.
+// Which dialog is open: the Open file one, and 'new', 'save' or 'copy' for the server path one.
 const openDialog = ref(false)
 const pathDialog = ref('')
 // The server's { size, uploaded } and text as last loaded or saved, and what was last loaded or saved (baseline):
@@ -877,6 +907,7 @@ async function pull(change) {
   } finally {
     busy.value = ''
   }
+  copyKey.value = ''
   serverNote.value = 'Loaded a newer version from the server.'
   clearTimeout(noteTimer)
   noteTimer = setTimeout(() => (serverNote.value = ''), 6000)
@@ -940,6 +971,22 @@ async function saveToServer(key, asCsvy) {
   server.addRecent(key)
   saveView()
   persist()
+}
+
+/** Save a copy to server…: upload the open server file as it is now to key, as CSV or CSVY; this one stays open. */
+async function saveCopy(key, asCsvy) {
+  flushTable()
+  await server.writeFile(key, asCsvy ? await writeCsvy(meta.value, text.value) : text.value)
+  server.addRecent(key)
+  copyKey.value = key
+  serverNote.value = `Saved a copy as ${key}.`
+  clearTimeout(noteTimer)
+  noteTimer = setTimeout(() => (serverNote.value = copyKey.value = ''), 10000)
+}
+async function openCopy() {
+  const key = copyKey.value
+  serverNote.value = copyKey.value = ''
+  await openServerFile(key)
 }
 
 /** Disconnect: forget the server, and close a file open from it. */
@@ -1058,28 +1105,25 @@ if (serverKey.value) reopenServerFile()
 
     <main v-show="tab !== 'text'" class="viewer" :inert="!!busy">
       <div ref="bar" class="bar">
+        <!-- Left: the file and its menus; they move into the right end's menu first when the bar runs out of room. -->
         <button @click="openPicker">{{ openLabel }}</button>
-        <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('download')">
-          <div class="tb" :class="{ 'in-menu': moved.has('download') }">
-            <DownloadMenu :options="downloads" :disabled="!doc" @pick="download" />
-          </div>
-        </Teleport>
-        <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('copy')">
-          <div class="tb" :class="{ 'in-menu': moved.has('copy') }">
-            <DownloadMenu label="Copy as" :status="copied" :options="COPIES" :disabled="!doc" @pick="copyAs" />
-          </div>
-        </Teleport>
-        <CustomizeCards
-          v-if="tab === 'gallery' && doc"
-          :columns="cardColumns"
-          :settings="cardSettings"
-          @update="updateGallery"
-        />
+        <template v-if="!inGallery">
+          <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('download')">
+            <div class="tb" :class="{ 'in-menu': moved.has('download') }">
+              <DownloadMenu :options="downloads" :disabled="!doc" @pick="download" />
+            </div>
+          </Teleport>
+          <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('copy')">
+            <div class="tb" :class="{ 'in-menu': moved.has('copy') }">
+              <DownloadMenu label="Copy as" :status="copied" :options="COPIES" :disabled="!doc" @pick="copyAs" />
+            </div>
+          </Teleport>
+        </template>
         <span class="div" />
-        <button class="icon" :disabled="!doc" title="Undo (⌘Z)" aria-label="Undo" @click="table.undo()">↶</button>
-        <button class="icon" :disabled="!doc" title="Redo (⌘Y)" aria-label="Redo" @click="table.redo()">↷</button>
+        <button class="tool-icon" :disabled="!doc" title="Undo (⌘Z)" aria-label="Undo" @click="table.undo()"><Icon name="undo" /></button>
+        <button class="tool-icon" :disabled="!doc" title="Redo (⌘Y)" aria-label="Redo" @click="table.redo()"><Icon name="redo" /></button>
         <span class="div" />
-        <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('columns')">
+        <Teleport v-if="!inGallery" defer to="#toolbar-overflow" :disabled="!moved.has('columns')">
           <div class="tb" :class="{ 'in-menu': moved.has('columns') }">
             <ColumnsMenu
               :columns="columns"
@@ -1093,59 +1137,62 @@ if (serverKey.value) reopenServerFile()
             <FilterMenu v-model:rules="rules" :columns="columns" :values="(field) => table.columnValues(field)" />
           </div>
         </Teleport>
-        <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('reports')">
-          <div class="tb" :class="{ 'in-menu': moved.has('reports') }">
-            <ReportsMenu
-              :reports="reports"
-              :disabled="!doc"
-              :columns="sqlColumns"
-              @open="openReport"
-              @new="openReport(null)"
-              @delete="(i) => reports.splice(i, 1)"
-              @move="moveReport"
-            />
-          </div>
-        </Teleport>
-        <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('formulas')">
-          <div class="tb" :class="{ 'in-menu': moved.has('formulas') }">
-            <FormulasMenu
-              :formulas="formulaList"
-              :disabled="!doc"
-              :columns="() => table.promptColumns()"
-              @edit="(field) => table.editFormula(field)"
-              @delete="(field) => table.deleteFormula(field)"
-              @add="table.addFormula()"
-            />
-          </div>
-        </Teleport>
-        <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('review')">
-          <div v-if="doc && suggestionCount" class="tb" :class="{ 'in-menu': moved.has('review') }">
-            <button
-              class="suggest"
-              title="Text columns that look like numbers, dates or times: give them a type"
-              @click="table.reviewSuggestions()"
-            >
-              Review suggestions ({{ suggestionCount }})
-            </button>
-          </div>
-        </Teleport>
-        <div class="spacer" />
+        <template v-if="!inGallery">
+          <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('reports')">
+            <div class="tb" :class="{ 'in-menu': moved.has('reports') }">
+              <ReportsMenu
+                :reports="reports"
+                :disabled="!doc"
+                :columns="sqlColumns"
+                @open="openReport"
+                @new="openReport(null)"
+                @delete="(i) => reports.splice(i, 1)"
+                @move="moveReport"
+              />
+            </div>
+          </Teleport>
+          <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('formulas')">
+            <div class="tb" :class="{ 'in-menu': moved.has('formulas') }">
+              <FormulasMenu
+                :formulas="formulaList"
+                :disabled="!doc"
+                :columns="() => table.promptColumns()"
+                @edit="(field) => table.editFormula(field)"
+                @delete="(field) => table.deleteFormula(field)"
+                @add="table.addFormula()"
+              />
+            </div>
+          </Teleport>
+          <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('review')">
+            <div v-if="doc && suggestionCount" class="tb" :class="{ 'in-menu': moved.has('review') }">
+              <button
+                class="suggest"
+                title="Text columns that look like numbers, dates or times: give them a type"
+                @click="table.reviewSuggestions()"
+              >
+                Review suggestions ({{ suggestionCount }})
+              </button>
+            </div>
+          </Teleport>
+        </template>
         <button v-if="sort" class="sorted" title="Clear sort and go back to file order" @click="table.clearSort()">
           Sorted by <strong>{{ sort.title || 'untitled' }}</strong>
           <span :class="sort.dir === 'asc' ? 'up' : 'down'" />
           <span class="x" aria-label="Clear sort" />
         </button>
+        <div class="spacer" />
+        <!-- Right: the quick filter, Row height and Text size, then the menu. -->
         <input
           v-model="filter"
           class="search"
           :class="{ filled: filter }"
           type="search"
-          placeholder="Filter rows…"
-          aria-label="Quick filter: rows where any cell contains"
+          placeholder="Quick filter"
+          aria-label="Quick filter"
           title="Quick filter: show rows where any cell contains this"
           :disabled="!doc"
         />
-        <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('rows')">
+        <Teleport v-if="!inGallery" defer to="#toolbar-overflow" :disabled="!moved.has('rows')">
           <div class="tb" :class="{ 'in-menu': moved.has('rows') }">
             <span class="caption">Row height</span>
             <div class="rows" role="radiogroup" aria-label="Row height">
@@ -1167,7 +1214,7 @@ if (serverKey.value) reopenServerFile()
         <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('zoom')">
           <div class="tb" :class="{ 'in-menu': moved.has('zoom') }">
             <span class="caption">Text size</span>
-            <div class="zoom" role="group" aria-label="Grid text size">
+            <div class="zoom" role="group" :aria-label="inGallery ? 'Card text size' : 'Grid text size'">
               <button title="Smaller text" aria-label="Smaller text" :disabled="zoom === ZOOMS[0]" @click="setZoom(-1)">
                 <span class="minus" />
               </button>
@@ -1178,37 +1225,85 @@ if (serverKey.value) reopenServerFile()
             </div>
           </div>
         </Teleport>
-        <MoreMenu :dot="!!settingsNote" :dot-title="settingsNote" :overflowing="movedCount > 0">
-          <!-- Menu items: a button with role="menuitemcheckbox" and a .check for an on/off setting, a .more-item label for a select. -->
-          <button
-            class="more-item"
-            role="menuitemcheckbox"
-            :aria-checked="header"
-            title="Use the first row as column names"
-            @click="setHeader(!header)"
+        <div class="menu-end">
+          <MoreMenu
+            :label="inGallery ? 'Gallery' : 'More'"
+            :dots="!inGallery"
+            :dot="!inGallery && !!settingsNote"
+            :dot-title="settingsNote"
+            :overflowing="movedCount > 0"
           >
-            <span class="check" :class="{ on: header }" />Header row
-            <span v-if="header !== detectedHeader" class="changed">{{ detectedHeader ? 'first row looks like names' : 'first row looks like data' }}</span>
-          </button>
-          <button
-            class="more-item"
-            role="menuitemcheckbox"
-            :aria-checked="gallery.on"
-            title="Show the rows as cards in a Gallery tab, for this file"
-            @click="setGallery(!gallery.on)"
-          >
-            <span class="check" :class="{ on: gallery.on }" />Gallery view
-          </button>
-          <label class="more-item">
-            <span>Delimiter</span>
-            <select :value="delimiter" @change="setDelimiter($event.target.value)">
-              <option v-for="d in DELIMITERS" :key="d.label" :value="d.value">
-                {{ d.value ? d.label : `Auto (${delimiterName(dialect.delimiter || ',')})` }}
-              </option>
-            </select>
-            <span v-if="delimiter" class="changed dot-mark" title="Set by hand" />
-          </label>
-        </MoreMenu>
+            <!-- Menu items: a button with role="menuitemcheckbox" and a .check for an on/off setting, a .more-item label for a select. -->
+            <template #default="{ close }">
+            <template v-if="inGallery">
+              <button
+                class="more-item"
+                title="Choose each card's title, its fields and the main content"
+                @click="close(), (customizing = true)"
+              >
+                Customize cards…
+              </button>
+              <div class="more-item">
+                <span>Card size</span>
+                <div class="sizes" role="radiogroup" aria-label="Card size">
+                  <button
+                    v-for="c in CARD_SIZES"
+                    :key="c.id"
+                    role="radio"
+                    :aria-checked="cardSize === c.id"
+                    :title="`${c.label} cards`"
+                    :class="{ on: cardSize === c.id }"
+                    @click="updateGallery({ size: c.id })"
+                  >
+                    {{ c.label }}
+                  </button>
+                </div>
+              </div>
+              <div class="sep" />
+              <button class="more-item" title="Hide the Gallery tab for this file and go back to the table" @click="close(), setGallery(false)">
+                Turn off Gallery view
+              </button>
+            </template>
+            <template v-else>
+              <button
+                class="more-item"
+                role="menuitemcheckbox"
+                :aria-checked="header"
+                title="Use the first row as column names"
+                @click="setHeader(!header)"
+              >
+                <span class="check" :class="{ on: header }" />Header row
+                <span v-if="header !== detectedHeader" class="changed">{{ detectedHeader ? 'first row looks like names' : 'first row looks like data' }}</span>
+              </button>
+              <button
+                class="more-item"
+                role="menuitemcheckbox"
+                :aria-checked="gallery.on"
+                title="Show the rows as cards in a Gallery tab, for this file"
+                @click="setGallery(!gallery.on)"
+              >
+                <span class="check" :class="{ on: gallery.on }" />Gallery view
+              </button>
+              <label class="more-item">
+                <span>Delimiter</span>
+                <select :value="delimiter" @change="setDelimiter($event.target.value)">
+                  <option v-for="d in DELIMITERS" :key="d.label" :value="d.value">
+                    {{ d.value ? d.label : `Auto (${delimiterName(dialect.delimiter || ',')})` }}
+                  </option>
+                </select>
+                <span v-if="delimiter" class="changed dot-mark" title="Set by hand" />
+              </label>
+            </template>
+            </template>
+          </MoreMenu>
+          <CustomizeCards
+            v-if="inGallery && doc && customizing"
+            :columns="cardColumns"
+            :settings="cardSettings"
+            @update="updateGallery"
+            @close="customizing = false"
+          />
+        </div>
       </div>
 
       <div class="body">
@@ -1230,7 +1325,14 @@ if (serverKey.value) reopenServerFile()
           @view="onView"
           @rows="galleryTick++"
         />
-        <GalleryView v-if="tab === 'gallery' && doc && table" :api="table.gallery" :tick="galleryTick" :settings="cardSettings" />
+        <GalleryView
+          v-if="tab === 'gallery' && doc && table"
+          :api="table.gallery"
+          :tick="galleryTick"
+          :settings="cardSettings"
+          :scale="zoom"
+          :width="cardWidth"
+        />
         <div v-if="!doc && serverKey" class="empty">
           <p class="lead"><span class="mono">{{ serverKey }}</span> is empty.</p>
           <p>Paste CSV text, or type it in the Text tab. It saves to the server as you edit.</p>
@@ -1272,7 +1374,9 @@ if (serverKey.value) reopenServerFile()
         <span v-if="name" class="meta name mono">{{ name }}</span>
         <span v-if="edited" class="meta edited"><span class="tri" />Edited</span>
       </template>
-      <span v-if="serverNote" class="server-note" role="status"><span class="tick" />{{ serverNote }}</span>
+      <span v-if="serverNote" class="server-note" role="status">
+        <span class="tick" />{{ serverNote }}<button v-if="copyKey" class="note-action" @click="openCopy">Open the copy</button>
+      </span>
       <div class="spacer" />
       <span v-if="doc && tab === 'table'" class="hint">Double-click or Enter to edit · Right-click for rows and columns</span>
       <span v-else-if="doc && tab === 'gallery'" class="hint">Click a card to open it · {{ sort ? 'Clear the sort to drag cards' : 'Drag to reorder' }}</span>
@@ -1306,7 +1410,8 @@ if (serverKey.value) reopenServerFile()
       :mode="pathDialog"
       :name="pathDialog === 'save' ? name.replace(/\.[^.]*$/, '') || 'data' : ''"
       :csvy="pathDialog === 'save' && csvy"
-      :action="pathDialog === 'save' ? saveToServer : createServerFile"
+      :current="pathDialog === 'copy' ? serverKey : ''"
+      :action="{ save: saveToServer, copy: saveCopy, new: createServerFile }[pathDialog]"
       @close="pathDialog = ''"
     />
     <ConflictDialog v-if="conflict" :name="serverKey" @keep="keepMine" @load="loadTheirs" />
@@ -1377,6 +1482,11 @@ header {
 }
 
 .bar {
+  /* Its own layer over the page body: its menus (z-index 20–30 inside it) open over the Gallery, which
+     covers the table with a z-index of its own. Without one, those menus and the gallery shared the page's
+     stacking context and the gallery, later in the page, painted over the ones with the same z-index. */
+  position: relative;
+  z-index: 30;
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
@@ -1386,6 +1496,8 @@ header {
   background: var(--bg);
 }
 .bar > *, .tb { flex: none; }
+/* Parts the left side from the quick filter, Row height, Text size and the menu at the right end. */
+.bar > .spacer { flex: 1; min-width: 0; }
 .bar button, .tb button {
   padding: 5px 8px;
   border: none;
@@ -1395,7 +1507,15 @@ header {
 .bar button:hover:not(:disabled), .tb button:hover:not(:disabled) { background: var(--hover); }
 .bar button:disabled, .tb button:disabled { color: var(--muted); cursor: default; }
 .bar :deep(.trigger) { padding: 5px 8px; gap: 7px; }
-.bar button.icon { min-width: 32px; padding: 3px 8px; font-size: 18px; line-height: 1; }
+.bar button.tool-icon { display: flex; align-items: center; justify-content: center; min-width: 32px; height: 28px; padding: 0 8px; font-size: 16px; }
+.menu-end { position: relative; display: flex; }
+.sizes { display: flex; border: 1px solid var(--edge); }
+.sizes button { padding: 3px 9px; border: none; background: transparent; font-size: 12.5px; }
+.sizes button + button { border-left: 1px solid var(--line); }
+.sizes button:hover:not(.on) { background: var(--hover); }
+.sizes button.on { background: var(--fill); color: var(--fill-ink); }
+.sep { height: 1px; margin: 4px 0; background: var(--line); }
+div.more-item > span:first-child { font-weight: 600; letter-spacing: 0.02em; margin-right: auto; }
 .tb button.suggest { display: flex; align-items: center; gap: 7px; }
 .tb button.suggest::before { content: ''; width: 8px; height: 8px; background: var(--yellow); }
 .div { flex: none; width: 1px; height: 18px; background: var(--edge); margin: 0 4px; }
@@ -1559,6 +1679,7 @@ button.more-item .changed::before { content: ''; display: inline-block; width: 7
 .save.error { color: var(--red); font-weight: 600; }
 .save.error .mark { border-radius: 0; background: var(--red); }
 .server-note { display: flex; align-items: center; gap: 8px; color: var(--blue); }
+.note-action { padding: 0; margin-left: 4px; border: none; background: none; color: var(--link); font: inherit; font-weight: 600; text-decoration: underline; }
 .empty .lead .mono { font-size: 16px; }
 .busy {
   position: absolute;
