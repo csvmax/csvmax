@@ -21,6 +21,8 @@ const props = defineProps({
   tick: { type: Number, default: 0 },
   // { title, fields, main } as columns' fields; see GalleryView.
   settings: { type: Object, required: true },
+  // The Gallery's text size: the whole popup is zoomed by it (--card-zoom).
+  scale: { type: Number, default: 1 },
 })
 const emit = defineEmits(['go', 'delete', 'close'])
 
@@ -186,7 +188,7 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
 
 <template>
   <Teleport to="body">
-    <div class="card-popup-backdrop" @mousedown.self="emit('close')">
+    <div class="card-popup-backdrop" :style="{ '--card-zoom': scale }" @mousedown.self="emit('close')">
       <div
         ref="dialog"
         class="card-popup"
@@ -289,10 +291,14 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
 
 <style scoped>
 .card-popup-backdrop {
+  /* The Gallery's text size, for the whole popup; the backdrop still fills the window. */
+  zoom: var(--card-zoom, 1);
   position: fixed;
   inset: 0;
   z-index: 9000;
   display: grid;
+  /* A row as tall as the window, so the popup's max-height of 100% holds and it scrolls inside. */
+  grid-template-rows: minmax(0, 1fr);
   place-items: center;
   padding: 24px;
   background: color-mix(in srgb, var(--bg) 60%, transparent);

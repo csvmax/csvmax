@@ -62,7 +62,8 @@ Remove an item when it is fixed; add new ones as they come up.
 
 ## Gallery view
 
-- Text size changes the cards but not the popup.
+- The card popup follows the Gallery's text size, but the date and time
+  pickers and chip lists it opens (placed on the page) stay at 100%.
 - Customize cards keeps the order of the fields that are shown; hidden ones go
   back to table order, and a column added later isn't on cards until ticked.
 - An edit in the popup doesn't re-run filters (as in the table): a card that
@@ -84,5 +85,5 @@ Remove an item when it is fixed; add new ones as they come up.
   rows where the grid wraps them.
 - "Trim and collapse inner spaces" also collapses spaces inside Markdown code
   blocks (indentation is kept).
-- Opening a CSVY file also sets header row, delimiter, zoom and row height,
-  which are global settings and carry over to the next plain CSV file.
+- Opening a CSVY file also sets header row, delimiter, both text sizes (Table
+  and Gallery) and row height, which are global settings and carry over to the next plain CSV file.

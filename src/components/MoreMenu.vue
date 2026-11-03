@@ -1,15 +1,11 @@
 <script setup>
 import { ref, nextTick, onMounted, onUnmounted } from 'vue'
-import { Icon } from '../icons.js'
 
-// The menu at the toolbar's right end: "⋯ More" (More options) in the Table tab, Gallery in the Gallery tab. Its items are the default slot, so each is
+// "⋯ More" (More options), last on the toolbar's left side. Its items are the default slot, so each is
 // written where its state lives (App.vue): a settings row is a .more-item, a checkbox one a button with
 // role="menuitemcheckbox" and a .check inside. The panel stays in the page while closed (v-show), so
 // toolbar items that don't fit can be teleported into its #toolbar-overflow part (see App.vue fitBar).
 defineProps({
-  // The button's text; with dots it starts with "⋯", else it ends with a caret like the other menus.
-  label: { type: String, default: 'More' },
-  dots: { type: Boolean, default: true },
   // A small dot on the button: something in the menu differs from how it starts.
   dot: Boolean,
   dotTitle: { type: String, default: '' },
@@ -36,6 +32,17 @@ function onKeydown(e) {
     close(true)
   }
 }
+// A toolbar item's own menu, opened in here, is moved sideways to stay in the window: "⋯ More" opens
+// rightwards from the toolbar's left side, wherever that ends.
+async function keepInView() {
+  await nextTick()
+  for (const el of root.value?.querySelectorAll('#toolbar-overflow :is(.menu, .panel)') ?? []) {
+    el.style.translate = ''
+    const r = el.getBoundingClientRect()
+    const shift = r.width && Math.max(8 - r.left, Math.min(0, document.documentElement.clientWidth - 8 - r.right))
+    if (shift) el.style.translate = `${shift}px 0`
+  }
+}
 const outside = (e) => {
   if (open.value && !root.value?.contains(e.target)) close()
 }
@@ -51,15 +58,12 @@ defineExpose({ close })
       :class="{ on: open }"
       aria-haspopup="true"
       :aria-expanded="open"
-      :title="dots ? (dot && dotTitle ? `More options — ${dotTitle}` : 'More options') : `${label} options`"
+      :title="dot && dotTitle ? `More options — ${dotTitle}` : 'More options'"
       @click="toggle"
     >
-      <span v-if="dots" class="dots" aria-hidden="true">⋯</span>{{ label }}<Icon v-if="!dots" name="chevron-down" class="caret" /><span
-        v-if="dot"
-        class="dot"
-      />
+      <span class="dots" aria-hidden="true">⋯</span>More<span v-if="dot" class="dot" />
     </button>
-    <div v-show="open" class="more-panel" role="group" :aria-label="dots ? 'More options' : `${label} options`">
+    <div v-show="open" class="more-panel" role="group" aria-label="More options" @click="keepInView" @keyup="keepInView">
       <div id="toolbar-overflow" class="overflow" :class="{ some: overflowing }" />
       <slot :close="close" />
     </div>
@@ -81,7 +85,6 @@ defineExpose({ close })
 }
 .more-trigger:hover, .more-trigger.on { background: var(--hover); }
 .dots { font-size: 20px; line-height: 1; margin-top: -3px; }
-.caret { font-size: 14px; }
 .dot {
   position: absolute;
   top: 3px;
@@ -94,7 +97,7 @@ defineExpose({ close })
 .more-panel {
   position: absolute;
   top: calc(100% + 6px);
-  right: 0;
+  left: 0;
   z-index: 30;
   display: flex;
   flex-direction: column;

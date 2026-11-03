@@ -28,6 +28,13 @@ const PATHS = {
     '<circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   folder: '<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  // Gallery card sizes: three, two or one card on a line.
+  'cards-small': '<rect x="2" y="4" width="5" height="6" rx="1"/><rect x="9.5" y="4" width="5" height="6" rx="1"/>' +
+    '<rect x="17" y="4" width="5" height="6" rx="1"/><rect x="2" y="14" width="5" height="6" rx="1"/>' +
+    '<rect x="9.5" y="14" width="5" height="6" rx="1"/><rect x="17" y="14" width="5" height="6" rx="1"/>',
+  'cards-medium': '<rect x="3" y="3" width="7.5" height="8" rx="1"/><rect x="13.5" y="3" width="7.5" height="8" rx="1"/>' +
+    '<rect x="3" y="13.5" width="7.5" height="8" rx="1"/><rect x="13.5" y="13.5" width="7.5" height="8" rx="1"/>',
+  'cards-large': '<rect x="3" y="3" width="18" height="18" rx="1.5"/><path d="M7 8h10M7 12h6"/>',
   // The app icon (public/favicon/favicon.svg): a 3×3 grid with the top-left
   // cell filled yellow. The fill is drawn first so the outline stays on top.
   'file-csv': '<rect x="2" y="3" width="6.67" height="6" fill="#f2c318" stroke="none"/>' +

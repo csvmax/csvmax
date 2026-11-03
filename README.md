@@ -40,13 +40,14 @@ YAML is shown.
   whatever they hold (empty fields keep their space, longer values are cut
   off), and **+ New card** at the end is a card's size. Only the cards in view
   are drawn, so tens of thousands of rows scroll smoothly. The Gallery tab has
-  its own toolbar: Open file, Undo / Redo, Filter and the Sorted by chip on the
-  left; the quick filter, Text size (shared with the table: card text, height
-  and width follow it) and a **Gallery** menu on the right, with **Customize
-  cards…** (the title, which fields cards show and their order, by dragging
-  the grips, and one Markdown column as an opened card's main content),
-  **Card size** (Small, Medium or Large card width, per file and in CSVY) and
-  **Turn off Gallery view**. Drag a card to move its row in the file (one ⌘Z
+  its own toolbar: Open file, Undo / Redo, **Customize cards** (the title,
+  which fields cards show and their order, by dragging the grips, and one
+  Markdown column as an opened card's main content) and Filter on the left;
+  the Sorted by chip, the quick filter, **Card size** (Small, Medium or Large
+  card width, per file and in CSVY) and Text size (the Gallery's own: card
+  text, height and width and the card popup follow it) on the right. Turn the
+  Gallery off by unticking "Gallery view" in the Table tab's "⋯ More" menu.
+  Drag a card to move its row in the file (one ⌘Z
   puts it back); on a touch screen, hold a card for a moment to pick it up (a
   swipe scrolls, a tap opens it). Dragging is off while sorted, and with a
   filter on, rows it hides keep their places. Right-click a card for Open,
@@ -67,16 +68,18 @@ YAML is shown.
   with none opens on the tab last used on any file; Gallery falls back to
   Table when the file's Gallery view is off.
 - **Toolbar** on one line: on the left Open file, Download, Copy as, Undo /
-  Redo, Hide columns, Filter, SQL reports, Formulas, Review suggestions and the
-  Sorted by chip; on the right the quick filter box (it widens while in use),
-  Row height, Text size and a "⋯ More" menu with Header row, Gallery view and
-  Delimiter. A dot on "⋯ More" says the delimiter was set by hand or Header
-  row differs from what the first row looks like. In a narrow window, items
-  that don't fit move into "⋯ More" instead of wrapping: the left side's menus
-  first, the rightmost first, and Row height and Text size last.
-- **Zoom** the grid's text from 70% to 200% with − / + in the toolbar (click
-  the percentage to reset). Only the table, and in the Gallery the cards,
-  scale; the rest of the page stays as it is. The level is remembered.
+  Redo, Hide columns, Filter, SQL reports, Formulas, Review suggestions and a
+  "⋯ More" menu with Header row, Gallery view and Delimiter; on the right the
+  Sorted by chip, the quick filter box (it widens while in use), Row height
+  and Text size. A dot on "⋯ More" says the delimiter was set by hand or
+  Header row differs from what the first row looks like. In a narrow window,
+  items that don't fit move into "⋯ More" instead of wrapping: the left
+  side's menus first, the rightmost first, and Row height (Card size) and
+  Text size last. In the Gallery tab "⋯ More" only shows then.
+- **Zoom** the text from 70% to 200% with − / + in the toolbar (click the
+  percentage to reset). The Table and Gallery tabs each have their own level:
+  the table's scales the grid, the Gallery's the cards and the card popup;
+  the rest of the page stays as it is. Both are remembered and saved in CSVY.
 - **Editing** like a spreadsheet: click to select, then type, press Enter or
   double-click to edit. Enter saves, Shift+Enter adds a line break, Escape
   cancels. Delete clears the selection; copy and paste work on ranges; ⌘Z / ⌘Y
@@ -373,7 +376,8 @@ YAML is shown.
   writes it, after a YAML front matter block with every view setting.
 - **CSVY**: CSV with YAML front matter (`---`, the YAML, `---`, then the CSV).
   Opening, dropping or pasting one brings back the whole view: header row,
-  delimiter (when set by hand), zoom, row height, the quick filter and column
+  delimiter (when set by hand), the table's and the Gallery's text size
+  (`zoom`, `galleryZoom`; a file with only `zoom` sets both), row height, the quick filter and column
   filters, the sort, hidden, frozen and sized columns, chips with their
   settings, field types, Markdown columns, formula columns (with their place
   and format), summaries, dismissed type suggestions, SQL reports, Gallery
@@ -515,7 +519,7 @@ src/
     CsvTable.vue            the Tabulator table: editors, chips, Markdown, typed and formula columns, invalid cells, menus, rename, move, freeze, filter, zoom, visibility, row ticks and drag; the gallery's way in
     GalleryView.vue         the Gallery tab: cards, card drag, + New card, ⌘Z
     CardPopup.vue           an opened card: every field, edited with the table's editors; ← / →; the Markdown reader
-    CustomizeCards.vue      Customize cards (from the Gallery menu): title, fields and their order, main content
+    CustomizeCards.vue      Customize cards (Gallery toolbar): title, fields and their order, main content
     ChipSettings.vue        the Chip settings dialog: single/multi-select, dictionary
     FieldTypeDialog.vue     the Field type dialog: types by family in a sidebar, format, what applying it changes
     SuggestionsDialog.vue   the Review suggestions dialog: suggested types per column, apply or dismiss

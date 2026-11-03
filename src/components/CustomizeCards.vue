@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { NO_FILL } from '../pickers.js'
 
-// The Gallery menu's "Customize cards…", a panel under it: the column every card has as its title,
+// Customize cards, a panel under its toolbar button (App.vue), which toggles it: the column every card has as its title,
 // which fields a card shows and in what order (drag the grips), and a Markdown
 // column to show as the main content of an opened card. Changes go up by
 // column name, as App keeps them: { title, fields, main }.
@@ -52,11 +52,12 @@ function onKeydown(e) {
     e.preventDefault()
     e.stopPropagation()
     emit('close')
-    root.value?.parentElement?.querySelector('.more-trigger')?.focus()
+    root.value?.parentElement?.querySelector('.customize-trigger')?.focus()
   }
 }
+// The toolbar button is beside the panel: a click on it toggles the panel instead.
 const outside = (e) => {
-  if (!root.value?.contains(e.target)) emit('close')
+  if (!root.value?.parentElement?.contains(e.target)) emit('close')
 }
 onMounted(() => {
   document.addEventListener('pointerdown', outside)
@@ -151,7 +152,7 @@ function endDrag() {
 .panel {
   position: absolute;
   top: calc(100% + 6px);
-  right: 0;
+  left: 0;
   z-index: 30;
   display: flex;
   flex-direction: column;
