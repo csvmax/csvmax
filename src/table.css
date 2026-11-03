@@ -183,6 +183,11 @@
 .tabulator-row.row-checked .row-check,
 .has-checked .tabulator-row .row-check,
 .tabulator-col.row-gutter .row-check { visibility: visible; }
+/* Touch screens have no hover: grip and box always show. */
+@media (hover: none) {
+  .rows-movable .row-gutter .row-grip,
+  .row-gutter .row-check { visibility: visible; }
+}
 /* Two columns of three dots. */
 .row-grip {
   flex: none;
@@ -194,6 +199,8 @@
   background-clip: content-box;
   background-origin: content-box;
   cursor: grab;
+  /* A finger on the grip drags the row at once; elsewhere it scrolls. */
+  touch-action: none;
 }
 .row-grip:hover { color: var(--ink); }
 /* Square, like the toolbar's Header row box: filled blue when ticked, a dash when some are. */
@@ -263,7 +270,8 @@
   pointer-events: none;
 }
 .row-drag-ghost .tabulator-row { background: var(--surface); }
-.row-drag-ghost .row-check { visibility: visible; }
+.row-drag-ghost .row-check,
+.row-drag-ghost .row-grip { visibility: visible; }
 .row-drag-count {
   position: absolute;
   top: 50%;

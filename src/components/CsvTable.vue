@@ -34,6 +34,7 @@ import * as types from '../types.js'
 import * as cleanup from '../cleanup.js'
 import { typedField, mountPopup } from '../pickers.js'
 import { linkOf, markdownLink } from '../links.js'
+import { pointerDrag } from '../drag.js'
 import ChipSettings from './ChipSettings.vue'
 import FieldTypeDialog from './FieldTypeDialog.vue'
 import SuggestionsDialog from './SuggestionsDialog.vue'
@@ -2712,10 +2713,12 @@ function onGutterPress(e) {
   const control = e.target.closest?.('.row-check, .row-grip')
   if (!control || !table) return
   e.stopPropagation()
-  if (e.type !== 'mousedown' || e.button !== 0) return
+  // The drag starts from the pointer event, so a finger on the grip drags too (it has touch-action: none).
+  if (e.type === 'pointerdown' && e.button === 0 && control.classList.contains('row-grip')) {
+    startDrag(e, rowOfElement.get(control.closest('.tabulator-row')))
+  }
   // No text selection while dragging, and no focus change.
-  e.preventDefault()
-  if (control.classList.contains('row-grip')) startDrag(e, rowOfElement.get(control.closest('.tabulator-row')))
+  if (e.type === 'mousedown' && e.button === 0) e.preventDefault()
 }
 
 function onGutterClick(e) {
@@ -2727,24 +2730,34 @@ function onGutterClick(e) {
   if (row) toggleRow(row, e.shiftKey)
 }
 
-/** Dragging a ticked row carries every shown ticked row with it. Nothing moves until the pointer has gone a few pixels. */
+/**
+ * Dragging a ticked row carries every shown ticked row with it. Nothing moves
+ * until the pointer has gone a few pixels; src/drag.js does the pointer
+ * handling (mouse, pen and touch alike) and the edge scrolling.
+ */
 function startDrag(e, row) {
   if (!row || sorted || drag) return
   const order = table.rowManager.getRows('active')
   const rows = checked.has(row) ? order.filter((r) => checked.has(r)) : [row]
-  drag = { row, rows, order, shown: new Set(order), startY: e.clientY, y: e.clientY, active: false, target: null }
-  document.addEventListener('mousemove', onDragMove)
-  document.addEventListener('mouseup', onDragEnd)
-}
-
-function onDragMove(e) {
-  if (!drag) return
-  drag.y = e.clientY
-  if (!drag.active) {
-    if (Math.abs(drag.y - drag.startY) < 4) return
-    beginDrag()
-  }
-  trackDrag()
+  const d = { row, rows, order, shown: new Set(order), startY: e.clientY, y: e.clientY, active: false, target: null }
+  drag = d
+  d.handle = pointerDrag(e, {
+    scroller: () => table?.rowManager.element,
+    start: () => drag === d && beginDrag(),
+    move: (x, y) => {
+      if (drag !== d) return
+      d.y = y
+      trackDrag()
+    },
+    end: () => {
+      endDrag()
+      if (!d.target) return
+      moveRows(d.rows, d.order, d.target)
+      // So ⌘Z reaches the table.
+      table.rowManager.element.focus({ preventScroll: true })
+    },
+    cancel: () => endDrag(),
+  })
 }
 
 function beginDrag() {
@@ -2775,19 +2788,6 @@ function beginDrag() {
   document.body.append(d.ghost, d.line)
   for (const r of d.rows) r.getElement().classList.add('row-drag-source')
   document.body.classList.add('row-dragging')
-  // Holding the pointer near the top or bottom edge scrolls.
-  const tick = () => {
-    if (drag !== d) return
-    const r = holder.getBoundingClientRect()
-    const edge = 40
-    const dy = d.y < r.top + edge ? d.y - r.top - edge : d.y > r.bottom - edge ? d.y - r.bottom + edge : 0
-    if (dy) {
-      holder.scrollTop += Math.max(-24, Math.min(24, Math.round(dy / 3)))
-      trackDrag()
-    }
-    d.raf = requestAnimationFrame(tick)
-  }
-  d.raf = requestAnimationFrame(tick)
 }
 
 /** Find the row under the pointer (probed in the frozen gutter) and whether the drop goes above or below it. */
@@ -2818,27 +2818,17 @@ function trackDrag() {
   d.line.style.width = `${Math.min(el.offsetWidth, holder.clientWidth)}px`
 }
 
+/** Stop the drag in progress (dropped, cancelled, or the table going away) and clear what it drew. */
 function endDrag() {
   const d = drag
-  if (!d) return null
+  if (!d) return
   drag = null
-  document.removeEventListener('mousemove', onDragMove)
-  document.removeEventListener('mouseup', onDragEnd)
-  if (!d.active) return null
-  cancelAnimationFrame(d.raf)
+  d.handle?.cancel()
+  if (!d.active) return
   d.ghost.remove()
   d.line.remove()
   for (const r of d.rows) r.getElement().classList.remove('row-drag-source')
   document.body.classList.remove('row-dragging')
-  return d
-}
-
-function onDragEnd() {
-  const d = endDrag()
-  if (!d?.target) return
-  moveRows(d.rows, d.order, d.target)
-  // So ⌘Z reaches the table.
-  table.rowManager.element.focus({ preventScroll: true })
 }
 
 /**
@@ -3546,7 +3536,7 @@ watch(
 onMounted(() => {
   host.value.addEventListener('keydown', reselect, true)
   host.value.addEventListener('keydown', typeToEdit)
-  for (const type of ['pointerdown', 'mousedown']) host.value.addEventListener(type, onGutterPress, true)
+  for (const type of ['pointerdown', 'mousedown', 'touchstart']) host.value.addEventListener(type, onGutterPress, true)
   host.value.addEventListener('click', onGutterClick, true)
   document.addEventListener('pointerdown', clickAway)
   rebuild()
