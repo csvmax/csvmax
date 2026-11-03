@@ -2975,10 +2975,16 @@ const kindOf = (field) =>
   isFormula(field) ? 'formula' : typeOf(field) ? 'typed' : isChips(field) ? 'chips' : isMarkdown(field) ? 'markdown' : isUrl(field) ? 'url' : 'text'
 
 const galleryApi = {
-  /** Every column in table order: { field, title, kind, visible }. */
+  /** Every column in table order: { field, title, kind, visible, multi } (multi: chips that take several values). */
   columns: () =>
     table && ready
-      ? fieldsInOrder().map((field) => ({ field, title: titles.get(field), kind: kindOf(field), visible: table.getColumn(field).isVisible() }))
+      ? fieldsInOrder().map((field) => ({
+          field,
+          title: titles.get(field),
+          kind: kindOf(field),
+          visible: table.getColumn(field).isVisible(),
+          multi: isChips(field) && settingsOf(field).multi,
+        }))
       : [],
   /** The rows the filters pass, in the order shown (sorted, else file order). */
   rows: () => (table && ready ? table.rowManager.getRows('active').slice() : []),

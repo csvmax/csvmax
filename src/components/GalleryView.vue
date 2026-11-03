@@ -5,9 +5,10 @@ import { pointerDrag } from '../drag.js'
 
 // The Gallery tab: one card per row the filters pass, in the order shown, with
 // the title column on top and the chosen fields under it, each as the grid
-// shows it (CsvTable's gallery API draws them). Every card is as tall as the
-// title and the fields at a fixed number of lines each, whatever they hold, so
-// the grid is a regular one: only the rows of cards in view are drawn. A card
+// shows it (CsvTable's gallery API draws them). Each field has as many lines as
+// its column needs (fieldLines), whatever one card's value holds, so every card
+// is as tall as the next and the grid is a regular one: only the rows of cards
+// in view are drawn. A card
 // is dragged to move its row in the file (off while sorted; on touch after a
 // long press), clicked to open it in CardPopup, right-clicked for a menu.
 const props = defineProps({
@@ -23,14 +24,14 @@ const props = defineProps({
   width: { type: Number, default: 240 },
 })
 
-// Lines the title and each field have room for; longer values are cut off.
+// Lines the title has room for; longer values are cut off (fields: see fieldLines).
 const TITLE_LINES = 2
-const FIELD_LINES = 3
-// A card's parts at 100%, in px: line heights, the gap between parts, padding. The CSS below uses the same.
+// A card's parts at 100%, in px: line heights, the gaps between parts and under a label, padding. The CSS below uses the same.
 const TITLE_LINE = 21
 const LABEL_LINE = 16
+const LABEL_GAP = 2
 const LINE = 19
-const PART_GAP = 8
+const PART_GAP = 10
 const PAD_TOP = 12
 const PAD_BOTTOM = 14
 const GRID_GAP = 14
@@ -55,11 +56,40 @@ const rows = computed(() => (props.tick, props.api.rows()))
 const sorted = computed(() => (props.tick, props.api.sorted()))
 const titles = computed(() => (props.tick, new Map(props.api.columns().map((c) => [c.field, c.title]))))
 
+// Text columns whose values often run past a line get 3; average characters a line of card text holds.
+const SAMPLE = 200
+const CHAR = 6.5
+
+/**
+ * Lines each field on the cards has room for, by what its column holds: one for a single chip, a typed
+ * value, a URL, a formula's result or short text; two for chips that take several values; three for text
+ * whose values often (one in five of a sample) run past a line; four for Markdown.
+ */
+const fieldLines = computed(() => {
+  props.tick
+  const kinds = new Map(props.api.columns().map((c) => [c.field, c]))
+  const perLine = Math.max(10, Math.floor((props.width - 28) / CHAR))
+  const sample = rows.value.slice(0, SAMPLE)
+  const long = (field) => {
+    const texts = sample.map((row) => props.api.text(row, field)).filter(Boolean)
+    const longer = texts.filter((t) => t.includes('\n') || t.length > perLine).length
+    return texts.length > 0 && longer * 5 >= texts.length
+  }
+  return new Map(
+    props.settings.fields.map((field) => {
+      const c = kinds.get(field)
+      const lines = c?.kind === 'markdown' ? 4 : c?.kind === 'chips' ? (c.multi ? 2 : 1) : c?.kind === 'text' && long(field) ? 3 : 1
+      return [field, lines]
+    })
+  )
+})
+
 // The grid's geometry: every card's height, columns that fit, and which slots (cards, then + New card) are drawn.
 const cardHeight = computed(() => {
   const s = props.scale
-  const field = PART_GAP + LABEL_LINE + FIELD_LINES * LINE
-  return Math.ceil(2 + s * (PAD_TOP + PAD_BOTTOM + TITLE_LINES * TITLE_LINE + props.settings.fields.length * field))
+  let fields = 0
+  for (const lines of fieldLines.value.values()) fields += PART_GAP + LABEL_LINE + LABEL_GAP + lines * LINE
+  return Math.ceil(2 + s * (PAD_TOP + PAD_BOTTOM + TITLE_LINES * TITLE_LINE + fields))
 })
 const gap = computed(() => Math.round(GRID_GAP * props.scale))
 const columns = computed(() => {
@@ -80,7 +110,7 @@ const layout = computed(() => {
 
 // A card's nodes are drawn once and reused while it scrolls, until the rows or the settings change.
 let cache = new Map()
-watch(() => [props.tick, props.settings], () => (cache = new Map()))
+watch(() => [props.tick, props.settings, fieldLines.value], () => (cache = new Map()))
 function cardOf(row) {
   let card = cache.get(row)
   if (card) return card
@@ -88,11 +118,15 @@ function cardOf(row) {
   card = {
     row,
     title: title && props.api.text(row, title) ? props.api.value(row, title, TITLE_LINES) : null,
-    fields: fields.map((field) => ({
-      field,
-      name: titles.value.get(field) || 'Untitled',
-      node: props.api.text(row, field) ? props.api.value(row, field, FIELD_LINES) : null,
-    })),
+    fields: fields.map((field) => {
+      const lines = fieldLines.value.get(field) ?? 1
+      return {
+        field,
+        lines,
+        name: titles.value.get(field) || 'Untitled',
+        node: props.api.text(row, field) ? props.api.value(row, field, lines) : null,
+      }
+    }),
   }
   cache.set(row, card)
   return card
@@ -363,8 +397,8 @@ const bindRow = (row) => (el) => el && (el.__row = row)
           <div v-else class="card-title untitled">Untitled</div>
           <div v-for="f in card.fields" :key="f.field" class="card-field">
             <div class="card-label">{{ f.name }}</div>
-            <div v-if="f.node" v-node="f.node" class="card-slot" />
-            <div v-else class="card-slot card-empty">—</div>
+            <div v-if="f.node" v-node="f.node" class="card-slot" :class="{ 'one-line': f.lines === 1 }" :style="{ '--lines': f.lines }" />
+            <div v-else class="card-slot card-empty" :style="{ '--lines': f.lines }">—</div>
           </div>
         </div>
         <button v-if="showNew" class="new-card" title="Add a row at the end of the file and open it" @click="addCard">
@@ -414,7 +448,7 @@ const bindRow = (row) => (el) => el && (el.__row = row)
 .card {
   display: flex;
   flex-direction: column;
-  gap: calc(8px * var(--s));
+  gap: calc(10px * var(--s));
   min-width: 0;
   overflow: hidden;
   padding: calc(12px * var(--s)) calc(14px * var(--s)) calc(14px * var(--s));
@@ -459,6 +493,7 @@ const bindRow = (row) => (el) => el && (el.__row = row)
 .card-field { flex: none; min-width: 0; }
 .card-label {
   height: calc(16px * var(--s));
+  margin-bottom: calc(2px * var(--s));
   color: var(--muted-2);
   font-size: calc(11px * var(--s));
   font-weight: 600;
@@ -469,8 +504,9 @@ const bindRow = (row) => (el) => el && (el.__row = row)
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* --lines: the field's lines, set per column (GalleryView's fieldLines). */
 .card-slot {
-  height: calc(3 * 19px * var(--s));
+  height: calc(var(--lines, 1) * 19px * var(--s));
   overflow: hidden;
   font-size: calc(13px * var(--s));
   line-height: calc(19px * var(--s));
@@ -484,6 +520,8 @@ const bindRow = (row) => (el) => el && (el.__row = row)
   overflow-wrap: anywhere;
 }
 .card-title .card-value { white-space: normal; }
+/* One line: text that runs longer ends in an ellipsis. */
+.card-slot.one-line .card-value { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .card-value.cell-invalid,
 .card-popup .card-value.cell-invalid {
   padding: 0 4px;
