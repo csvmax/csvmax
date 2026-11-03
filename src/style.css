@@ -95,6 +95,20 @@ button, input, textarea, select {
 button { cursor: pointer; }
 textarea:focus, input:focus { outline: none; }
 
+/* Icons from src/icons.js: a 1em box with the SVG centred in it. Centre the
+   box itself by making its container flex with align-items: center. */
+.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 1em;
+  height: 1em;
+  line-height: 0;
+  vertical-align: -0.125em;
+}
+.icon svg { display: block; width: 100%; height: 100%; }
+
 .mono {
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 13px;
