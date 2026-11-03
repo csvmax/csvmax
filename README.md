@@ -274,7 +274,8 @@ YAML is shown.
   number, currency and percent columns (and untyped ones holding numbers) Sum,
   Average, Min, Max and Range; date, time and duration columns get Min, Max and
   Range (earliest, latest, and the span between them, like `211 days 14:15`).
-  The function's name shows small and muted next to the result. Results are in
+  The function's name shows small and muted next to the result; in a column
+  too narrow for both, only the result shows and the name is in its tooltip. Results are in
   the column's format, so a Currency column sums to `$2,616.09`; an average
   may have up to two more decimals. Cells a type can't read (shaded red) are
   left out of the numbers. Formula columns summarize their results in their

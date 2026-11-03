@@ -14,12 +14,6 @@ Remove an item when it is fixed; add new ones as they come up.
 - `alasql` is pinned to 4.10.0: later releases pull in react-native through an
   optional dependency.
 
-## Summary row
-
-- **A very narrow column cuts off the function name** in its summary cell.
-  Picking a function auto-widens columns that aren't user-sized, but not
-  columns the user dragged narrow.
-
 ## Field types
 
 - **Formula columns saved with a Percent format before percents became their

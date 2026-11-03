@@ -468,17 +468,20 @@ body.row-dragging * {
 }
 .summary {
   display: flex;
-  justify-content: flex-end;
+  /* The result is first in the DOM and shows rightmost; the name sits left of
+     it while both fit. When they don't, the name wraps onto a second line that
+     the one-line height hides: a narrow column shows just the result (cut with
+     an ellipsis only if even that doesn't fit), and the cell's title has both. */
+  flex-direction: row-reverse;
+  flex-wrap: wrap;
+  justify-content: flex-start;
   align-items: baseline;
-  gap: 0.6em;
-}
-/* In a narrow column the name gives way first, then the result ends in an
-   ellipsis; the cell's title has both. */
-.summary-label {
-  flex: 0 1000 auto;
-  min-width: 0;
+  column-gap: 0.6em;
+  height: 1lh;
   overflow: hidden;
-  text-overflow: ellipsis;
+}
+.summary-label {
+  flex: none;
   color: var(--muted);
   font-family: 'Jost', Helvetica, Arial, sans-serif;
   font-size: calc(11.5px * var(--gs));

@@ -1964,7 +1964,11 @@ const summaryCalc = (field) => (values, rows) => {
   return summary.summarize(fn, values.map((v) => String(v ?? '')), (i) => value(rows[i]), format)
 }
 
-/** A summary cell: the function's name, muted, then the result. Built as text. */
+/**
+ * A summary cell: the function's name, muted, then the result. Built as text.
+ * The result comes first in the DOM: in a narrow column the name wraps out of
+ * sight (see .summary), leaving the result, and the title still has both.
+ */
 function summaryNode(field, text) {
   const fn = summaryFn(field)
   if (!fn || text === '' || text == null) return ''
@@ -1977,7 +1981,7 @@ function summaryNode(field, text) {
   const node = document.createElement('span')
   node.className = 'summary'
   node.title = `${summary.summaryOf(fn).label}: ${text}`
-  node.append(label, value)
+  node.append(value, label)
   return node
 }
 
