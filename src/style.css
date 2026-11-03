@@ -19,6 +19,8 @@
 
   --red: #d62a1e;
   --blue: #1f49a6;
+  /* Links in cells: URL columns, Markdown. */
+  --link: #1f49a6;
   --yellow: #f2c318;
 
   --scroll-thumb: #b6b3ab;
@@ -47,6 +49,7 @@
   --muted-2: #a3a099;
   --sel: #4a3d08;
   --invalid: #3b201d;
+  --link: #8fb0ef;
   --scroll-thumb: #4d4d4d;
   --scroll-thumb-hover: #6b6b6b;
 

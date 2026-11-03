@@ -12,6 +12,8 @@ const props = defineProps({
   chips: { type: Boolean, default: false },
   // Whether it renders as Markdown now: only a Text column can either.
   markdown: { type: Boolean, default: false },
+  // Whether it renders as links now (Render as URL): only a Text column can either.
+  url: { type: Boolean, default: false },
   // type → what applying it would do to the cells: { changed, failed, samples: [[from, to]], bad: [text] }.
   preview: { type: Function, required: true },
 })
@@ -60,6 +62,7 @@ onMounted(() => dialog.value.showModal())
         </template>
         <p v-if="field && chips" class="muted">The column stops showing as chips; its chip settings are kept for later.</p>
         <p v-if="field && markdown" class="muted">The column stops rendering Markdown.</p>
+        <p v-if="field && url" class="muted">The column stops rendering as links.</p>
       </div>
       </FormatFields>
 

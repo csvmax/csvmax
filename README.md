@@ -47,7 +47,14 @@ YAML is shown.
 - **Rows and columns**: right-click a row to insert, add (at the end) or delete rows (or every
   selected or ticked row at once; one ⌘Z brings them all back), right-click a
   header to insert, delete or rename a column. Double-click a header to rename
-  it.
+  it. The **+** right of the last header adds a column at the end: give it a
+  name ("Column 5" to start with) and a kind, Text, a field type (Number,
+  Currency, Date…) or Formula (which opens the formula dialog); its header is
+  then selected. **+ Add row**, always there under the rows and above the
+  summary row, adds an empty row at the end of the file and starts editing its
+  first visible cell; with a sort or filter on, the row stays at the bottom
+  until that first edit is done, then sorts and filters like any other. Each is
+  one step ⌘Z undoes.
 - **Tick rows** with the checkbox next to the row number (it shows on hover).
   Shift-click ticks or unticks every row in between, and the box above the row
   numbers ticks all shown rows, or clears them. Right-click a ticked row to
@@ -71,7 +78,11 @@ YAML is shown.
   A, B, C…
 - **Delimiter**, in the "⋯" menu: detected automatically (comma, semicolon,
   tab, pipe), or set by hand. Downloads keep the delimiter and line endings the file came with.
-- **Chips**: right-click a header and pick "Show as chips" to show a column's
+- **Render as**: a Text column's header menu has a "Render as" submenu, None,
+  Chips, Markdown or URL, one at a time; typed columns have it greyed out
+  ("Text columns only"), formula columns don't have it. Switching is a step ⌘Z
+  undoes, and like the rest of the view it is kept per file and in CSVY.
+- **Chips**: right-click a header and pick Render as → Chips to show a column's
   values as coloured tags. Common words get the colour you'd expect, whatever
   their case: yes, true, done, approved in green; no, false, failed, blocked in
   red; critical → high → medium → low from red through orange and amber to
@@ -115,6 +126,17 @@ YAML is shown.
   1234.5 → $1,234.50) as one step that ⌘Z undoes; cells it can't read for sure
   (03/04/2024 could be March or April, `abc`, a value that would lose decimals)
   are left as they are and shaded red, with the format expected in the tooltip.
+  Date columns' cells open a calendar under the cell (on the cell's date or
+  today; it flips above the cell near the bottom of the window): ‹ › change the
+  month, click the month's name to pick a month and year, Today picks today,
+  and ↓ steps into the days, where the arrow keys move a day or a week, Page
+  Up / Page Down a month and Enter picks. Time columns list the times every
+  half hour, in the column's 12- or 24-hour clock, scrolled to the cell's; ↓ ↑
+  step through them. Date & time columns show both side by side. Typing stays
+  first: the calendar follows what you type ("sep 3 2026", "03.09.2026"), any
+  time can be typed, and picking writes the column's format. Weeks start on
+  the browser locale's first day (Monday when it doesn't say). Duration
+  columns keep the plain text box.
   The cell editor takes any format it can read and saves the column's: type
   1234.5 in a currency column, 2024-03-05 in a date column, 2pm in a time
   column or 1h 30m in a duration column. Within a family a value keeps its
@@ -130,7 +152,17 @@ YAML is shown.
   settings for when it is Text again. Types are part of the view like chip
   settings, follow a column when it is renamed or moved, and reset when another
   file is opened.
-- **Markdown**: "Render as Markdown" in a header's right-click menu shows a
+- **URL**: Render as → URL shows a Text column's cells as links with a small
+  open icon. Clicking the text or the icon opens it in a new tab; clicking
+  elsewhere in the cell selects it, and double-click or Enter edits the text.
+  `https://` and `http://` addresses go as written, a bare domain
+  (`example.com/docs`) gets `https://`, and an email address becomes a
+  `mailto:` link; anything else (`javascript:` links, plain words) shows as
+  text, shaded red with "Not a link" in the tooltip. The file keeps exactly
+  what was typed: filters, sorting, summaries and SQL reports use the text,
+  Copy as Markdown writes `[text](url)` and Copy as SVG draws links in the link
+  colour. Review suggestions offers it for Text columns that mostly hold links.
+- **Markdown**: Render as → Markdown in a header's right-click menu shows a
   column's cells as Markdown: bold, italic, strikethrough, inline code, links,
   lists, headings and line breaks. Rows keep their height (on one line, a
   cell's blocks run on with an ellipsis); hover a cut-off cell to see all of it

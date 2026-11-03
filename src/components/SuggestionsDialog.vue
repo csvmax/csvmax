@@ -2,7 +2,8 @@
 import { ref, onMounted } from 'vue'
 
 defineProps({
-  // [{ field, title, label, filled, matched, flagged, sample: [from, to] }], one per Text column that looks typed.
+  // [{ field, title, type, label, filled, matched, flagged, sample: [from, to] }], one per Text column that looks
+  // typed (type is the type) or holds links (type is null: Render as URL).
   rows: { type: Array, required: true },
 })
 // apply and dismiss take a list of fields; change-type one field.
@@ -25,8 +26,8 @@ onMounted(() => dialog.value.showModal())
     <form method="dialog" @submit.prevent>
       <h2 id="suggestions-title">Review suggestions</h2>
       <p class="intro">
-        These Text columns look typed. Applying a type rewrites the cells whose meaning is clear in its format and
-        marks the rest; ⌘Z undoes it.
+        These Text columns look typed or hold links. Applying a type rewrites the cells whose meaning is clear in its
+        format and marks the rest; Render as URL shows links you can open and marks text that isn't one. ⌘Z undoes it.
       </p>
 
       <ul class="list">
@@ -34,7 +35,7 @@ onMounted(() => dialog.value.showModal())
           <div class="what">
             <span class="name mono" :title="r.title">{{ r.title || 'untitled' }}</span>
             <span class="type">{{ r.label }}</span>
-            <button type="button" class="link" @click="emit('change-type', r.field)">Change…</button>
+            <button v-if="r.type" type="button" class="link" @click="emit('change-type', r.field)">Change…</button>
           </div>
           <div class="facts">
             <span>{{ n(r.matched) }} of {{ n(r.filled) }} cells match</span>

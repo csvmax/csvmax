@@ -104,6 +104,8 @@ function validView(v) {
       chips: list(v.columns?.chips).filter(str),
       // Names of columns rendered as Markdown; only the source goes into the file. Older views have none.
       markdown: list(v.columns?.markdown).filter(str),
+      // Names of columns rendered as links (Render as URL); only the text goes into the file. Older views have none.
+      urls: list(v.columns?.urls).filter(str),
       // [name, { multi, dictionary: string[] | null, strict }]; only the cell text goes into the file.
       chipSettings: list(v.columns?.chipSettings)
         .filter((c) => Array.isArray(c) && str(c[0]) && c[1] && typeof c[1] === 'object')
@@ -171,7 +173,7 @@ const suggestionCount = ref(0)
 
 // Stored filters wait for the table: they name columns by position, the table by field.
 let savedRules = savedView.rules
-// The table's part of the view ({ hidden, chips, markdown, chipSettings, types, widths, frozen, formulas, summaries, sort, dismissed }), as it last reported it.
+// The table's part of the view ({ hidden, chips, markdown, urls, chipSettings, types, widths, frozen, formulas, summaries, sort, dismissed }), as it last reported it.
 let columnView = savedView.columns
 // The view as last saved, { filter, rules, columns, reports }, for the CSVY front matter.
 const viewState = shallowRef({ filter: filter.value, rules: savedRules ?? [], columns: columnView ?? {}, reports: reports.value })

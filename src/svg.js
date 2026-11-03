@@ -110,9 +110,10 @@ function baseline(font, height) {
 }
 
 /**
- * columns: [{ title, width, sort: 'asc' | 'desc' | null, chip, invalid, summary }],
+ * columns: [{ title, width, sort: 'asc' | 'desc' | null, chip, invalid, link, summary }],
  *   chip being null, or for a chips column value → [{ text, fill, ink }], one per
- *   chip; invalid being value → whether the cell is shaded as invalid; summary
+ *   chip; invalid being value → whether the cell is shaded as invalid; link null,
+ *   or for a URL column value → whether its text is a link, drawn in the link colour; summary
  *   null, or { label, text } for the summary row under the rows.
  * rows: string[][], in the order shown; they are numbered from 1.
  * numberWidth: width of the row-number column.
@@ -236,8 +237,9 @@ export function tableToSvg({ columns, rows, numberWidth, look }) {
           }
           return
         }
+        const linkFill = col.link?.(row[j] ?? '') ? ` fill="${c.link}"` : ''
         texts[i][j].forEach((text, k) => {
-          if (text) out.push(`<text x="${x}" y="${px(rowTops[i] + rowY + k * cell.lineHeight)}">${escape(text)}</text>`)
+          if (text) out.push(`<text x="${x}" y="${px(rowTops[i] + rowY + k * cell.lineHeight)}"${linkFill}>${escape(text)}</text>`)
         })
       })
       out.push('</g>')

@@ -37,6 +37,8 @@ export function toMeta({ filter = '', rules = [], columns: c = {}, reports = [] 
     chipSettings: Object.fromEntries(c.chipSettings ?? []),
     types: Object.fromEntries(c.types ?? []),
     markdown: c.markdown ?? [],
+    // Columns rendered as links (Render as URL).
+    urls: c.urls ?? [],
     formulas: (c.formulas ?? []).map(({ name, formula, after, format }) => ({ name, formula, after, format })),
     summaries: Object.fromEntries(c.summaries ?? []),
     // Columns whose type suggestion was dismissed.
@@ -64,6 +66,7 @@ export function fromMeta(m) {
         hidden: m.hidden,
         chips: m.chips,
         markdown: m.markdown,
+        urls: m.urls,
         chipSettings: entries(m.chipSettings),
         types: entries(m.types),
         widths: entries(m.widths),
