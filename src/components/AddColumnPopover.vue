@@ -1,6 +1,7 @@
 <script setup>
 import { ref, onMounted, onUnmounted } from 'vue'
 import { TYPES } from '../types.js'
+import { NO_FILL } from '../pickers.js'
 
 const props = defineProps({
   // The "+" button it hangs under.
@@ -63,7 +64,7 @@ onUnmounted(() => {
     >
       <label>
         <span>Name</span>
-        <input v-if="header" ref="input" v-model="name" spellcheck="false" />
+        <input v-if="header" id="column-title" ref="input" v-model="name" v-bind="NO_FILL" name="column-title" spellcheck="false" />
         <input v-else :value="name" disabled />
       </label>
       <label>

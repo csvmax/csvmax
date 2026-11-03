@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { NO_FILL } from '../pickers.js'
 
 const props = defineProps({
   // The column's name, for the heading.
@@ -41,11 +42,11 @@ onMounted(() => dialog.value.showModal())
 
       <label class="field">
         <span>Find</span>
-        <input v-model="find" class="mono" spellcheck="false" autofocus />
+        <input id="find-text" v-model="find" v-bind="NO_FILL" name="find-text" class="mono" spellcheck="false" autofocus />
       </label>
       <label class="field">
         <span>Replace with</span>
-        <input v-model="replace" class="mono" spellcheck="false" />
+        <input id="replace-text" v-model="replace" v-bind="NO_FILL" name="replace-text" class="mono" spellcheck="false" />
       </label>
       <div class="checks">
         <button type="button" class="toggle" role="checkbox" :aria-checked="matchCase" @click="matchCase = !matchCase"><span class="check" :class="{ on: matchCase }" />Match case</button>

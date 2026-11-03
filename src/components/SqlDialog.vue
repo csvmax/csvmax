@@ -5,6 +5,7 @@ import AiPrompt from './AiPrompt.vue'
 import { serialize } from '../csv.js'
 import { markdownTable } from '../mdtable.js'
 import { sqlPrompt } from '../prompts.js'
+import { NO_FILL } from '../pickers.js'
 
 Tabulator.registerModule([FormatModule, ResizeColumnsModule, ResizeTableModule, SortModule])
 
@@ -161,7 +162,10 @@ const plural = (n, word) => `${n.toLocaleString()} ${n === 1 ? word : `${word}s`
     <div class="head">
       <h2 id="sql-title">SQL report</h2>
       <input
+        id="report-title"
         class="title-input"
+        v-bind="NO_FILL"
+        name="report-title"
         :value="title"
         placeholder="Untitled report"
         aria-label="Report title"

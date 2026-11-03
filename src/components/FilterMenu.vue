@@ -119,6 +119,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
             :model-value="r.value"
             :options="pool"
             :limit="SUGGEST_LIMIT"
+            name="filter-value"
             placeholder="Value"
             aria-label="Value"
             @open="suggest(i)"

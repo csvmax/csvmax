@@ -1,5 +1,6 @@
 <script setup>
 import { ref, onMounted } from 'vue'
+import { NO_FILL } from '../pickers.js'
 
 const props = defineProps({
   // The column's name, for the heading.
@@ -135,7 +136,7 @@ onMounted(() => dialog.value.showModal())
           <label for="chip-dictionary">Dictionary <span class="muted">one value per line</span></label>
           <button type="button" class="link" @click="addMissing">Add values from column</button>
         </div>
-        <textarea id="chip-dictionary" v-model="text" rows="9" spellcheck="false" />
+        <textarea id="chip-dictionary" v-model="text" v-bind="NO_FILL" name="chip-dictionary" rows="9" spellcheck="false" />
       </div>
 
       <button

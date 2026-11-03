@@ -390,6 +390,7 @@ export function typedField({ value, type, save, cancel, anchor = null, bounds = 
   input.value = start
   input.spellcheck = false
   noFill(input)
+  input.name = 'cell-value'
   const format = `${types.typeLabel(type.type)} · ${types.patternOf(type)}`
   let picker = null
 

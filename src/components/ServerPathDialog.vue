@@ -89,7 +89,7 @@ onMounted(async () => {
       </div>
       <label class="field">
         <span>Name</span>
-        <input v-model="base" required spellcheck="false" autofocus v-bind="NO_FILL" @input="confirming = ''" />
+        <input id="path-name" v-model="base" name="path-name" required spellcheck="false" autofocus v-bind="NO_FILL" @input="confirming = ''" />
       </label>
       <fieldset class="formats">
         <legend>Format</legend>

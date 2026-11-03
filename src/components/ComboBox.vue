@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed, watch, nextTick, onUnmounted, useId } from 'vue'
+import { NO_FILL } from '../pickers.js'
 
 // A text box with a list to pick from, in place of a <datalist>: browsers only suggest a datalist's entries that
 // match what is in the box, so with "$" in it only "$" shows. Here the whole list shows when it opens, and only
@@ -165,8 +166,7 @@ function toggle() {
       :aria-controls="`${uid}-list`"
       :aria-activedescendant="open && active >= 0 ? `${uid}-${active}` : undefined"
       spellcheck="false"
-      autocomplete="off"
-      v-bind="$attrs"
+      v-bind="{ ...NO_FILL, name: inputId ?? 'combo-value', ...$attrs }"
       @input="onInput"
       @click="show()"
       @keydown="onKeydown"

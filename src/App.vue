@@ -1183,7 +1183,14 @@ if (serverKey.value) reopenServerFile()
         <div class="spacer" />
         <!-- Right: the quick filter, Row height and Text size, then the menu. -->
         <input
+          id="quick-filter"
           v-model="filter"
+          name="quick-filter"
+          autocomplete="off"
+          data-1p-ignore
+          data-lpignore="true"
+          data-bwignore
+          data-form-type="other"
           class="search"
           :class="{ filled: filter }"
           type="search"

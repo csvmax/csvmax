@@ -101,6 +101,7 @@ const has = (key) => field.value && key in field.value
         <div class="inline">
           <ComboBox
             input-id="ff-symbol"
+            name="currency-symbol"
             input-class="symbol"
             :model-value="field.symbol"
             :options="currencyOptions"

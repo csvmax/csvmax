@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
+import { NO_FILL } from '../pickers.js'
 
 const props = defineProps({
   // [{ field, title, visible }], in table order.
@@ -74,7 +75,10 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
     <div v-if="open" class="menu" role="menu" aria-label="Columns">
       <input
         v-if="columns.length >= SEARCH_FROM"
+        id="column-search"
         v-model="query"
+        v-bind="NO_FILL"
+        name="column-search"
         class="search"
         type="search"
         placeholder="Find a column…"

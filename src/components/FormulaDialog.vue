@@ -3,6 +3,7 @@ import { ref, computed, onMounted, nextTick } from 'vue'
 import FormatFields from './FormatFields.vue'
 import AiPrompt from './AiPrompt.vue'
 import { TYPES, familyOf, kindOf } from '../types.js'
+import { NO_FILL } from '../pickers.js'
 
 const props = defineProps({
   name: { type: String, default: '' },
@@ -116,13 +117,15 @@ onMounted(() => {
       <h2 id="formula-title">{{ isNew ? 'Insert formula column' : 'Edit formula column' }}</h2>
 
       <label class="label" for="formula-name">Name</label>
-      <input id="formula-name" ref="nameInput" v-model="name" spellcheck="false" autocomplete="off" />
+      <input id="formula-name" ref="nameInput" v-model="name" v-bind="NO_FILL" name="formula-name" spellcheck="false" />
       <p v-if="nameError && name !== props.name" class="hint bad">{{ nameError }}</p>
 
       <label class="label" for="formula-text">Formula</label>
       <textarea
         id="formula-text"
         ref="formulaInput"
+        v-bind="NO_FILL"
+        name="formula-text"
         v-model="formula"
         rows="3"
         spellcheck="false"

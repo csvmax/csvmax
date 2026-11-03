@@ -16,6 +16,7 @@ import {
 } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from '@codemirror/search'
+import { noFill } from './pickers.js'
 
 // The panel's own labels are lower case; these match the rest of the app.
 const phrases = {
@@ -160,6 +161,10 @@ export function createEditor(parent, { doc = '', placeholder = '', label = '', o
         highlightActiveLine(),
         highlightSelectionMatches(),
         search({ top: true }),
+        // The find panel's fields are made by CodeMirror; keep password managers out of them too.
+        EditorView.updateListener.of((u) => {
+          for (const input of u.view.dom.querySelectorAll('.cm-panels .cm-search input:not([data-1p-ignore])')) noFill(input)
+        }),
         keymap.of([
           { key: 'Mod-Alt-f', run: openReplace, preventDefault: true },
           ...searchKeymap,

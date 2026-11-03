@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { NO_FILL } from '../pickers.js'
 
 const props = defineProps({
   // The column's name, for the heading.
@@ -56,7 +57,7 @@ onMounted(() => dialog.value.showModal())
             <option v-for="s in SEPARATORS" :key="s.label" :value="s.value">{{ s.label }}</option>
             <option value="custom">Other…</option>
           </select>
-          <input v-if="choice === 'custom'" v-model="custom" class="mono" spellcheck="false" placeholder="e.g. |" autofocus />
+          <input v-if="choice === 'custom'" id="split-separator" v-model="custom" v-bind="NO_FILL" name="split-separator" class="mono" spellcheck="false" placeholder="e.g. |" autofocus />
         </div>
       </div>
       <div class="checks">

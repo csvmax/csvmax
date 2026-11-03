@@ -32,7 +32,7 @@ import { compile } from '../filter.js'
 import { chipParts, joinParts, looksMulti, wordColor } from '../chips.js'
 import * as types from '../types.js'
 import * as cleanup from '../cleanup.js'
-import { typedField, mountPopup } from '../pickers.js'
+import { typedField, mountPopup, noFill } from '../pickers.js'
 import { linkOf, markdownLink } from '../links.js'
 import { pointerDrag } from '../drag.js'
 import { icon } from '../icons.js'
@@ -239,6 +239,8 @@ function textEditor(cell, onRendered, success, cancel) {
   input.className = 'cell-editor'
   input.value = start
   input.spellcheck = false
+  noFill(input)
+  input.name = 'cell-value'
   input.rows = 1
 
   const fit = () => {
@@ -301,7 +303,8 @@ function chipField(field, { value, anchor, bounds = null, save, cancel }) {
   // Ready for the next value after the ones there.
   input.value = multi && start.trim() ? `${joinParts(chipParts(start, true))}, ` : start
   input.spellcheck = false
-  input.autocomplete = 'off'
+  noFill(input)
+  input.name = 'cell-value'
   input.setAttribute('role', 'combobox')
   input.setAttribute('aria-autocomplete', 'list')
 
@@ -927,6 +930,8 @@ function rename(col) {
   input.className = 'title-editor'
   input.value = titles.get(field)
   input.spellcheck = false
+  noFill(input)
+  input.name = 'column-rename'
   // Keep sorting, column selection and the table's keys out of it.
   for (const type of ['mousedown', 'click', 'dblclick', 'keydown']) {
     input.addEventListener(type, (e) => e.stopPropagation())
