@@ -2357,6 +2357,7 @@ function rowMenu(e, row) {
   return [
     { label: 'Insert row above', action: () => insertRow(row, true) },
     { label: 'Insert row below', action: () => insertRow(row, false) },
+    { label: 'Add row', action: addRow },
     { separator: true },
     { label: n > 1 ? `Delete ${n} rows` : 'Delete row', action: () => deleteRows(targetRows(row)) },
     { separator: true },

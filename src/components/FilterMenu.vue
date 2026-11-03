@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { OPS, opOf, isActive } from '../filter.js'
+import ComboBox from './ComboBox.vue'
 
 const props = defineProps({
   // [{ field, title, visible }], in table order.
@@ -31,21 +32,12 @@ const mixed = computed(() => {
   return joins.size > 1
 })
 
-// The focused value box's column values, narrowed to what is typed in it.
-const focused = ref(-1)
+// The column values of the value box whose list is open; the list narrows them to what is typed.
 const pool = ref([])
-const suggestions = computed(() => {
-  const q = (rules.value[focused.value]?.value ?? '').toLowerCase()
-  return (q ? pool.value.filter((v) => v.toLowerCase().includes(q)) : pool.value).slice(0, SUGGEST_LIMIT)
-})
-function suggest(i) {
-  focused.value = i
-  pool.value = props.values(rules.value[i].field)
-}
+const suggest = (i) => (pool.value = props.values(rules.value[i].field))
 
 function set(i, patch) {
   rules.value = rules.value.map((r, j) => (j === i ? { ...r, ...patch } : r))
-  if (patch.field && focused.value === i) suggest(i)
 }
 
 async function add() {
@@ -61,7 +53,6 @@ async function add() {
 
 function remove(i) {
   rules.value = rules.value.filter((_, j) => j !== i)
-  focused.value = -1
 }
 
 const clear = () => (rules.value = [])
@@ -123,16 +114,16 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
           <select :value="r.op" aria-label="Condition" @change="set(i, { op: $event.target.value })">
             <option v-for="o in OPS" :key="o.value" :value="o.value">{{ o.label }}</option>
           </select>
-          <input
+          <ComboBox
             v-if="!opOf(r.op).unary"
-            :value="r.value"
-            type="text"
+            :model-value="r.value"
+            :options="pool"
+            :limit="SUGGEST_LIMIT"
             placeholder="Value"
             aria-label="Value"
-            list="filter-values"
-            spellcheck="false"
-            @focus="suggest(i)"
-            @input="set(i, { value: $event.target.value })"
+            @open="suggest(i)"
+            @update:model-value="set(i, { value: $event })"
+            @pick="set(i, { value: $event })"
           />
           <span v-else class="no-value" />
           <button class="remove" title="Remove this filter" aria-label="Remove this filter" @click="remove(i)">
@@ -147,9 +138,6 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
         <div class="spacer" />
         <button :disabled="!rules.length" @click="clear">Clear all</button>
       </div>
-      <datalist id="filter-values">
-        <option v-for="v in suggestions" :key="v" :value="v" />
-      </datalist>
     </div>
   </div>
 </template>
@@ -231,8 +219,9 @@ select, input {
   background: var(--surface);
 }
 input { padding: 5px 8px; }
+.rule :deep(input) { padding-right: 22px; }
 input:focus, select:focus-visible { border-color: var(--blue); outline: 1px solid var(--blue); outline-offset: -2px; }
-.rule.idle input { border-style: dashed; }
+.rule.idle :deep(input) { border-style: dashed; }
 .remove {
   display: grid;
   place-items: center;
@@ -289,7 +278,7 @@ input:focus, select:focus-visible { border-color: var(--blue); outline: 1px soli
   }
   .where, .join { grid-column: 1 / 3; justify-self: start; min-width: 96px; }
   .remove { grid-row: 1; grid-column: 3; }
-  input, .no-value { grid-column: 1 / -1; }
+  .combo, .no-value { grid-column: 1 / -1; }
   .no-value { display: none; }
 }
 </style>

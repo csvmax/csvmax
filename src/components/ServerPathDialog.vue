@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { host, listFiles, keyProblem } from '../server.js'
+import ComboBox from './ComboBox.vue'
 
 const props = defineProps({
   // 'new' for New file (an existing key is refused), 'save' for Save to server… (an existing key is overwritten after asking).
@@ -67,11 +68,17 @@ onMounted(async () => {
   <dialog ref="dialog" class="path-dialog" aria-labelledby="path-title" @close="emit('close')" @pointerdown.self="dialog.close()">
     <form @submit.prevent="submit">
       <h2 id="path-title">{{ mode === 'new' ? 'New file on the server' : 'Save to server' }}</h2>
-      <label class="field">
-        <span>Folder</span>
-        <input v-model="folder" list="path-folders" placeholder="top level, or a/b" spellcheck="false" @input="confirming = ''" />
-        <datalist id="path-folders"><option v-for="f in folders" :key="f" :value="f" /></datalist>
-      </label>
+      <div class="field">
+        <label for="path-folder">Folder</label>
+        <ComboBox
+          v-model="folder"
+          input-id="path-folder"
+          :options="folders"
+          placeholder="top level, or a/b"
+          @update:model-value="confirming = ''"
+          @pick="(f) => ((folder = f), (confirming = ''))"
+        />
+      </div>
       <label class="field">
         <span>Name</span>
         <input v-model="base" required spellcheck="false" autofocus @input="confirming = ''" />
@@ -120,15 +127,15 @@ form { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px 18px
 h2 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
 p { margin: 0; }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
-.field > span, legend { font-weight: 600; font-size: 13px; }
-.field input {
+.field > span, .field > label, legend { font-weight: 600; font-size: 13px; }
+.field :deep(input) {
   padding: 5px 8px;
   border: 1px solid var(--edge);
   border-radius: 0;
   background: var(--surface);
   color: var(--ink);
 }
-.field input:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
+.field :deep(input:focus) { outline: 1px solid var(--blue); outline-offset: -1px; }
 .formats { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; border: none; }
 legend { padding: 0; margin-bottom: 4px; }
 .format { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); font-size: 13px; line-height: 1.4; cursor: pointer; }

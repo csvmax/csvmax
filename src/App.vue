@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, shallowRef, watch, nextTick, onUnmounted, defineAsyncComponent } from 'vue'
+import { ref, computed, shallowRef, watch, nextTick, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import CsvTable from './components/CsvTable.vue'
 import ColumnsMenu from './components/ColumnsMenu.vue'
 import FilterMenu from './components/FilterMenu.vue'
@@ -11,7 +11,8 @@ import ServerConnect from './components/ServerConnect.vue'
 import OpenDialog from './components/OpenDialog.vue'
 import ServerPathDialog from './components/ServerPathDialog.vue'
 import ConflictDialog from './components/ConflictDialog.vue'
-import { DELIMITERS, delimiterName, parse, serialize, columnNames } from './csv.js'
+import MoreMenu from './components/MoreMenu.vue'
+import { DELIMITERS, delimiterName, parse, serialize, columnNames, guessHeader } from './csv.js'
 import { samplesOf } from './prompts.js'
 import { theme, toggleTheme } from './theme.js'
 import { fieldType } from './types.js'
@@ -506,6 +507,43 @@ function setDelimiter(value) {
   applyText()
 }
 
+// Whether the first row looks like column names, to tell when Header row was changed from it.
+const detectedHeader = computed(() => guessHeader(text.value, delimiter.value))
+// Why the "⋯" menu has a dot: its settings differ from what was detected; '' when they don't.
+const settingsNote = computed(() =>
+  [delimiter.value && 'delimiter set by hand', text.value.trim() && header.value !== detectedHeader.value && `header row ${header.value ? 'on' : 'off'}`]
+    .filter(Boolean)
+    .join(', ')
+)
+
+// --- Toolbar fit ---------------------------------------------------------
+// The toolbar stays on one line: when it doesn't fit, its items move into the "⋯" menu (Teleport), in this
+// order, the rightmost menus first and Row height and Text size last, and come back when there is room again.
+const OVERFLOW = ['review', 'formulas', 'reports', 'filter', 'columns', 'copy', 'download', 'rows', 'zoom']
+const bar = ref(null)
+const movedCount = ref(0)
+const moved = computed(() => new Set(OVERFLOW.slice(0, movedCount.value)))
+let fitting = false
+async function fitBar() {
+  const el = bar.value
+  if (fitting || !el?.clientWidth) return
+  fitting = true
+  movedCount.value = 0
+  await nextTick()
+  while (movedCount.value < OVERFLOW.length && el.scrollWidth > el.clientWidth) {
+    movedCount.value++
+    await nextTick()
+  }
+  fitting = false
+}
+const barObserver = new ResizeObserver(() => fitBar())
+onMounted(() => barObserver.observe(bar.value))
+// What changes the toolbar items' widths besides the window's.
+watch(
+  () => [tab.value, !!doc.value, !!sort.value && sort.value.title, suggestionCount.value > 0, copied.value, rules.value.length, columns.value.filter((c) => !c.visible).length, server.connection.value],
+  () => nextTick(fitBar)
+)
+
 // SQL reports read the text, freshly parsed: every row in file order, whatever the view shows.
 // Formula columns come after the file's own, as their cells show them; the table's rows are the parsed ones.
 // types are each column's type or formula format, by name from the view, so sql.js can read typed cells as values;
@@ -897,6 +935,7 @@ onUnmounted(() => {
   clearTimeout(copiedTimer)
   clearTimeout(saveTimer)
   clearTimeout(noteTimer)
+  barObserver.disconnect()
   removeEventListener('pagehide', onUnload)
   removeEventListener('focus', onFocus)
   document.removeEventListener('visibilitychange', onFocus)
@@ -950,95 +989,143 @@ if (serverKey.value) reopenServerFile()
     />
 
     <main v-show="tab === 'table'" class="viewer" :inert="!!busy">
-      <div class="bar">
+      <div ref="bar" class="bar">
         <button @click="openPicker">{{ openLabel }}</button>
-        <DownloadMenu :options="downloads" :disabled="!doc" @pick="download" />
-        <DownloadMenu label="Copy as" :status="copied" :options="COPIES" :disabled="!doc" @pick="copyAs" />
+        <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('download')">
+          <div class="tb" :class="{ 'in-menu': moved.has('download') }">
+            <DownloadMenu :options="downloads" :disabled="!doc" @pick="download" />
+          </div>
+        </Teleport>
+        <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('copy')">
+          <div class="tb" :class="{ 'in-menu': moved.has('copy') }">
+            <DownloadMenu label="Copy as" :status="copied" :options="COPIES" :disabled="!doc" @pick="copyAs" />
+          </div>
+        </Teleport>
         <span class="div" />
-        <button :disabled="!doc" @click="table.addRow()">Add row</button>
-        <button :disabled="!doc" title="Undo (⌘Z)" @click="table.undo()">Undo</button>
-        <button :disabled="!doc" title="Redo (⌘Y)" @click="table.redo()">Redo</button>
+        <button class="icon" :disabled="!doc" title="Undo (⌘Z)" aria-label="Undo" @click="table.undo()">↶</button>
+        <button class="icon" :disabled="!doc" title="Redo (⌘Y)" aria-label="Redo" @click="table.redo()">↷</button>
         <span class="div" />
-        <ColumnsMenu
-          :columns="columns"
-          @toggle="(field, visible) => table.setColumnVisible(field, visible)"
-          @show-all="table.showAllColumns()"
-        />
-        <FilterMenu v-model:rules="rules" :columns="columns" :values="(field) => table.columnValues(field)" />
-        <ReportsMenu
-          :reports="reports"
-          :disabled="!doc"
-          :columns="sqlColumns"
-          @open="openReport"
-          @new="openReport(null)"
-          @delete="(i) => reports.splice(i, 1)"
-          @move="moveReport"
-        />
-        <FormulasMenu
-          :formulas="formulaList"
-          :disabled="!doc"
-          :columns="() => table.promptColumns()"
-          @edit="(field) => table.editFormula(field)"
-          @delete="(field) => table.deleteFormula(field)"
-          @add="table.addFormula()"
-        />
-        <button
-          v-if="doc && suggestionCount"
-          class="suggest"
-          title="Text columns that look like numbers, dates or times: give them a type"
-          @click="table.reviewSuggestions()"
-        >
-          Review suggestions ({{ suggestionCount }})
-        </button>
-        <span class="div" />
-        <button
-          class="check-button"
-          role="checkbox"
-          :aria-checked="header"
-          title="Use the first row as column names"
-          @click="setHeader(!header)"
-        >
-          <span class="check" :class="{ on: header }" />Header row
-        </button>
-        <label class="field">
-          <span>Delimiter</span>
-          <select :value="delimiter" @change="setDelimiter($event.target.value)">
-            <option v-for="d in DELIMITERS" :key="d.label" :value="d.value">{{ d.label }}</option>
-          </select>
-        </label>
+        <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('columns')">
+          <div class="tb" :class="{ 'in-menu': moved.has('columns') }">
+            <ColumnsMenu
+              :columns="columns"
+              @toggle="(field, visible) => table.setColumnVisible(field, visible)"
+              @show-all="table.showAllColumns()"
+            />
+          </div>
+        </Teleport>
+        <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('filter')">
+          <div class="tb" :class="{ 'in-menu': moved.has('filter') }">
+            <FilterMenu v-model:rules="rules" :columns="columns" :values="(field) => table.columnValues(field)" />
+          </div>
+        </Teleport>
+        <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('reports')">
+          <div class="tb" :class="{ 'in-menu': moved.has('reports') }">
+            <ReportsMenu
+              :reports="reports"
+              :disabled="!doc"
+              :columns="sqlColumns"
+              @open="openReport"
+              @new="openReport(null)"
+              @delete="(i) => reports.splice(i, 1)"
+              @move="moveReport"
+            />
+          </div>
+        </Teleport>
+        <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('formulas')">
+          <div class="tb" :class="{ 'in-menu': moved.has('formulas') }">
+            <FormulasMenu
+              :formulas="formulaList"
+              :disabled="!doc"
+              :columns="() => table.promptColumns()"
+              @edit="(field) => table.editFormula(field)"
+              @delete="(field) => table.deleteFormula(field)"
+              @add="table.addFormula()"
+            />
+          </div>
+        </Teleport>
+        <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('review')">
+          <div v-if="doc && suggestionCount" class="tb" :class="{ 'in-menu': moved.has('review') }">
+            <button
+              class="suggest"
+              title="Text columns that look like numbers, dates or times: give them a type"
+              @click="table.reviewSuggestions()"
+            >
+              Review suggestions ({{ suggestionCount }})
+            </button>
+          </div>
+        </Teleport>
         <div class="spacer" />
         <button v-if="sort" class="sorted" title="Clear sort and go back to file order" @click="table.clearSort()">
           Sorted by <strong>{{ sort.title || 'untitled' }}</strong>
           <span :class="sort.dir === 'asc' ? 'up' : 'down'" />
           <span class="x" aria-label="Clear sort" />
         </button>
-        <div class="rows" role="radiogroup" aria-label="Row height">
+        <input
+          v-model="filter"
+          class="search"
+          :class="{ filled: filter }"
+          type="search"
+          placeholder="Filter rows…"
+          aria-label="Quick filter: rows where any cell contains"
+          title="Quick filter: show rows where any cell contains this"
+          :disabled="!doc"
+        />
+        <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('rows')">
+          <div class="tb" :class="{ 'in-menu': moved.has('rows') }">
+            <span class="caption">Row height</span>
+            <div class="rows" role="radiogroup" aria-label="Row height">
+              <button
+                v-for="r in ROW_HEIGHTS"
+                :key="r.lines"
+                role="radio"
+                :aria-checked="lines === r.lines"
+                :aria-label="`${r.label} rows`"
+                :title="r.title"
+                :class="{ on: lines === r.lines }"
+                @click="setLines(r.lines)"
+              >
+                <span class="lines" :class="r.label.toLowerCase()" />
+              </button>
+            </div>
+          </div>
+        </Teleport>
+        <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('zoom')">
+          <div class="tb" :class="{ 'in-menu': moved.has('zoom') }">
+            <span class="caption">Text size</span>
+            <div class="zoom" role="group" aria-label="Grid text size">
+              <button title="Smaller text" aria-label="Smaller text" :disabled="zoom === ZOOMS[0]" @click="setZoom(-1)">
+                <span class="minus" />
+              </button>
+              <button class="level mono" title="Reset to 100%" @click="setZoom(0)">{{ Math.round(zoom * 100) }}%</button>
+              <button title="Larger text" aria-label="Larger text" :disabled="zoom === ZOOMS.at(-1)" @click="setZoom(1)">
+                <span class="plus" />
+              </button>
+            </div>
+          </div>
+        </Teleport>
+        <MoreMenu :dot="!!settingsNote" :dot-title="settingsNote" :overflowing="movedCount > 0">
+          <!-- Menu items: a button with role="menuitemcheckbox" and a .check for an on/off setting, a .more-item label for a select. -->
           <button
-            v-for="r in ROW_HEIGHTS"
-            :key="r.lines"
-            role="radio"
-            :aria-checked="lines === r.lines"
-            :aria-label="`${r.label} rows`"
-            :title="r.title"
-            :class="{ on: lines === r.lines }"
-            @click="setLines(r.lines)"
+            class="more-item"
+            role="menuitemcheckbox"
+            :aria-checked="header"
+            title="Use the first row as column names"
+            @click="setHeader(!header)"
           >
-            <span class="lines" :class="r.label.toLowerCase()" />
+            <span class="check" :class="{ on: header }" />Header row
+            <span v-if="header !== detectedHeader" class="changed">{{ detectedHeader ? 'first row looks like names' : 'first row looks like data' }}</span>
           </button>
-        </div>
-        <div class="zoom" role="group" aria-label="Grid text size">
-          <button title="Smaller text" aria-label="Smaller text" :disabled="zoom === ZOOMS[0]" @click="setZoom(-1)">
-            <span class="minus" />
-          </button>
-          <button class="level mono" title="Reset to 100%" @click="setZoom(0)">{{ Math.round(zoom * 100) }}%</button>
-          <button title="Larger text" aria-label="Larger text" :disabled="zoom === ZOOMS.at(-1)" @click="setZoom(1)">
-            <span class="plus" />
-          </button>
-        </div>
-        <label class="field quick-filter">
-          <span>Quick filter</span>
-          <input v-model="filter" type="search" placeholder="Any cell contains…" :disabled="!doc" />
-        </label>
+          <label class="more-item">
+            <span>Delimiter</span>
+            <select :value="delimiter" @change="setDelimiter($event.target.value)">
+              <option v-for="d in DELIMITERS" :key="d.label" :value="d.value">
+                {{ d.value ? d.label : `Auto (${delimiterName(dialect.delimiter || ',')})` }}
+              </option>
+            </select>
+            <span v-if="delimiter" class="changed dot-mark" title="Set by hand" />
+          </label>
+        </MoreMenu>
       </div>
 
       <div class="body">
@@ -1205,25 +1292,56 @@ header {
 
 .bar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 4px;
   padding: 10px 20px;
   border-bottom: 1px solid var(--line);
   background: var(--bg);
 }
-.bar button {
-  padding: 5px 10px;
+.bar > *, .tb { flex: none; }
+.bar button, .tb button {
+  padding: 5px 8px;
   border: none;
   background: transparent;
   white-space: nowrap;
 }
-.bar button:hover:not(:disabled) { background: var(--hover); }
-.bar button:disabled { color: var(--muted); cursor: default; }
-.bar button.suggest { display: flex; align-items: center; gap: 7px; }
-.bar button.suggest::before { content: ''; width: 8px; height: 8px; background: var(--yellow); }
-.div { width: 1px; height: 18px; background: var(--edge); margin: 0 8px; }
-.check-button { display: flex; align-items: center; gap: 8px; }
+.bar button:hover:not(:disabled), .tb button:hover:not(:disabled) { background: var(--hover); }
+.bar button:disabled, .tb button:disabled { color: var(--muted); cursor: default; }
+.bar :deep(.trigger) { padding: 5px 8px; gap: 7px; }
+.bar button.icon { min-width: 32px; padding: 3px 8px; font-size: 18px; line-height: 1; }
+.tb button.suggest { display: flex; align-items: center; gap: 7px; }
+.tb button.suggest::before { content: ''; width: 8px; height: 8px; background: var(--yellow); }
+.div { flex: none; width: 1px; height: 18px; background: var(--edge); margin: 0 4px; }
+.caption { display: none; }
+/* A toolbar item moved into the "⋯" menu: one row each, its own menu opening leftwards. */
+.tb.in-menu { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 6px; }
+.tb.in-menu .caption { display: inline; padding-left: 8px; font-weight: 600; }
+.tb.in-menu > :deep(div:only-child), .tb.in-menu > button { flex: 1; }
+.tb.in-menu :deep(.trigger) { width: 100%; justify-content: space-between; }
+.tb.in-menu :deep(.menu) { left: auto; right: 0; }
+.more-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 14px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  white-space: nowrap;
+}
+button.more-item:hover { background: var(--hover); }
+label.more-item > span:first-child { font-weight: 600; letter-spacing: 0.02em; margin-right: auto; }
+.more-item select {
+  padding: 4px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 0;
+  background: var(--surface);
+}
+.changed { margin-left: auto; padding-left: 10px; color: var(--muted-2); font-size: 12px; }
+.dot-mark { flex: none; width: 7px; height: 7px; padding: 0; margin: 0; border-radius: 50%; background: var(--red); }
+button.more-item .changed::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--red); }
 .check {
   flex: none;
   width: 12px;
@@ -1231,32 +1349,30 @@ header {
   border: 1px solid var(--edge);
 }
 .check.on { background: var(--blue); border-color: var(--blue); }
-.field {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: 8px;
-  font-size: 13px;
-}
-.field > span { font-weight: 600; letter-spacing: 0.02em; }
-.field select, .field input {
-  padding: 4px 8px;
+/* Quick filter: compact, wider while in use; it gives way before anything moves into the "⋯" menu. */
+.bar .search {
+  flex: 0 1 150px;
+  min-width: 80px;
+  margin: 0 6px;
+  padding: 4px 10px;
   border: 1px solid var(--edge);
   border-radius: 0;
   background: var(--surface);
+  font-size: 13px;
+  transition: flex-basis 0.15s;
 }
-.field input { width: 220px; max-width: 40vw; padding: 5px 10px; }
-.field input:disabled { opacity: 0.5; }
+.bar .search:focus, .bar .search.filled { flex-basis: 260px; }
+.bar .search:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
+.bar .search:disabled { opacity: 0.5; }
 .bar button.sorted {
   display: flex;
   align-items: center;
   gap: 7px;
-  margin-right: 8px;
   padding: 4px 8px 4px 10px;
   border: 1px solid var(--edge);
   font-size: 13px;
 }
-.sorted strong { font-weight: 600; max-width: 20ch; overflow: hidden; text-overflow: ellipsis; }
+.sorted strong { font-weight: 600; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; }
 .up { width: 10px; height: 8px; background: var(--blue); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .down { width: 10px; height: 8px; background: var(--red); clip-path: polygon(0 0, 100% 0, 50% 100%); }
 .x { position: relative; width: 10px; height: 10px; margin-left: 2px; }
@@ -1268,14 +1384,14 @@ header {
   transform: rotate(45deg);
 }
 .x::after { transform: rotate(-45deg); }
-.zoom { display: flex; align-items: center; border: 1px solid var(--edge); margin-right: 8px; }
-.bar .zoom button { display: grid; place-items: center; min-width: 28px; height: 26px; padding: 0 6px; }
-.bar .zoom .level { min-width: 52px; font-size: 12px; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+.zoom { display: flex; align-items: center; border: 1px solid var(--edge); margin-right: 4px; }
+.zoom button { display: grid; place-items: center; min-width: 28px; height: 26px; padding: 0 6px; }
+.zoom .level { min-width: 52px; font-size: 12px; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
 .minus, .plus { position: relative; width: 10px; height: 10px; }
-.rows { display: flex; align-items: center; border: 1px solid var(--edge); margin-right: 8px; }
-.bar .rows button { display: grid; place-items: center; min-width: 30px; height: 26px; padding: 0 7px; }
-.bar .rows button + button { border-left: 1px solid var(--line); }
-.bar .rows button.on { background: var(--fill); color: var(--fill-ink); }
+.rows { display: flex; align-items: center; border: 1px solid var(--edge); margin-right: 4px; }
+.rows button { display: grid; place-items: center; min-width: 30px; height: 26px; padding: 0 7px; }
+.rows button + button { border-left: 1px solid var(--line); }
+.rows button.on { background: var(--fill); color: var(--fill-ink); }
 /* A row of text lines, as many as the height shows: one bar, a short stack, a tall one. */
 .lines {
   width: 13px;
@@ -1389,7 +1505,5 @@ header {
   .theme-label, .marks, .hint { display: none; }
   .bar, .status { padding-left: 12px; padding-right: 12px; }
   .div { display: none; }
-  .quick-filter { margin-left: 0; width: 100%; }
-  .quick-filter input { flex: 1; width: auto; max-width: none; }
 }
 </style>

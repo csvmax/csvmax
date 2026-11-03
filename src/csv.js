@@ -66,6 +66,15 @@ export function parse(text, { header = true, delimiter = '' } = {}) {
   }
 }
 
+/** Whether the first row looks like column names: every cell filled, none repeated, none a number. */
+export function guessHeader(text, delimiter = '') {
+  const rows = Papa.parse(text, { delimiter, skipEmptyLines: true, preview: 1 }).data
+  if (!rows.length) return true
+  const cells = rows[0].map((c) => c.trim())
+  if (cells.some((c) => !c || NUMBER.test(c) || PERCENT.test(c)) || new Set(cells).size < cells.length) return false
+  return true
+}
+
 /** Back to text, in the same dialect the document was read in. */
 export function serialize(rows, { delimiter = ',', newline = '\n', trailingNewline = true } = {}) {
   if (!rows.length) return ''

@@ -26,6 +26,8 @@ Remove an item when it is fixed; add new ones as they come up.
   digits** now show their results as digits: a formula giving 0.5 shows 0.5%,
   not 50% as before. Edit the formula to `* 100`. Typed cells are unaffected
   (their text is the same).
+- Currency symbols ₼ and ₾ need a font that has them (macOS and Windows do;
+  some Linux setups show a box).
 - Type suggestions only count cells written exactly in one format; a column
   mixing `2024-03-05` and `05.03.2024` isn't suggested even though applying
   Date would convert both.
@@ -49,6 +51,12 @@ Remove an item when it is fixed; add new ones as they come up.
   anyway; the page only warns, it can't save while closing.
 - No rename, move or delete of server files: the API has none.
 - Recent files and server CSV files' views are kept per browser.
+
+## Toolbar
+
+- Header row's "looks like names" guess is simple (no blank, repeated or
+  numeric cell in the first row), so its dot can show for a file whose names
+  are numbers (years).
 
 ## Other
 

@@ -30,6 +30,13 @@ YAML is shown.
   sorted formula column); the selected cell goes with its row and scrolls
   into view. The sort is remembered for the
   open file and resets when another is opened.
+- **Toolbar** on one line: Open file, Download, Copy as, Undo ↶ / Redo ↷,
+  Hide columns, Filter, SQL reports, Formulas, Review suggestions, the Sorted
+  by chip, the quick filter box (it widens while in use), Row height, Text size
+  and a "⋯" (More options) menu with Header row and Delimiter. A dot on "⋯"
+  says the delimiter was set by hand or Header row differs from what the first
+  row looks like. In a narrow window, items that don't fit move into "⋯"
+  instead of wrapping, the rightmost first and Row height and Text size last.
 - **Zoom** the grid's text from 70% to 200% with − / + in the toolbar (click
   the percentage to reset). Only the table scales; the rest of the page stays
   as it is. The level is remembered.
@@ -37,7 +44,7 @@ YAML is shown.
   double-click to edit. Enter saves, Shift+Enter adds a line break, Escape
   cancels. Delete clears the selection; copy and paste work on ranges; ⌘Z / ⌘Y
   undo and redo.
-- **Rows and columns**: right-click a row to insert or delete rows (or every
+- **Rows and columns**: right-click a row to insert, add (at the end) or delete rows (or every
   selected or ticked row at once; one ⌘Z brings them all back), right-click a
   header to insert, delete or rename a column. Double-click a header to rename
   it.
@@ -60,10 +67,10 @@ YAML is shown.
   click it again, or "Unfreeze columns", to let them go. Row numbers are always
   frozen. Columns can't be dragged across the freeze line. Like hidden columns,
   freezing is remembered for the open file and resets when another is opened.
-- **Header row** toggle. Off, the first row becomes data and columns are named
+- **Header row** toggle, in the "⋯" menu. Off, the first row becomes data and columns are named
   A, B, C…
-- **Delimiter**: detected automatically (comma, semicolon, tab, pipe), or set
-  by hand. Downloads keep the delimiter and line endings the file came with.
+- **Delimiter**, in the "⋯" menu: detected automatically (comma, semicolon,
+  tab, pipe), or set by hand. Downloads keep the delimiter and line endings the file came with.
 - **Chips**: right-click a header and pick "Show as chips" to show a column's
   values as coloured tags. Common words get the colour you'd expect, whatever
   their case: yes, true, done, approved in green; no, false, failed, blocked in
@@ -95,8 +102,12 @@ YAML is shown.
   Percent), Date & time (Date, Date & time, Time) and Duration. The dialog
   lists them in a sidebar by family, with the picked type's format, an example
   and what applying it will do on the right. Each has its format: decimals, thousands separator and decimal
-  mark; a currency symbol before or after the amount; a date pattern
-  (YYYY-MM-DD, DD.MM.YYYY, MM/DD/YYYY, DD/MM/YYYY, D MMM YYYY and more); a 12-
+  mark; a currency symbol before or after the amount, picked from about 40
+  currencies found by symbol, name or ISO code (picking one also sets its usual
+  position and separators: $1,234.50, 1.234,50 €, 1 234,50 zł), or any symbol
+  typed in; a date pattern (YYYY-MM-DD, DD.MM.YYYY, MM/DD/YYYY, DD/MM/YYYY,
+  D MMM YYYY, Friendly D MMMM YYYY like 11 November 2026, MMMM D, YYYY and more;
+  month names in English); a 12-
   or 24-hour clock with or without seconds; h:mm or h:mm:ss. The dialog shows
   an example and what applying it will do. The cells hold the text as it is
   shown: a Currency column has `$1,234.50` in the file. Applying a type rewrites

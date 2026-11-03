@@ -49,7 +49,7 @@ export const FAMILIES = [
 /** The family of a type name ('number', 'date', 'duration'), or 'text'. */
 export const familyOf = (type) => FAMILIES.find((f) => f.types.includes(type))?.value ?? 'text'
 
-// YYYY year, MM / M month with or without a leading zero, MMM its short English name, DD / D day.
+// YYYY year, MM / M month with or without a leading zero, MMM its short English name, MMMM its full one, DD / D day.
 export const DATE_PATTERNS = [
   'YYYY-MM-DD',
   'DD.MM.YYYY',
@@ -61,7 +61,11 @@ export const DATE_PATTERNS = [
   'M/D/YYYY',
   'D MMM YYYY',
   'MMM D, YYYY',
+  'D MMMM YYYY',
+  'MMMM D, YYYY',
 ]
+// Names the format settings give some patterns.
+export const PATTERN_LABELS = { 'D MMMM YYYY': 'Friendly' }
 export const THOUSANDS = [
   { value: ',', label: '1,000' },
   { value: '.', label: '1.000' },
@@ -209,7 +213,8 @@ function strictCurrency(s, f) {
   const sym = escape(f.symbol)
   const sp = space(f)
   const m = s.match(new RegExp(isBefore(f) ? `^(-?)${sym}${sp}(.+)$` : `^(-?)(.+)${sp}${sym}$`))
-  if (!m || m[2].startsWith('-') || /\s/.test(m[2])) return null
+  // Spaces only as the thousands separator (1 234,50 ₼), never around the sign or symbol.
+  if (!m || m[2].startsWith('-') || /\s/.test(f.thousands === ' ' ? m[2].replaceAll(' ', '') : m[2]) || /^\s|\s$/.test(m[2])) return null
   const v = strictDigits(m[2], f)
   return v === null ? null : m[1] ? -v : v
 }
@@ -256,11 +261,11 @@ function day(y, m, d) {
   return date.getUTCDate() === d && date.getUTCMonth() === m - 1 ? date.getTime() : null
 }
 
-const TOKEN = /YYYY|MMM|MM|M|DD|D/g
+const TOKEN = /YYYY|MMMM|MMM|MM|M|DD|D/g
 
 function formatDate(t, pattern) {
   const d = new Date(t)
-  const parts = { YYYY: pad(d.getUTCFullYear(), 4), MMM: MONTHS[d.getUTCMonth()].slice(0, 3), MM: pad(d.getUTCMonth() + 1), M: d.getUTCMonth() + 1, DD: pad(d.getUTCDate()), D: d.getUTCDate() }
+  const parts = { YYYY: pad(d.getUTCFullYear(), 4), MMMM: MONTHS[d.getUTCMonth()], MMM: MONTHS[d.getUTCMonth()].slice(0, 3), MM: pad(d.getUTCMonth() + 1), M: d.getUTCMonth() + 1, DD: pad(d.getUTCDate()), D: d.getUTCDate() }
   return pattern.replace(TOKEN, (k) => parts[k])
 }
 
@@ -269,14 +274,15 @@ function strictDate(s, pattern) {
   const source = pattern.split(TOKEN).map(escape)
   const re = source[0] + [...pattern.matchAll(TOKEN)].map((m, i) => {
     keys.push(m[0])
-    const group = { YYYY: '(\\d{4})', MMM: '([A-Z][a-z]{2})', MM: '(\\d{2})', M: '([1-9]|1[0-2])', DD: '(\\d{2})', D: '([1-9]|[12]\\d|3[01])' }[m[0]]
+    const group = { YYYY: '(\\d{4})', MMMM: '([A-Z][a-z]{2,8})', MMM: '([A-Z][a-z]{2})', MM: '(\\d{2})', M: '([1-9]|1[0-2])', DD: '(\\d{2})', D: '([1-9]|[12]\\d|3[01])' }[m[0]]
     return group + source[i + 1]
   }).join('')
   const m = s.match(new RegExp(`^${re}$`))
   if (!m) return null
   const v = {}
-  keys.forEach((k, i) => (v[k] = k === 'MMM' ? MONTHS.findIndex((n) => n.startsWith(m[i + 1])) + 1 : Number(m[i + 1])))
-  return day(v.YYYY, v.MMM ?? v.MM ?? v.M, v.DD ?? v.D)
+  const month = { MMM: (x) => MONTHS.findIndex((n) => n.startsWith(x)) + 1, MMMM: (x) => MONTHS.indexOf(x) + 1 }
+  keys.forEach((k, i) => (v[k] = month[k] ? month[k](m[i + 1]) : Number(m[i + 1])))
+  return day(v.YYYY, v.MMMM ?? v.MMM ?? v.MM ?? v.M, v.DD ?? v.D)
 }
 
 const dayFirst = (pattern) => /^D/.test(pattern)
@@ -285,9 +291,10 @@ const separatorOf = (pattern) => pattern.match(/[./\- ]/)?.[0]
 /**
  * A date written some other way, when it can only mean one day: year first
  * (2024-03-05, 2024/3/5), a day over 12 (25/03/2024, 03/25/2024), a month's
- * name (5 March 2024, Mar 5, 2024), dots (05.03.2024, always day first), or
- * a day and month in the order the column's own pattern has with the same
- * separator. 03/05/2024 in a YYYY-MM-DD column could be either: null.
+ * name (5 March 2024, 5 mar 2024, Mar 5, 2024), dots (05.03.2024, always day
+ * first), the same day and month (11/11/2024), or a day and month in the order
+ * the column's own pattern has with the same separator. 03/05/2024 in a
+ * YYYY-MM-DD column could be either: null.
  */
 function looseDate(s, pattern) {
   const t = s.trim()
@@ -300,6 +307,7 @@ function looseDate(s, pattern) {
     const [a, b, y, sep] = [+m[1], +m[3], +m[4], m[2]]
     if (a > 12 && b <= 12) return day(y, b, a)
     if (b > 12 && a <= 12) return day(y, a, b)
+    if (a === b) return day(y, a, b)
     if (sep === '.') return day(y, b, a)
     if (sep === separatorOf(pattern) && !pattern.startsWith('Y') && !pattern.includes('MMM'))
       return dayFirst(pattern) ? day(y, b, a) : day(y, a, b)
@@ -540,8 +548,66 @@ export function compare(a, b, field, dir = 'asc') {
 
 // --- Suggestions ---------------------------------------------------------
 
-// Symbols the format settings offer, and the ones a suggestion looks for.
-export const SYMBOLS = ['$', '€', '£', '¥', '₹', '₼', '₺', '₽', 'CHF', 'kr']
+// Currencies the Symbol box offers, found by symbol, name or ISO code. Picking one also sets how amounts in it
+// are usually written, [position, thousands, decimal], where that is clear: $1,234.50, 1.234,50 €, 1 234,50 zł.
+const US = ['before', ',', '.']
+const EU = ['after-space', '.', ',']
+const SPACED = ['after-space', ' ', ',']
+export const CURRENCIES = [
+  { symbol: '$', name: 'Dollar', codes: ['USD'], style: US },
+  { symbol: '€', name: 'Euro', codes: ['EUR'], style: EU },
+  { symbol: '£', name: 'Pound sterling', codes: ['GBP'], style: US },
+  { symbol: '¥', name: 'Japanese yen', codes: ['JPY'], style: US },
+  { symbol: 'CN¥', name: 'Chinese yuan', codes: ['CNY', 'RMB'], style: US },
+  { symbol: '₹', name: 'Indian rupee', codes: ['INR'], style: US },
+  { symbol: '₼', name: 'Azerbaijani manat', codes: ['AZN'], style: SPACED },
+  { symbol: '₺', name: 'Turkish lira', codes: ['TRY'], style: ['before', '.', ','] },
+  { symbol: '₽', name: 'Russian ruble', codes: ['RUB'], style: SPACED },
+  { symbol: 'CHF', name: 'Swiss franc', codes: ['CHF'], style: ['before-space', "'", '.'] },
+  { symbol: 'kr', name: 'Krona / krone', codes: ['SEK', 'NOK', 'DKK', 'ISK'], style: SPACED },
+  { symbol: 'US$', name: 'US dollar', codes: ['USD'], style: US },
+  { symbol: 'C$', name: 'Canadian dollar', codes: ['CAD'], style: US },
+  { symbol: 'A$', name: 'Australian dollar', codes: ['AUD'], style: US },
+  { symbol: 'NZ$', name: 'New Zealand dollar', codes: ['NZD'], style: US },
+  { symbol: 'HK$', name: 'Hong Kong dollar', codes: ['HKD'], style: US },
+  { symbol: 'S$', name: 'Singapore dollar', codes: ['SGD'], style: US },
+  { symbol: 'MX$', name: 'Mexican peso', codes: ['MXN'], style: US },
+  { symbol: 'R$', name: 'Brazilian real', codes: ['BRL'], style: ['before-space', '.', ','] },
+  { symbol: '₩', name: 'South Korean won', codes: ['KRW'], style: US },
+  { symbol: '₪', name: 'Israeli shekel', codes: ['ILS'], style: ['after-space', ',', '.'] },
+  { symbol: '₫', name: 'Vietnamese dong', codes: ['VND'], style: EU },
+  { symbol: '₱', name: 'Philippine peso', codes: ['PHP'], style: US },
+  { symbol: '₦', name: 'Nigerian naira', codes: ['NGN'], style: US },
+  { symbol: '₴', name: 'Ukrainian hryvnia', codes: ['UAH'], style: SPACED },
+  { symbol: '₸', name: 'Kazakhstani tenge', codes: ['KZT'], style: SPACED },
+  { symbol: '₾', name: 'Georgian lari', codes: ['GEL'], style: SPACED },
+  { symbol: '฿', name: 'Thai baht', codes: ['THB'], style: US },
+  { symbol: 'zł', name: 'Polish złoty', codes: ['PLN'], style: SPACED },
+  { symbol: 'Kč', name: 'Czech koruna', codes: ['CZK'], style: SPACED },
+  { symbol: 'Ft', name: 'Hungarian forint', codes: ['HUF'], style: SPACED },
+  { symbol: 'lei', name: 'Romanian leu', codes: ['RON'], style: EU },
+  { symbol: 'R', name: 'South African rand', codes: ['ZAR'], style: US },
+  { symbol: 'Rp', name: 'Indonesian rupiah', codes: ['IDR'], style: ['before-space', '.', ','] },
+  { symbol: 'RM', name: 'Malaysian ringgit', codes: ['MYR'], style: US },
+  { symbol: 'AED', name: 'UAE dirham', codes: ['AED'], style: ['before-space', ',', '.'] },
+  { symbol: 'SAR', name: 'Saudi riyal', codes: ['SAR'], style: ['before-space', ',', '.'] },
+  // ISO codes as symbols (USD 1,234.50): written either way, so picking one keeps the position and separators.
+  ...[
+    ['USD', 'US dollar'], ['EUR', 'Euro'], ['GBP', 'Pound sterling'], ['JPY', 'Japanese yen'], ['CNY', 'Chinese yuan'],
+    ['AZN', 'Azerbaijani manat'], ['TRY', 'Turkish lira'], ['INR', 'Indian rupee'], ['RUB', 'Russian ruble'],
+    ['SEK', 'Swedish krona'], ['NOK', 'Norwegian krone'], ['DKK', 'Danish krone'], ['PLN', 'Polish złoty'],
+    ['CAD', 'Canadian dollar'], ['AUD', 'Australian dollar'], ['BRL', 'Brazilian real'], ['KZT', 'Kazakhstani tenge'],
+    ['UAH', 'Ukrainian hryvnia'], ['GEL', 'Georgian lari'],
+  ].map(([code, name]) => ({ symbol: code, name, codes: [code], style: null })),
+]
+// The symbols a suggestion looks for.
+export const SYMBOLS = [...new Set(CURRENCIES.map((c) => c.symbol))]
+
+/** The settings picking a currency's symbol gives a Currency format: the symbol, and how amounts in it are usually written. */
+export function currencySettings(symbol) {
+  const style = CURRENCIES.find((c) => c.symbol === symbol)?.style
+  return style ? { symbol, position: style[0], thousands: style[1], decimal: style[2] } : { symbol }
+}
 // Thousands separator and decimal mark pairs, most likely first.
 const SEPARATORS = [[',', '.'], ['', '.'], ['.', ','], [' ', ','], ['', ','], [' ', '.'], ["'", '.']]
 

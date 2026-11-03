@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed } from 'vue'
-import { DATE_PATTERNS, DECIMALS, FAMILIES, THOUSANDS, POSITIONS, SYMBOLS, defaultsOf, example, familyOf, fieldType, formatValue } from '../types.js'
+import ComboBox from './ComboBox.vue'
+import { CURRENCIES, DATE_PATTERNS, DECIMALS, FAMILIES, PATTERN_LABELS, THOUSANDS, POSITIONS, currencySettings, defaultsOf, example, familyOf, fieldType, formatValue } from '../types.js'
 
 // The type and format settings of a column, with an example of the format.
 // Shared by the Field type dialog (types in a sidebar, by family, with the
@@ -46,6 +47,17 @@ function setSymbol(value) {
   if (fieldType({ ...field.value, symbol: value }).symbol === value) set('symbol', value)
 }
 
+// The Symbol box's list: symbols first, then ISO codes used as symbols, each found by its name and codes too.
+const currencyOptions = CURRENCIES.map((c) => ({ value: c.symbol, label: c.name, search: c.codes.filter((x) => x !== c.symbol).join(' ') }))
+const codesFrom = CURRENCIES.findIndex((c) => !c.style)
+
+/** A symbol from the list also takes its usual position and separators; they can be changed after. */
+function pickSymbol(value) {
+  const next = fieldType({ ...field.value, ...currencySettings(value) })
+  drafts.value[next.type] = next
+  emit('update:modelValue', next)
+}
+
 const decimalsLabel = (d) => (d === null ? 'Any' : String(d))
 const has = (key) => field.value && key in field.value
 </script>
@@ -87,17 +99,18 @@ const has = (key) => field.value && key in field.value
       <template v-if="has('symbol')">
         <label for="ff-symbol">Symbol</label>
         <div class="inline">
-          <input
-            id="ff-symbol"
-            class="symbol"
-            :value="field.symbol"
-            list="ff-symbols"
+          <ComboBox
+            input-id="ff-symbol"
+            input-class="symbol"
+            :model-value="field.symbol"
+            :options="currencyOptions"
+            :split-at="codesFrom"
+            split-label="ISO codes"
             maxlength="8"
-            spellcheck="false"
-            autocomplete="off"
-            @input="setSymbol($event.target.value)"
+            title="A symbol, or find a currency by name or ISO code"
+            @update:model-value="setSymbol"
+            @pick="pickSymbol"
           />
-          <datalist id="ff-symbols"><option v-for="s in SYMBOLS" :key="s" :value="s" /></datalist>
           <select id="ff-position" aria-label="Symbol position" :value="field.position" @change="set('position', $event.target.value)">
             <option v-for="p in POSITIONS" :key="p" :value="p">{{ formatValue(1, fieldType({ ...field, position: p, decimals: 0 })) }}</option>
           </select>
@@ -126,7 +139,7 @@ const has = (key) => field.value && key in field.value
       <template v-if="has('pattern')">
         <label for="ff-pattern">Date</label>
         <select id="ff-pattern" :value="field.pattern" @change="set('pattern', $event.target.value)">
-          <option v-for="p in DATE_PATTERNS" :key="p" :value="p">{{ p }} · {{ example({ type: 'date', pattern: p }) }}</option>
+          <option v-for="p in DATE_PATTERNS" :key="p" :value="p">{{ PATTERN_LABELS[p] ? `${PATTERN_LABELS[p]} · ` : '' }}{{ p }} · {{ example({ type: 'date', pattern: p }) }}</option>
         </select>
       </template>
 
@@ -220,7 +233,8 @@ select, input {
   font: inherit;
 }
 .grid > select { justify-self: start; min-width: 160px; }
-input.symbol { width: 64px; font-family: 'JetBrains Mono', ui-monospace, monospace; }
+.inline .combo { flex: none; width: 92px; }
+:deep(input.symbol) { width: 100%; font-family: 'JetBrains Mono', ui-monospace, monospace; }
 select:focus, input:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
 .toggle { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
 .check { flex: none; width: 12px; height: 12px; border: 1px solid var(--edge); }
