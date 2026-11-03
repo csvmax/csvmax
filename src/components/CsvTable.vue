@@ -962,17 +962,13 @@ function rename(col) {
   input.select()
 }
 
+/** Insert column left or right: an empty Text column next to this one, one step ⌘Z undoes (see columnAdd). */
 async function insertColumn(col, before) {
   const field = addTitle('')
-  const added = await table.addColumn(column(field), before, col)
-  relabel()
-  applyFreeze()
-  report()
-  emitColumns()
-  emitView()
-  emit('change')
-  refreshFormulas()
-  if (props.doc.header) rename(added)
+  const at = col.getField()
+  await addAt(field, null, at, before)
+  table.modules.history.action('columnAdd', table.getColumn(field)._column, { field, name: titles.get(field), type: null, at, before })
+  if (props.doc.header) rename(table.getColumn(field))
 }
 
 async function deleteColumn(col, record = true) {
@@ -2556,7 +2552,7 @@ async function addColumnEnd({ name, kind }) {
   if (kind === 'formula') return newFormula(undefined, name)
   const field = addTitle(props.doc.header ? name : '')
   const type = kind === 'text' ? null : types.defaultsOf(kind)
-  await addEnd(field, type)
+  await addAt(field, type)
   table.modules.history.action('columnAdd', table.getColumn(field)._column, { field, name: titles.get(field), type })
   // Its header selected, ready to rename, move or fill.
   const ranges = table.modules.selectRange
@@ -2568,10 +2564,10 @@ async function addColumnEnd({ name, kind }) {
   focusGrid()
 }
 
-/** Add a file column at the right end, with a type (null for Text). */
-async function addEnd(field, type) {
-  const last = fieldsInOrder().at(-1)
-  await (last ? table.addColumn(column(field), false, last) : table.addColumn(column(field)))
+/** Add a file column with a type (null for Text): next to the column at, or at the right end. */
+async function addAt(field, type, at = null, before = false) {
+  const next = at && table.getColumn(at) ? at : fieldsInOrder().at(-1)
+  await (next ? table.addColumn(column(field), next === at && before, next) : table.addColumn(column(field)))
   columnsChanged()
   if (type) setType(field, type)
   refit(table.getColumn(field))
@@ -2591,11 +2587,17 @@ async function removeAdded(field) {
   }
   columnsChanged([title])
 }
-HistoryModule.undoers.columnAdd = ({ data }) => titles.has(data.field) && removeAdded(data.field)
+// An added column ("+", Insert column left or right) goes out on undo and comes back in its place,
+// under the name it had (a header rename after Insert column is part of the same step).
+HistoryModule.undoers.columnAdd = ({ data }) => {
+  if (!titles.has(data.field)) return
+  data.name = titles.get(data.field)
+  removeAdded(data.field)
+}
 HistoryModule.redoers.columnAdd = ({ data }) => {
   if (titles.has(data.field)) return
   titles.set(data.field, data.name)
-  addEnd(data.field, data.type)
+  addAt(data.field, data.type, data.at, data.before)
 }
 
 /** The "+" right of the headers and the "+ Add row" bar, once the table is built. */

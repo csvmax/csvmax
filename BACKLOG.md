@@ -62,8 +62,6 @@ Remove an item when it is fixed; add new ones as they come up.
 
 - The "+" column popover adds a typed column with its type's default format
   (YYYY-MM-DD, $…); pick another in "Field type…" afterwards.
-- Columns inserted from the header menu (Insert column left / right) still
-  can't be undone; only the "+" column (and "+ Add row") can.
 - Render as URL only knows ASCII domains: a bare `münchen.de` is flagged
   "Not a link" (`https://münchen.de` works).
 - The time list only offers half-hour slots; other times are typed.
@@ -84,7 +82,6 @@ Remove an item when it is fixed; add new ones as they come up.
 - An edit doesn't re-run filters: a row that stops matching the quick filter
   or a column filter stays shown (and counted) until the filters change.
 
-- Row drag works with a mouse only, not touch.
 - Row ticks reset whenever the table is rebuilt.
 - Copy as SVG draws multi-select chips on one line, even in Medium / Tall
   rows where the grid wraps them.

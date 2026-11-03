@@ -72,8 +72,9 @@ YAML is shown.
   undo and redo.
 - **Rows and columns**: right-click a row to insert, add (at the end) or delete rows (or every
   selected or ticked row at once; one ⌘Z brings them all back), right-click a
-  header to insert, delete or rename a column. Double-click a header to rename
-  it. The **+** right of the last header adds a column at the end: give it a
+  header to insert, delete or rename a column (Insert column left / right is
+  one step ⌘Z undoes). Double-click a header to rename it. Adding, deleting,
+  moving or renaming a column keeps the widths you dragged. The **+** right of the last header adds a column at the end: give it a
   name ("Column 5" to start with) and a kind, Text, a field type (Number,
   Currency, Date…) or Formula (which opens the formula dialog); its header is
   then selected. **+ Add row**, always there under the rows and above the
@@ -86,8 +87,10 @@ YAML is shown.
   numbers ticks all shown rows, or clears them. Right-click a ticked row to
   delete all the ticked ones. Ticks only mark rows: they aren't saved, and are
   forgotten when the text is edited or another file is opened.
-- **Move rows** by dragging the grip left of a row's checkbox; dragging a ticked
-  row takes every ticked row along, in their order. As with columns, the file
+- **Move rows** by dragging the grip left of a row's checkbox, with a mouse or
+  a finger (on a touch screen the grip and checkbox always show; swiping
+  anywhere else scrolls); dragging a ticked row takes every ticked row along,
+  in their order. As with columns, the file
   itself changes and ⌘Z undoes it. The header row always stays first. With a
   filter on, the rows it hides keep their places. Rows can't be dragged while
   the table is sorted: clear the sort to go back to file order first.
