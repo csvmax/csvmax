@@ -17,7 +17,12 @@ for formula columns another 54 KB, fetched with the first formula column.
 [marked](https://marked.js.org) for Markdown columns is another 16 KB, fetched
 with the first Markdown column, and [js-yaml](https://github.com/nodeca/js-yaml)
 for CSVY another 15 KB, fetched when a CSVY file is opened or downloaded or its
-YAML is shown.
+YAML is shown. [Comark](https://comark.dev) for a card popup's main content is
+another 100 KB, fetched when the first such popup opens; then only what a
+document uses: [Shiki](https://shiki.style) (about 60 KB, plus each language's
+grammar) for code with a language, [KaTeX](https://katex.org) (78 KB) for
+maths, [beautiful-mermaid](https://github.com/lukilabs/beautiful-mermaid)
+(470 KB) for a diagram.
 
 ## Features
 
@@ -36,9 +41,12 @@ YAML is shown.
   title (the first visible one to start with) and the fields under it as the
   table shows them: chips, typed formats, rendered Markdown, links, formula
   results and invalid values in red with the reason on hover. Every card is
-  the same height: two lines for the title and three for each field shown,
-  whatever they hold (empty fields keep their space, longer values are cut
-  off), and **+ New card** at the end is a card's size. Only the cards in view
+  the same height: two lines for the title and, for each field shown, the
+  lines its column needs, whatever one card's value holds: one for a single
+  chip, a typed value, a URL, a formula or short text, two for multi-select
+  chips, three for text that often runs past a line, four for Markdown (empty
+  fields keep their space, longer values are cut off), and **+ New card** at
+  the end is a card's size. Only the cards in view
   are drawn, so tens of thousands of rows scroll smoothly. The Gallery tab has
   its own toolbar: Open file, Undo / Redo, **Customize cards** (the title,
   which fields cards show and their order, by dragging the grips, and one
@@ -60,8 +68,17 @@ YAML is shown.
   the CSV, undo with ⌘Z, and the table, summaries and formulas follow. With a
   main content column, the popup reads like a document: that column rendered
   on the left with an Edit button for its source (⌘Enter saves), the other
-  fields in a sidebar. Text boxes grow to fit their whole value; a long card
-  scrolls as one page. **Delete card**, at the bottom, deletes the row without
+  fields in a sidebar. The main content is rendered with Comark: GFM tables,
+  task lists and strikethrough, alerts (`> [!NOTE]`, `[!TIP]`, `[!WARNING]`…),
+  footnotes, maths (`$…$` and `$$…$$`), ```` ```mermaid ```` diagrams and code
+  highlighted in its language, in the light or dark theme; wide tables and
+  diagrams scroll sideways. The same rules as other Markdown hold: raw HTML is
+  text, images are never loaded and links only go to http, https and mailto.
+  Everything else (cells, their hover view, cards, the sidebar) keeps the
+  simple renderer. Edit turns the reader into a text box as tall as it, and
+  Done goes back to where you were in both. The popup always fits the window:
+  its header and **Delete card** stay in view, and the reader and the sidebar
+  scroll each on their own (on a narrow window, as one page). **Delete card**, at the bottom, deletes the row without
   asking (a note offers Undo, and ⌘Z works too) and goes on to the next card.
 - **Last tab**: each file opens on the tab (Table, Gallery or Text) last used
   on it, kept with its view, in CSVY and, for server files, per path. A file
@@ -210,7 +227,7 @@ YAML is shown.
   column's cells as Markdown: bold, italic, strikethrough, inline code, links,
   lists, headings and line breaks. Rows keep their height (on one line, a
   cell's blocks run on with an ellipsis); hover a cut-off cell to see all of it
-  rendered. The file only ever holds the Markdown source: the editor shows it
+  rendered (a card popup's main content renders more: see Card popup). The file only ever holds the Markdown source: the editor shows it
   (Shift+Enter for a new line), and search, the quick filter, column filters,
   sorting and SQL reports all work on it. Copy as SVG draws the text without the
   syntax. Nothing in a cell can reach the page: raw HTML shows as text, images

@@ -68,6 +68,16 @@ Remove an item when it is fixed; add new ones as they come up.
   back to table order, and a column added later isn't on cards until ticked.
 - An edit in the popup doesn't re-run filters (as in the table): a card that
   stops matching stays shown until the filters change.
+- Card field heights: "text that often runs past a line" is guessed from the
+  first 200 rows shown and an average character width, so a column of
+  borderline lengths can get one line too few (cut off) or too many.
+- Main content (Comark): beautiful-mermaid draws flowcharts, state, sequence, class,
+  ER and XY charts only; other Mermaid diagrams (Gantt, pie, mindmap…) show
+  their source with the reason. Its chunk is large (about 470 KB gzipped).
+- Main content: a wide table whose cells can wrap wraps instead of scrolling;
+  only one too wide even wrapped scrolls sideways.
+- Main content: Comark's components syntax (`::name`, `:name[…]{…}`) and
+  attributes (`{.class}`) are off, so they show as written.
 
 ## Other
 

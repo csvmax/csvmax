@@ -1,7 +1,11 @@
 <script setup>
-import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, shallowRef, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { Icon } from '../icons.js'
 import { NO_FILL } from '../pickers.js'
+
+// Comark and its renderer are fetched with the first main-content popup.
+let readerLib
+const ComarkReader = shallowRef(null)
 
 // A gallery card opened: every field of its row, each as the grid shows it and
 // edited with the grid's editors (CsvTable's gallery API): typed fields with
@@ -9,8 +13,10 @@ import { NO_FILL } from '../pickers.js'
 // source in a text box; formula columns only show. A click on a value edits
 // it. ← and → go to the previous and next card, Esc closes. With a Markdown
 // column as the main content, it reads like a document: that column rendered
-// on the left (Edit switches it to its source), the other fields beside it.
-// Text boxes grow to fit their whole text: the popup scrolls as one page.
+// by ComarkReader on the left (Edit switches it to its source, in a box as
+// tall as the reader), the other fields beside it. The popup always fits the
+// window: header and footer stay, the reader and the fields scroll each on
+// their own. Other text boxes grow to fit their whole text.
 // Delete card, at the bottom, deletes the row (one ⌘Z); GalleryView then
 // shows the next card.
 const props = defineProps({
@@ -47,11 +53,12 @@ const fields = computed(() => {
       return { ...c, text, node: text ? props.api.value(props.row, c.field) : null }
     })
 })
-const mainNode = computed(() => {
-  props.tick
-  const m = main.value
-  return m && props.api.text(props.row, m.field) ? props.api.value(props.row, m.field) : null
-})
+watch(main, (m) => m && !ComarkReader.value && (readerLib ??= import('./ComarkReader.vue')).then((mod) => (ComarkReader.value = mod.default)), { immediate: true })
+const mainText = computed(() => (props.tick, main.value ? props.api.text(props.row, main.value.field) : ''))
+// Where the main content's source was left: Edit on the same card goes back to that caret and scroll.
+let mainPlace = null
+const reader = ref(null)
+let readerTop = 0
 const heading = computed(() => (props.tick, props.settings.title ? props.api.text(props.row, props.settings.title).split('\n')[0] : ''))
 const index = computed(() => props.rows.indexOf(props.row))
 
@@ -71,6 +78,7 @@ async function startEdit(c, e) {
   editing.value = c.field
   editRow = props.row
   cancelled = false
+  if (c === main.value) readerTop = reader.value?.scrollTop ?? 0
   await nextTick()
   if (domEditor(c)) {
     const slot = slots.get(c.field)
@@ -85,17 +93,31 @@ async function startEdit(c, e) {
   } else {
     draft.value = props.api.text(editRow, c.field)
     await nextTick()
-    textBox.value?.focus()
-    textBox.value?.setSelectionRange(draft.value.length, draft.value.length)
-    fit()
+    const t = textBox.value
+    if (!t) return
+    if (c === main.value) {
+      const place = mainPlace?.row === editRow && mainPlace.field === c.field ? mainPlace : { start: 0, end: 0, scroll: 0 }
+      t.focus({ preventScroll: true })
+      t.setSelectionRange(place.start, place.end)
+      t.scrollTop = place.scroll
+    } else {
+      t.focus()
+      t.setSelectionRange(draft.value.length, draft.value.length)
+      fit()
+    }
   }
 }
 
 function finish(field, text) {
   if (editing.value !== field) return
   const row = editRow
+  if (field === main.value?.field && textBox.value) {
+    const t = textBox.value
+    mainPlace = { row, field, start: t.selectionStart, end: t.selectionEnd, scroll: t.scrollTop }
+  }
   editing.value = null
   if (text !== null && text !== props.api.text(row, field)) props.api.edit(row, field, text)
+  if (field === main.value?.field) nextTick(() => reader.value && (reader.value.scrollTop = readerTop))
   refocus()
 }
 
@@ -132,11 +154,11 @@ function onTextKey(e, c) {
 function onTextBlur(c) {
   if (!cancelled) finish(c.field, draft.value)
 }
-/** The text box as tall as its text, borders included, so it never scrolls inside. */
+/** A field's text box as tall as its text, borders included, so it never scrolls inside (the main content's fills the reader instead). */
 function fit() {
   const t = textBox.value
-  if (!t) return
-  const page = dialog.value?.querySelector('.content')
+  if (!t?.isConnected || t.classList.contains('source')) return
+  const page = t.closest('.fields, .content')
   const keep = page?.scrollTop
   t.style.height = 'auto'
   t.style.height = `${t.scrollHeight + t.offsetHeight - t.clientHeight}px`
@@ -166,7 +188,7 @@ watch(
   () => props.row,
   () => {
     editing.value = null
-    dialog.value?.querySelector('.content')?.scrollTo(0, 0)
+    for (const el of dialog.value?.querySelectorAll('.content, .reader-body, .fields') ?? []) el.scrollTo(0, 0)
   }
 )
 
@@ -230,13 +252,15 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
               class="source mono"
               spellcheck="false"
               v-bind="NO_FILL"
-              @input="fit"
               :aria-label="`${main.title} (Markdown)`"
               @keydown="onTextKey($event, main)"
               @blur="onTextBlur(main)"
             />
-            <div v-else-if="mainNode" v-node="mainNode" class="reader-body" />
-            <p v-else class="reader-empty">Nothing written yet. <button class="link" @click="startEdit(main)">Write it</button></p>
+            <!-- Kept while editing, so Done comes back to where the reader was. -->
+            <div v-show="editing !== main.field" ref="reader" class="reader-body">
+              <component :is="ComarkReader" v-if="mainText && ComarkReader" :source="mainText" />
+              <p v-else class="reader-empty">Nothing written yet. <button class="link" @click="startEdit(main)">Write it</button></p>
+            </div>
           </section>
           <dl class="fields">
             <div v-for="c in fields" :key="c.field" class="field" :class="{ editing: editing === c.field, readonly: c.kind === 'formula' }">
@@ -290,6 +314,8 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
 </template>
 
 <style scoped>
+/* Without the row's minmax(0, 1fr), the grid's auto row grew as tall as the popup's whole content, so
+   its height of 100% meant that row, and the popup was centred in it, far down the page. */
 .card-popup-backdrop {
   /* The Gallery's text size, for the whole popup; the backdrop still fills the window. */
   zoom: var(--card-zoom, 1);
@@ -299,6 +325,8 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
   display: grid;
   /* A row as tall as the window, so the popup's max-height of 100% holds and it scrolls inside. */
   grid-template-rows: minmax(0, 1fr);
+  /* The same across: an auto column would grow to a wide table or diagram and push the popup off the right. */
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: 24px;
   background: color-mix(in srgb, var(--bg) 60%, transparent);
@@ -308,6 +336,7 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
   flex-direction: column;
   width: min(640px, 100%);
   max-height: min(820px, 100%);
+  min-height: 0;
   border: 2px solid var(--edge);
   background: var(--surface);
   color: var(--ink);
@@ -315,6 +344,7 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
 }
 .card-popup.reader { width: min(1180px, 100%); height: min(820px, 100%); }
 header {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -357,9 +387,13 @@ header .close { border: none; }
   transform: rotate(45deg);
 }
 .x::after { transform: rotate(-45deg); }
-/* The one scrolling part: the page in it is at least as tall, so the reader's sidebar reaches the bottom. */
+/* Between the header and the footer. Without main content it scrolls; with it, the reader and the fields
+   beside it scroll each on their own. */
 .content { flex: 1; min-height: 0; overflow: auto; }
 .page { display: flex; min-height: 100%; }
+.reader .content { overflow: hidden; }
+.reader .page { height: 100%; }
+.reader .fields { overflow: auto; }
 .fields {
   flex: 1;
   min-width: 0;
@@ -422,8 +456,9 @@ textarea.field-input { overflow: hidden; }
 .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
 .tip { display: block; margin-top: 3px; color: var(--muted); font-size: 11.5px; }
 
-.main { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.main { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .main-bar {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -440,19 +475,18 @@ textarea.field-input { overflow: hidden; }
 .edit.on { background: var(--fill); color: var(--fill-ink); }
 .reader-body {
   flex: 1;
+  min-height: 0;
+  overflow: auto;
   padding: 4px 24px 28px;
   font-size: 15px;
   line-height: 1.6;
 }
-.reader-body :deep(.card-value) { white-space: normal; }
-.reader-body :deep(.md h1) { font-size: 1.6em; }
-.reader-body :deep(.md h2) { font-size: 1.3em; }
-.reader-body :deep(.md h3) { font-size: 1.1em; }
-.reader-body :deep(.md :is(p, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, pre) + *) { margin-top: 0.7em; }
+/* The source fills the reader's place, down to the footer; long text scrolls inside it. */
 .source {
   display: block;
-  min-height: 320px;
-  overflow: hidden;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
   margin: 0 24px 24px;
   padding: 10px 12px;
   border: 1px solid var(--blue);
@@ -463,15 +497,21 @@ textarea.field-input { overflow: hidden; }
   resize: none;
   outline: none;
 }
-footer { display: flex; padding: 8px 14px; border-top: 1px solid var(--line); }
+footer { flex: none; display: flex; padding: 8px 14px; border-top: 1px solid var(--line); }
 .delete { padding: 4px 6px; border: none; background: none; color: var(--red); font-size: 13px; font-weight: 600; }
 .delete:hover { background: color-mix(in srgb, var(--red) 10%, transparent); }
-.reader-empty { padding: 4px 24px; color: var(--muted-2); }
+.reader-empty { margin: 0; color: var(--muted-2); }
 .link { padding: 0; border: none; background: none; color: var(--link); text-decoration: underline; }
 
+/* Narrow: the fields go under the reader and the two scroll as one page. */
 @media (max-width: 760px) {
   .page { flex-direction: column; }
-  .reader .fields { flex: none; border-left: none; border-top: 1px solid var(--line); }
+  .reader .content { overflow: auto; }
+  .reader .page { height: auto; }
+  .reader :is(.fields, .reader-body) { flex: none; overflow: visible; }
+  .reader .fields { border-left: none; border-top: 1px solid var(--line); }
+  .main { flex: none; }
+  .source { flex: none; height: max(60vh, 240px); }
   .card-popup.reader { height: auto; }
 }
 </style>
