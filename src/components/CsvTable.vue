@@ -111,6 +111,8 @@ const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view', 'suggest
 const host = ref(null)
 let table = null
 let ready = false
+// Whether the table was last built with a header row.
+let builtHeader = null
 let pending = false
 // Field → header text. Fields are opaque (c0, c1…) so header names can be
 // anything — empty, duplicated, or full of dots that Tabulator would read as paths.
@@ -185,6 +187,8 @@ let markdownLoad = null
 
 /** Take on a view as the view event gives it, forgetting the one before. Takes effect on the next build. */
 function restore(view) {
+  // Another file: its widths are its own, never moved over from this one's columns.
+  builtHeader = null
   hidden.clear()
   chips.clear()
   markdown.clear()
@@ -3228,6 +3232,9 @@ function toSvg() {
 }
 
 function build() {
+  // Header row turned on or off: the same columns under new names (A, B… or the first row's),
+  // so the ones the user sized keep their widths, by position.
+  const sized = table && ready && props.doc && builtHeader !== null && builtHeader !== props.doc.header ? csvFields().map((f) => [titles.get(f), widths.get(titles.get(f))]) : null
   table?.destroy()
   table = null
   ready = false
@@ -3269,6 +3276,11 @@ function build() {
   }
 
   const fields = doc.columns.map(addTitle)
+  builtHeader = doc.header
+  if (sized) {
+    for (const [title] of sized) widths.delete(title)
+    sized.forEach(([, width], i) => width && i < fields.length && widths.set(titles.get(fields[i]), width))
+  }
   const columns = fields.map(column)
   // Formula columns go back where they were: right of the column they followed.
   for (const def of formulaDefs) {
@@ -3345,6 +3357,22 @@ function build() {
   // Rows and columns being deleted: their cells' edits leave the history (see clearComponentHistory).
   table.eventBus.subscribe('row-deleting', (row) => goneRows.add(row))
   table.eventBus.subscribe('column-delete', (col) => goneColumns.add(col))
+
+  // Adding a column makes Tabulator re-measure every column (a forced fitData redraw) from its
+  // definition, which never has the width the user dragged: every add (the "+" column, Insert
+  // column, a formula or split column, an undo or redo) snapped them all to their auto sizes.
+  // The columns already there keep their widths; only the new one is measured.
+  const addColumn = table.columnManager.addColumn
+  table.columnManager.addColumn = async function (...args) {
+    const kept = this.columns.filter((c) => c.width).map((c) => [c, c.width, c.widthFixed])
+    const added = await addColumn.apply(this, args)
+    for (const [c, width, fixed] of kept) {
+      if (this.columns.includes(c)) fixed ? c.setWidth(width) : c.setWidthActual(width)
+    }
+    // Wrapped rows were measured at the re-measured widths.
+    if (props.lines > 1) table.rowManager.normalizeHeight(true)
+    return added
+  }
 
   // While a column is dragged, only those on its side of the freeze line take the drop.
   const mover = table.modules.moveColumn
