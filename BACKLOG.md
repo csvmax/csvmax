@@ -74,6 +74,10 @@ Remove an item when it is fixed; add new ones as they come up.
   or a column filter stays shown (and counted) until the filters change.
 
 - Row ticks reset whenever the table is rebuilt.
+- Toggling Header row renames every column (A, B… ↔ the first row's names),
+  and per-column settings are kept by name, so types, chips, Markdown, URL,
+  chip settings, hidden columns, summaries, the freeze and the sort are lost
+  on toggle. Widths alone follow by position.
 - Copy as SVG draws multi-select chips on one line, even in Medium / Tall
   rows where the grid wraps them.
 - "Trim and collapse inner spaces" also collapses spaces inside Markdown code

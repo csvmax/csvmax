@@ -223,6 +223,8 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
               v-if="editing === main.field"
               :ref="setTextBox"
               v-model="draft"
+              id="card-main"
+              name="card-main"
               class="source mono"
               spellcheck="false"
               v-bind="NO_FILL"
@@ -247,6 +249,8 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
                     v-else
                     :ref="setTextBox"
                     v-model="draft"
+                    :id="`card-field-${c.field}`"
+                    name="card-field"
                     class="field-input"
                     :class="{ mono: c.kind === 'markdown' }"
                     rows="1"

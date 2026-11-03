@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { host, listFiles, recentFiles, isTable, isCsvy } from '../server.js'
 import { Icon } from '../icons.js'
+import { NO_FILL } from '../pickers.js'
 
 const emit = defineEmits(['open-server', 'new', 'pick-local', 'drop-local', 'paste', 'close'])
 
@@ -99,7 +100,7 @@ onMounted(() => {
 
       <div v-if="tab === 'server'" class="pane" role="tabpanel">
         <div class="tools">
-          <input v-model="query" type="search" placeholder="Search files…" aria-label="Search files" autofocus />
+          <input id="file-search" v-model="query" v-bind="NO_FILL" name="file-search" type="search" placeholder="Search files…" aria-label="Search files" autofocus />
           <button class="primary" @click="pick('new', files)">New file…</button>
         </div>
         <p v-if="error" class="error" role="alert"><span class="dot" />{{ error }} <button class="link" @click="refresh">Try again</button></p>
