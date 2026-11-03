@@ -30,10 +30,36 @@ YAML is shown.
   sorted formula column); the selected cell goes with its row and scrolls
   into view. The sort is remembered for the
   open file and resets when another is opened.
+- **Gallery view**: tick "Gallery view" in the "⋯" menu (per file, off to
+  start with) and a Gallery tab appears next to Table and Text. Each row the
+  filters pass is a card, in the order shown, with a chosen column as its
+  title (the first visible one to start with) and the fields under it as the
+  table shows them: chips, typed formats, rendered Markdown, links, formula
+  results and invalid values in red with the reason on hover; long values are
+  cut off after a few lines. **Customize cards** in the toolbar picks the
+  title, ticks which fields cards show and orders them (drag the grips), and
+  can show one Markdown column as an opened card's main content. The quick
+  filter, column filters and sort apply, and the Sorted by chip shows there
+  too. Drag a card to move its row in the file (one ⌘Z puts it back); it is
+  off while sorted, and with a filter on, rows it hides keep their places.
+  **+ New card** adds an empty row at the end of the file and opens it.
+- **Card popup**: click a card to see every field, larger; ← and → go to the
+  previous and next card, Esc closes. Click a value to edit it with the
+  table's own editors (date and time pickers, chips with their dictionary,
+  Markdown and URLs as their text; formula columns only show); edits change
+  the CSV, undo with ⌘Z, and the table, summaries and formulas follow. With a
+  main content column, the popup reads like a document: that column rendered
+  on the left with an Edit button for its source (⌘Enter saves), the other
+  fields in a sidebar.
+- **Last tab**: each file opens on the tab (Table, Gallery or Text) last used
+  on it, kept with its view, in CSVY and, for server files, per path. A file
+  with none opens on the tab last used on any file; Gallery falls back to
+  Table when the file's Gallery view is off.
 - **Toolbar** on one line: Open file, Download, Copy as, Undo ↶ / Redo ↷,
   Hide columns, Filter, SQL reports, Formulas, Review suggestions, the Sorted
   by chip, the quick filter box (it widens while in use), Row height, Text size
-  and a "⋯" (More options) menu with Header row and Delimiter. A dot on "⋯"
+  and a "⋯" (More options) menu with Header row, Gallery view and Delimiter.
+  The Gallery tab has the same toolbar, with Customize cards. A dot on "⋯"
   says the delimiter was set by hand or Header row differs from what the first
   row looks like. In a narrow window, items that don't fit move into "⋯"
   instead of wrapping, the rightmost first and Row height and Text size last.
@@ -334,10 +360,11 @@ YAML is shown.
   delimiter (when set by hand), zoom, row height, the quick filter and column
   filters, the sort, hidden, frozen and sized columns, chips with their
   settings, field types, Markdown columns, formula columns (with their place
-  and format), summaries, dismissed type suggestions and SQL reports. The YAML has a `version` and readable keys
+  and format), summaries, dismissed type suggestions, SQL reports, Gallery
+  view settings and the last tab used. The YAML has a `version` and readable keys
   (`quickFilter`, `filters`, `sort`, `hidden`, `frozen`, `widths`, `chips`,
   `chipSettings`, `types`, `markdown`, `formulas`, `summaries`,
-  `dismissedSuggestions`, `reports`…); column
+  `dismissedSuggestions`, `reports`, `gallery`, `tab`…); column
   settings are keyed by column name, column filters by position counting from
   0. Values are checked like a saved view: anything it can't use is dropped,
   unknown keys are ignored, and front matter that can't be read, or holds
@@ -464,7 +491,10 @@ src/
   style.css                 CSS-variable palette for both themes
   table.css                 Tabulator restyled with that palette
   components/
-    CsvTable.vue            the Tabulator table: editors, chips, Markdown, typed and formula columns, invalid cells, menus, rename, move, freeze, filter, zoom, visibility, row ticks and drag
+    CsvTable.vue            the Tabulator table: editors, chips, Markdown, typed and formula columns, invalid cells, menus, rename, move, freeze, filter, zoom, visibility, row ticks and drag; the gallery's way in
+    GalleryView.vue         the Gallery tab: cards, card drag, + New card, ⌘Z
+    CardPopup.vue           an opened card: every field, edited with the table's editors; ← / →; the Markdown reader
+    CustomizeCards.vue      the Customize cards dropdown: title, fields and their order, main content
     ChipSettings.vue        the Chip settings dialog: single/multi-select, dictionary
     FieldTypeDialog.vue     the Field type dialog: types by family in a sidebar, format, what applying it changes
     SuggestionsDialog.vue   the Review suggestions dialog: suggested types per column, apply or dismiss

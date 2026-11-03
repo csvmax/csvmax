@@ -77,7 +77,7 @@ const button = (className, text, label) => {
  * A body-level popup under anchor. bounds, when given, is the scrolling box the
  * anchor shows through: while the anchor is outside it, the popup hides.
  */
-function mountPopup(className, anchor, bounds) {
+export function mountPopup(className, anchor, bounds) {
   const root = el('div', className)
   document.body.append(root)
   // A press inside never takes the focus from the text box.

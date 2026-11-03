@@ -1,0 +1,440 @@
+<script setup>
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+
+// A gallery card opened: every field of its row, each as the grid shows it and
+// edited with the grid's editors (CsvTable's gallery API): typed fields with
+// their pickers, chips with their dictionary, Markdown, URLs and text as their
+// source in a text box; formula columns only show. A click on a value edits
+// it. ← and → go to the previous and next card, Esc closes. With a Markdown
+// column as the main content, it reads like a document: that column rendered
+// on the left (Edit switches it to its source), the other fields beside it.
+const props = defineProps({
+  api: { type: Object, required: true },
+  // The row open (Tabulator's internal one), and the rows the gallery shows, in order.
+  row: { type: Object, required: true },
+  rows: { type: Array, required: true },
+  tick: { type: Number, default: 0 },
+  // { title, fields, main } as columns' fields; see GalleryView.
+  settings: { type: Object, required: true },
+})
+const emit = defineEmits(['go', 'close'])
+
+const dialog = ref(null)
+const textBox = ref(null)
+// The field being edited, the row it is on, and a text box's text.
+const editing = ref(null)
+let editRow = null
+const draft = ref('')
+let cancelled = false
+// Field → the element a typed or chips editor goes into.
+const slots = new Map()
+
+const columns = computed(() => (props.tick, props.api.columns()))
+const main = computed(() => columns.value.find((c) => c.field === props.settings.main) ?? null)
+const fields = computed(() => {
+  props.tick
+  return columns.value
+    .filter((c) => c !== main.value)
+    .map((c) => {
+      const text = props.api.text(props.row, c.field)
+      return { ...c, text, node: text ? props.api.value(props.row, c.field) : null }
+    })
+})
+const mainNode = computed(() => {
+  props.tick
+  const m = main.value
+  return m && props.api.text(props.row, m.field) ? props.api.value(props.row, m.field) : null
+})
+const heading = computed(() => (props.tick, props.settings.title ? props.api.text(props.row, props.settings.title).split('\n')[0] : ''))
+const index = computed(() => props.rows.indexOf(props.row))
+
+// A node from the API in its place.
+const vNode = {
+  mounted: (el, { value }) => el.replaceChildren(value),
+  updated: (el, { value, oldValue }) => value !== oldValue && el.replaceChildren(value),
+}
+
+/** Typed and chips fields edit in the grid's own editor; others (and text with line breaks) in a text box. */
+const domEditor = (c) => (c.kind === 'typed' || c.kind === 'chips') && !props.api.text(props.row, c.field).includes('\n')
+
+async function startEdit(c, e) {
+  if (c.kind === 'formula' || editing.value === c.field) return
+  // A link opens itself.
+  if (e?.target.closest?.('a[href]')) return
+  editing.value = c.field
+  editRow = props.row
+  cancelled = false
+  await nextTick()
+  if (domEditor(c)) {
+    const slot = slots.get(c.field)
+    const editor = props.api.editor(editRow, c.field, {
+      anchor: slot,
+      save: (text) => finish(c.field, text),
+      cancel: () => finish(c.field, null),
+    })
+    editor.input.className = 'field-input'
+    slot.replaceChildren(editor.input)
+    editor.focus()
+  } else {
+    draft.value = props.api.text(editRow, c.field)
+    await nextTick()
+    textBox.value?.focus()
+    textBox.value?.setSelectionRange(draft.value.length, draft.value.length)
+    fit()
+  }
+}
+
+function finish(field, text) {
+  if (editing.value !== field) return
+  const row = editRow
+  editing.value = null
+  if (text !== null && text !== props.api.text(row, field)) props.api.edit(row, field, text)
+  refocus()
+}
+
+/** Keys come back to the popup for ← and →, unless the focus moved on to something else in it. */
+function refocus() {
+  setTimeout(() => {
+    const a = document.activeElement
+    if (!a || a === document.body || !a.isConnected) dialog.value?.focus({ preventScroll: true })
+  })
+}
+
+// A text box: Enter saves (Shift+Enter or Alt+Enter for a line break); in Markdown Enter is a line break
+// and ⌘Enter or Ctrl+Enter saves. Esc gives up, leaving the field: blur saves.
+function onTextKey(e, c) {
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    e.stopPropagation()
+    cancelled = true
+    finish(c.field, null)
+    return
+  }
+  if (e.key !== 'Enter') return
+  const md = c.kind === 'markdown'
+  if (md ? e.metaKey || e.ctrlKey : !e.shiftKey && !e.altKey) {
+    e.preventDefault()
+    finish(c.field, draft.value)
+  } else if (!md && e.altKey) {
+    e.preventDefault()
+    textBox.value.setRangeText('\n', textBox.value.selectionStart, textBox.value.selectionEnd, 'end')
+    draft.value = textBox.value.value
+    fit()
+  }
+}
+function onTextBlur(c) {
+  if (!cancelled) finish(c.field, draft.value)
+}
+function fit() {
+  const t = textBox.value
+  if (!t || t.classList.contains('source')) return
+  t.style.height = ''
+  t.style.height = `${t.scrollHeight + 2}px`
+}
+
+function go(step) {
+  const next = props.rows[index.value + step]
+  if (index.value >= 0 && next) emit('go', next)
+}
+
+function onKey(e) {
+  if (e.defaultPrevented) return
+  if (e.target.closest?.('input, textarea, select, [contenteditable]')) return
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    emit('close')
+  } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    if (e.metaKey || e.ctrlKey || e.altKey) return
+    e.preventDefault()
+    go(e.key === 'ArrowLeft' ? -1 : 1)
+  }
+}
+
+// Another card: its fields start out shown, not edited.
+watch(
+  () => props.row,
+  () => {
+    editing.value = null
+    dialog.value?.querySelector('.fields')?.scrollTo(0, 0)
+    dialog.value?.querySelector('.reader-body')?.scrollTo?.(0, 0)
+  }
+)
+
+onMounted(() => {
+  window.addEventListener('keydown', onKey)
+  dialog.value?.focus({ preventScroll: true })
+})
+onUnmounted(() => window.removeEventListener('keydown', onKey))
+
+const setTextBox = (el) => el && (textBox.value = el)
+const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(field))
+</script>
+
+<template>
+  <Teleport to="body">
+    <div class="card-popup-backdrop" @mousedown.self="emit('close')">
+      <div
+        ref="dialog"
+        class="card-popup"
+        :class="{ reader: !!main }"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="heading || 'Card'"
+        tabindex="-1"
+      >
+        <header>
+          <h2 :class="{ untitled: !heading }">{{ heading || 'Untitled' }}</h2>
+          <span class="pos">{{ index >= 0 ? `${(index + 1).toLocaleString()} of ${rows.length.toLocaleString()}` : 'Not shown by the filters' }}</span>
+          <button class="nav" title="Previous card (←)" aria-label="Previous card" :disabled="index <= 0" @click="go(-1)">‹</button>
+          <button class="nav" title="Next card (→)" aria-label="Next card" :disabled="index < 0 || index >= rows.length - 1" @click="go(1)">›</button>
+          <button class="close" title="Close (Esc)" aria-label="Close" @click="emit('close')"><span class="x" /></button>
+        </header>
+        <div class="content">
+          <section v-if="main" class="main">
+            <div class="main-bar">
+              <span class="label">{{ main.title }}</span>
+              <button
+                v-if="editing === main.field"
+                class="edit on"
+                title="Save (⌘Enter)"
+                @mousedown.prevent
+                @click="finish(main.field, draft)"
+              >
+                Done
+              </button>
+              <button v-else class="edit" title="Edit the Markdown source" @click="startEdit(main)">Edit</button>
+            </div>
+            <textarea
+              v-if="editing === main.field"
+              :ref="setTextBox"
+              v-model="draft"
+              class="source mono"
+              spellcheck="false"
+              :aria-label="`${main.title} (Markdown)`"
+              @keydown="onTextKey($event, main)"
+              @blur="onTextBlur(main)"
+            />
+            <div v-else-if="mainNode" v-node="mainNode" class="reader-body" />
+            <p v-else class="reader-empty">Nothing written yet. <button class="link" @click="startEdit(main)">Write it</button></p>
+          </section>
+          <dl class="fields">
+            <div v-for="c in fields" :key="c.field" class="field" :class="{ editing: editing === c.field, readonly: c.kind === 'formula' }">
+              <dt>
+                <span v-if="c.kind === 'formula'" class="formula-mark" title="Formula column">ƒ</span>{{ c.title || 'Untitled' }}
+                <span v-if="!c.visible" class="hidden-mark">hidden</span>
+              </dt>
+              <dd>
+                <template v-if="editing === c.field">
+                  <div v-if="domEditor(c)" :ref="setSlot(c.field)" class="slot" />
+                  <textarea
+                    v-else
+                    :ref="setTextBox"
+                    v-model="draft"
+                    class="field-input"
+                    :class="{ mono: c.kind === 'markdown' }"
+                    rows="1"
+                    spellcheck="false"
+                    :aria-label="c.title"
+                    @input="fit"
+                    @keydown="onTextKey($event, c)"
+                    @blur="onTextBlur(c)"
+                  />
+                  <span v-if="c.kind === 'markdown'" class="tip">Markdown · ⌘Enter saves · Esc cancels</span>
+                </template>
+                <div
+                  v-else
+                  class="value"
+                  :tabindex="c.kind === 'formula' ? -1 : 0"
+                  :title="c.kind === 'formula' ? 'Formula column: worked out, not edited' : 'Click to edit'"
+                  @click="startEdit(c, $event)"
+                  @keydown.enter.prevent="startEdit(c)"
+                >
+                  <div v-if="c.node" v-node="c.node" />
+                  <span v-else class="empty">—</span>
+                </div>
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </div>
+    </div>
+  </Teleport>
+</template>
+
+<style scoped>
+.card-popup-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--bg) 60%, transparent);
+}
+.card-popup {
+  display: flex;
+  flex-direction: column;
+  width: min(640px, 100%);
+  max-height: min(820px, 100%);
+  border: 2px solid var(--edge);
+  background: var(--surface);
+  color: var(--ink);
+  outline: none;
+}
+.card-popup.reader { width: min(1180px, 100%); height: min(820px, 100%); }
+header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 12px 12px 20px;
+  border-bottom: 1px solid var(--line);
+}
+h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 18px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+h2.untitled { color: var(--muted); font-style: italic; font-weight: 400; }
+.pos { margin-right: 6px; color: var(--muted-2); font-size: 13px; white-space: nowrap; }
+header button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: transparent;
+  font-size: 20px;
+  line-height: 1;
+}
+header button:hover:not(:disabled) { background: var(--hover); border-color: var(--edge); }
+header button:disabled { color: var(--muted); cursor: default; }
+header .close { border: none; }
+.x { position: relative; width: 12px; height: 12px; }
+.x::before, .x::after {
+  content: '';
+  position: absolute;
+  inset: 5px -1px;
+  background: currentColor;
+  transform: rotate(45deg);
+}
+.x::after { transform: rotate(-45deg); }
+.content { display: flex; flex: 1; min-height: 0; }
+.fields {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 20px 20px;
+  overflow: auto;
+}
+.reader .fields {
+  flex: 0 0 340px;
+  border-left: 1px solid var(--line);
+  background: var(--bg);
+}
+.field { padding: 8px 0; }
+.field + .field { border-top: 1px solid var(--line-soft); }
+dt {
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+  margin-bottom: 4px;
+  color: var(--muted-2);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.formula-mark { margin-right: 4px; color: var(--blue); font-family: Georgia, serif; font-style: italic; text-transform: none; }
+[data-theme='dark'] .formula-mark { color: #8fb0ef; }
+.hidden-mark { margin-left: 6px; padding: 0 4px; border: 1px solid var(--line); font-weight: 400; letter-spacing: 0; text-transform: none; }
+dd { margin: 0; font-size: 14px; }
+.value {
+  min-height: 26px;
+  padding: 3px 6px;
+  margin: 0 -6px;
+  border: 1px solid transparent;
+  cursor: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.value:hover { border-color: var(--line); }
+.value:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.readonly .value { cursor: default; }
+.readonly .value:hover { border-color: transparent; }
+.empty { color: var(--muted); }
+.field-input,
+.slot :deep(.field-input) {
+  display: block;
+  width: calc(100% + 12px);
+  margin: 0 -6px;
+  padding: 3px 6px;
+  border: 1px solid var(--blue);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.45;
+  resize: none;
+  outline: none;
+}
+.slot :deep(.field-input.cell-invalid) { background: var(--invalid); }
+textarea.field-input { min-height: 28px; max-height: 320px; overflow: auto; }
+.mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.tip { display: block; margin-top: 3px; color: var(--muted); font-size: 11.5px; }
+
+.main { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.main-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 24px 6px;
+}
+.main-bar .label { color: var(--muted-2); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.edit {
+  padding: 4px 14px;
+  border: 1px solid var(--edge);
+  background: transparent;
+  font-weight: 600;
+}
+.edit:hover { background: var(--hover); }
+.edit.on { background: var(--fill); color: var(--fill-ink); }
+.reader-body {
+  flex: 1;
+  overflow: auto;
+  padding: 4px 24px 28px;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.reader-body :deep(.card-value) { white-space: normal; }
+.reader-body :deep(.md h1) { font-size: 1.6em; }
+.reader-body :deep(.md h2) { font-size: 1.3em; }
+.reader-body :deep(.md h3) { font-size: 1.1em; }
+.reader-body :deep(.md :is(p, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, pre) + *) { margin-top: 0.7em; }
+.source {
+  flex: 1;
+  margin: 0 24px 24px;
+  padding: 10px 12px;
+  border: 1px solid var(--blue);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--ink);
+  line-height: 1.55;
+  resize: none;
+  outline: none;
+}
+.reader-empty { padding: 4px 24px; color: var(--muted-2); }
+.link { padding: 0; border: none; background: none; color: var(--link); text-decoration: underline; }
+
+@media (max-width: 760px) {
+  .content { flex-direction: column; overflow: auto; }
+  .reader .fields { flex: none; border-left: none; border-top: 1px solid var(--line); overflow: visible; }
+  .reader-body { overflow: visible; }
+  .card-popup.reader { height: auto; }
+}
+</style>

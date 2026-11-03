@@ -15,10 +15,10 @@ const isMap = (x) => !!x && typeof x === 'object' && !Array.isArray(x)
 const entries = (x) => (isMap(x) ? Object.entries(x) : [])
 
 /**
- * The front matter for a view as App saves it ({ filter, rules, columns, reports }) and its settings
+ * The front matter for a view as App saves it ({ filter, rules, columns, reports, gallery, tab }) and its settings
  * ({ header, delimiter, zoom, rowHeight }). Key names are part of the format: keep them.
  */
-export function toMeta({ filter = '', rules = [], columns: c = {}, reports = [] }, { header, delimiter, zoom, rowHeight }) {
+export function toMeta({ filter = '', rules = [], columns: c = {}, reports = [], gallery: g = null, tab = null }, { header, delimiter, zoom, rowHeight }) {
   return {
     version: 1,
     header,
@@ -45,6 +45,11 @@ export function toMeta({ filter = '', rules = [], columns: c = {}, reports = [] 
     dismissedSuggestions: c.dismissed ?? [],
     // SQL reports, in the order the menu lists them.
     reports: reports.map(({ title, query }) => ({ title, query })),
+    // Gallery view: on or off, the cards' title column, the fields they show in order (null: every
+    // visible column) and the Markdown column an opened card shows as its main content.
+    gallery: { enabled: !!g?.on, title: g?.title ?? null, fields: g?.fields ?? null, mainContent: g?.main ?? null },
+    // The tab last used on the file: table, gallery or text.
+    tab,
   }
 }
 
@@ -61,6 +66,10 @@ export function fromMeta(m) {
     view: {
       filter: m.quickFilter,
       reports: list(m.reports),
+      gallery: isMap(m.gallery)
+        ? { on: m.gallery.enabled, title: m.gallery.title, fields: m.gallery.fields, main: m.gallery.mainContent }
+        : null,
+      tab: m.tab,
       rules: list(m.filters),
       columns: {
         hidden: m.hidden,

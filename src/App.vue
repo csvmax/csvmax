@@ -12,6 +12,8 @@ import OpenDialog from './components/OpenDialog.vue'
 import ServerPathDialog from './components/ServerPathDialog.vue'
 import ConflictDialog from './components/ConflictDialog.vue'
 import MoreMenu from './components/MoreMenu.vue'
+import GalleryView from './components/GalleryView.vue'
+import CustomizeCards from './components/CustomizeCards.vue'
 import { DELIMITERS, delimiterName, parse, serialize, columnNames, guessHeader } from './csv.js'
 import { samplesOf } from './prompts.js'
 import { theme, toggleTheme } from './theme.js'
@@ -36,6 +38,9 @@ const CSVY_KEY = 'csvhaus:csvy'
 const VIEW_KEY = 'csvhaus:view'
 // The key of the file open from the server (see Server files below); its text isn't kept here, it is fetched again.
 const SERVER_FILE_KEY = 'csvhaus:server-file'
+// The tab last used on any file: a file with no tab of its own opens on it.
+const TAB_KEY = 'csvhaus:tab'
+const TABS = ['table', 'gallery', 'text']
 // Run SQL's one last query, before SQL reports: moved into the open file's reports on first load, then removed.
 const LEGACY_SQL_KEY = 'csvhaus:sql'
 // Grid zoom steps; 1 is 100%.
@@ -92,6 +97,16 @@ function validView(v) {
   const list = (x) => (Array.isArray(x) ? x : [])
   return {
     filter: str(v.filter) ? v.filter : '',
+    // The tab last used on this file, or null for none yet. Older views have none.
+    tab: TABS.includes(v.tab) ? v.tab : null,
+    // Gallery view: on, the cards' title column, the fields they show in order (null: every visible
+    // column) and a Markdown column as an opened card's main content; all by name. Older views have none.
+    gallery: {
+      on: v.gallery?.on === true,
+      title: str(v.gallery?.title) ? v.gallery.title : null,
+      fields: Array.isArray(v.gallery?.fields) ? v.gallery.fields.filter(str) : null,
+      main: str(v.gallery?.main) ? v.gallery.main : null,
+    },
     // [{ title, query }] in the order the SQL reports menu lists them. Older views have none.
     reports: list(v.reports)
       .filter((r) => r && str(r.title) && str(r.query))
@@ -157,7 +172,18 @@ const doc = shallowRef(null)
 const dialect = shallowRef({})
 const parseError = ref('')
 const edited = ref(false)
-const tab = ref('table')
+/** The tab a file opens on: its own, else the one last used on any file; Table when that is Gallery and its gallery is off. */
+function tabFor(view) {
+  const last = load(TAB_KEY)
+  const t = view.tab ?? (TABS.includes(last) ? last : 'table')
+  return t === 'gallery' && !view.gallery?.on ? 'table' : t
+}
+const tab = ref(tabFor(savedView))
+// The open file's Gallery view settings (see validView).
+const NO_GALLERY = { on: false, title: null, fields: null, main: null }
+const gallery = ref(savedView.gallery ?? NO_GALLERY)
+// Bumped whenever the table's rows or how they show changed (CsvTable's rows event): the gallery reads them again.
+const galleryTick = ref(0)
 // Quick filter text, and the column filters ([{ id, field, op, value, join }], see filter.js).
 const filter = ref(savedView.filter ?? '')
 const rules = ref([])
@@ -175,8 +201,15 @@ const suggestionCount = ref(0)
 let savedRules = savedView.rules
 // The table's part of the view ({ hidden, chips, markdown, urls, chipSettings, types, widths, frozen, formulas, summaries, sort, dismissed }), as it last reported it.
 let columnView = savedView.columns
-// The view as last saved, { filter, rules, columns, reports }, for the CSVY front matter.
-const viewState = shallowRef({ filter: filter.value, rules: savedRules ?? [], columns: columnView ?? {}, reports: reports.value })
+// The view as last saved, { filter, rules, columns, reports, gallery, tab }, for the CSVY front matter.
+const viewState = shallowRef({
+  filter: filter.value,
+  rules: savedRules ?? [],
+  columns: columnView ?? {},
+  reports: reports.value,
+  gallery: gallery.value,
+  tab: tab.value,
+})
 // A query just moved into the reports is kept now, before anything else is saved.
 if (savedView.reports?.length) save(VIEW_KEY, JSON.stringify(viewState.value))
 // The CSVY front matter for the open file as it is now viewed.
@@ -283,11 +316,42 @@ function saveView() {
       .filter((r) => r.column >= 0),
     columns: columnView,
     reports: reports.value.map(({ title, query }) => ({ title, query })),
+    gallery: { ...gallery.value },
+    tab: tab.value,
   }
   save(VIEW_KEY, JSON.stringify(viewState.value))
   if (serverKey.value && !server.isCsvy(serverKey.value)) server.saveServerView(serverKey.value, viewState.value)
 }
-watch([filter, rules, reports], saveView, { deep: true })
+watch([filter, rules, reports, gallery], saveView, { deep: true })
+watch(tab, (t) => {
+  save(TAB_KEY, t)
+  saveView()
+})
+
+// --- Gallery -------------------------------------------------------------
+// Every column for the gallery ({ field, title, kind, visible }), read again with the rows.
+const cardColumns = computed(() => (galleryTick.value, table.value?.gallery.columns() ?? []))
+// The gallery settings as fields of the table now: { title, fields, main }. Names that are gone are left out;
+// with no title chosen it is the first visible column, with no fields chosen every other visible column.
+const cardSettings = computed(() => {
+  const cols = cardColumns.value
+  const g = gallery.value
+  const byName = (n) => cols.find((c) => c.title === n)
+  const title = (g.title !== null && byName(g.title)) || cols.find((c) => c.visible) || null
+  const fields = g.fields ? g.fields.map(byName).filter(Boolean) : cols.filter((c) => c.visible)
+  const main = g.main !== null ? byName(g.main) : null
+  return {
+    title: title?.field ?? null,
+    fields: [...new Set(fields.filter((c) => c !== title).map((c) => c.field))],
+    main: main?.kind === 'markdown' ? main.field : null,
+  }
+})
+function setGallery(on) {
+  gallery.value = { ...gallery.value, on }
+  if (on) showTab('gallery')
+  else if (tab.value === 'gallery') showTab('table')
+}
+const updateGallery = (patch) => (gallery.value = { ...gallery.value, ...patch })
 
 function onView(view) {
   columnView = view
@@ -324,12 +388,13 @@ async function loadText(content, fileName = '', { view: fallback = null, csvy: a
   filter.value = view.filter ?? ''
   rules.value = []
   reports.value = view.reports ?? []
+  gallery.value = view.gallery ?? NO_GALLERY
+  if (!keepTab) tab.value = tabFor(view)
   sqlReport.value = null
   savedRules = view.rules ?? null
   columnView = view.columns ?? {}
   saveView()
   table.value?.resetColumns(view.columns)
-  if (!keepTab) tab.value = 'table'
   applyText()
   persist()
   if (notice && !parseError.value) parseError.value = notice
@@ -960,6 +1025,7 @@ if (serverKey.value) reopenServerFile()
   >
     <header :inert="!!busy">
       <button class="tab" :class="{ on: tab === 'table' }" @click="showTab('table')">Table</button>
+      <button v-if="gallery.on" class="tab" :class="{ on: tab === 'gallery' }" @click="showTab('gallery')">Gallery</button>
       <button class="tab" :class="{ on: tab === 'text' }" @click="showTab('text')">Text</button>
       <div class="spacer" />
       <button
@@ -990,7 +1056,7 @@ if (serverKey.value) reopenServerFile()
       @show-table="showTab('table')"
     />
 
-    <main v-show="tab === 'table'" class="viewer" :inert="!!busy">
+    <main v-show="tab !== 'text'" class="viewer" :inert="!!busy">
       <div ref="bar" class="bar">
         <button @click="openPicker">{{ openLabel }}</button>
         <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('download')">
@@ -1003,6 +1069,12 @@ if (serverKey.value) reopenServerFile()
             <DownloadMenu label="Copy as" :status="copied" :options="COPIES" :disabled="!doc" @pick="copyAs" />
           </div>
         </Teleport>
+        <CustomizeCards
+          v-if="tab === 'gallery' && doc"
+          :columns="cardColumns"
+          :settings="cardSettings"
+          @update="updateGallery"
+        />
         <span class="div" />
         <button class="icon" :disabled="!doc" title="Undo (⌘Z)" aria-label="Undo" @click="table.undo()">↶</button>
         <button class="icon" :disabled="!doc" title="Redo (⌘Y)" aria-label="Redo" @click="table.redo()">↷</button>
@@ -1118,6 +1190,15 @@ if (serverKey.value) reopenServerFile()
             <span class="check" :class="{ on: header }" />Header row
             <span v-if="header !== detectedHeader" class="changed">{{ detectedHeader ? 'first row looks like names' : 'first row looks like data' }}</span>
           </button>
+          <button
+            class="more-item"
+            role="menuitemcheckbox"
+            :aria-checked="gallery.on"
+            title="Show the rows as cards in a Gallery tab, for this file"
+            @click="setGallery(!gallery.on)"
+          >
+            <span class="check" :class="{ on: gallery.on }" />Gallery view
+          </button>
           <label class="more-item">
             <span>Delimiter</span>
             <select :value="delimiter" @change="setDelimiter($event.target.value)">
@@ -1136,7 +1217,7 @@ if (serverKey.value) reopenServerFile()
           :doc="doc"
           :filter="filter"
           :rules="rules"
-          :active="tab === 'table'"
+          :active="tab !== 'text'"
           :scale="zoom"
           :lines="lines"
           :saved="savedView.columns"
@@ -1147,7 +1228,9 @@ if (serverKey.value) reopenServerFile()
           @suggestions="suggestionCount = $event"
           @formulas="formulaList = $event"
           @view="onView"
+          @rows="galleryTick++"
         />
+        <GalleryView v-if="tab === 'gallery' && doc && table" :api="table.gallery" :tick="galleryTick" :settings="cardSettings" />
         <div v-if="!doc && serverKey" class="empty">
           <p class="lead"><span class="mono">{{ serverKey }}</span> is empty.</p>
           <p>Paste CSV text, or type it in the Text tab. It saves to the server as you edit.</p>
@@ -1172,7 +1255,7 @@ if (serverKey.value) reopenServerFile()
     </main>
 
     <footer class="status">
-      <template v-if="tab === 'table'">
+      <template v-if="tab !== 'text'">
         <div v-if="parseError" class="error"><span class="dot" />{{ parseError }}</div>
         <template v-if="doc">
           <div class="ok"><span class="tick" />{{ summary }}</div>
@@ -1192,6 +1275,7 @@ if (serverKey.value) reopenServerFile()
       <span v-if="serverNote" class="server-note" role="status"><span class="tick" />{{ serverNote }}</span>
       <div class="spacer" />
       <span v-if="doc && tab === 'table'" class="hint">Double-click or Enter to edit · Right-click for rows and columns</span>
+      <span v-else-if="doc && tab === 'gallery'" class="hint">Click a card to open it · {{ sort ? 'Clear the sort to drag cards' : 'Drag to reorder' }}</span>
       <ServerConnect :inert="!!busy" @disconnect="disconnectServer" />
     </footer>
 

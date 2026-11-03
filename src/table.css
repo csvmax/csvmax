@@ -562,7 +562,13 @@ body.row-dragging * {
 .chip-list.wrap .chip { max-width: 100%; }
 
 /* The chip editor's list of the column's values. */
-.tabulator-popup-container.chip-options {
+/* On <body>, placed by script under the cell or field (pickers.js mountPopup), like the typed editors' popup. */
+.chip-options {
+  position: fixed;
+  z-index: 10001;
+  border: 2px solid var(--edge);
+  background: var(--surface);
+  color: var(--ink);
   max-width: min(360px, 90vw);
   max-height: min(280px, 40vh);
   overflow-y: auto;

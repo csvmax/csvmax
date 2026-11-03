@@ -32,7 +32,7 @@ import { compile } from '../filter.js'
 import { chipParts, joinParts, looksMulti, wordColor } from '../chips.js'
 import * as types from '../types.js'
 import * as cleanup from '../cleanup.js'
-import { typedField } from '../pickers.js'
+import { typedField, mountPopup } from '../pickers.js'
 import { linkOf, markdownLink } from '../links.js'
 import ChipSettings from './ChipSettings.vue'
 import FieldTypeDialog from './FieldTypeDialog.vue'
@@ -104,7 +104,8 @@ const props = defineProps({
   // Hidden, chips, chip settings, Markdown, URL, typed, sized, frozen, formula and summarized columns, dismissed type suggestions and the sort from last time, as the view event gives them. Read once, when mounted.
   saved: { type: Object, default: null },
 })
-const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view', 'suggestions', 'formulas'])
+// rows: the rows, their cells or how they show changed, for the gallery (see Gallery below); it reads them again.
+const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view', 'suggestions', 'formulas', 'rows'])
 
 const host = ref(null)
 let table = null
@@ -282,19 +283,19 @@ function textEditor(cell, onRendered, success, cancel) {
  * to the part after the last comma, and picking one adds it and keeps the
  * editor open for the next. When values outside the dictionary aren't allowed,
  * typed text must match one (case aside); Enter on anything else is refused.
+ * Like pickers.js's typedField it is plain DOM: chipField is the box, with its
+ * list on <body> under anchor; the grid's cell editor (chipEditor) and a
+ * gallery card's field both mount it. save(text) when the text changed, else cancel().
  */
-function chipEditor(cell, onRendered, success, cancel) {
-  const start = String(cell.getValue() ?? '')
-  // A one-line input would drop the line breaks.
-  if (start.includes('\n')) return textEditor(cell, onRendered, success, cancel)
-  const field = cell.getField()
+function chipField(field, { value, anchor, bounds = null, save, cancel }) {
+  const start = String(value ?? '')
   const { multi, strict } = settingsOf(field)
   const options = chipOptions(table, field)
   const input = document.createElement('input')
-  input.className = 'cell-editor'
   // Ready for the next value after the ones there.
   input.value = multi && start.trim() ? `${joinParts(chipParts(start, true))}, ` : start
   input.spellcheck = false
+  input.autocomplete = 'off'
   input.setAttribute('role', 'combobox')
   input.setAttribute('aria-autocomplete', 'list')
 
@@ -307,13 +308,8 @@ function chipEditor(cell, onRendered, success, cancel) {
     return { before: i < 0 ? '' : input.value.slice(0, i), token: input.value.slice(i + 1) }
   }
 
-  const list = document.createElement('div')
-  list.className = 'chip-options'
-  list.setAttribute('role', 'listbox')
-  // Keep focus in the input when an option is clicked.
-  list.addEventListener('mousedown', (e) => e.preventDefault())
-  const popup = table.modules.edit.popup(list)
-  const holder = table.rowManager.element
+  let popup = null
+  let list = null
 
   let shown = []
   let items = []
@@ -321,6 +317,7 @@ function chipEditor(cell, onRendered, success, cancel) {
   // Until something is typed every option is offered, not just those matching the value.
   let typed = multi
 
+  const hide = () => popup && (popup.root.style.display = 'none')
   const render = () => {
     const { before, token } = split()
     const taken = new Set(chipParts(before, multi))
@@ -346,11 +343,16 @@ function chipEditor(cell, onRendered, success, cancel) {
       more.textContent = `${matches.length - shown.length} more — type to narrow`
       items.push(more)
     }
-    popup.hide(true)
-    if (!shown.length) return
+    if (!shown.length) return hide()
+    if (!popup) {
+      popup = mountPopup('chip-options', anchor ?? input, bounds)
+      list = popup.root
+      list.setAttribute('role', 'listbox')
+    }
     list.replaceChildren(...items)
-    list.style.minWidth = `${cell.getElement().offsetWidth}px`
-    popup.show(cell.getElement(), 'bottom')
+    list.style.display = ''
+    list.style.minWidth = `${(anchor ?? input).offsetWidth}px`
+    popup.place()
   }
 
   const highlight = (i) => {
@@ -366,16 +368,12 @@ function chipEditor(cell, onRendered, success, cancel) {
     render()
   }
 
-  // The list is placed once; rather than float off the cell, it closes until the next key.
-  const onScroll = () => popup.hide(true)
-  holder.addEventListener('scroll', onScroll)
-
   let done = false
   // Enter (not blur) refuses a value outside the dictionary and says why, rather than lose it.
-  const finish = (save, value = input.value, enter = false) => {
+  const finish = (keep, value = input.value, enter = false) => {
     if (done) return
     let next = value
-    if (save) {
+    if (keep) {
       const parts = multi ? chipParts(value, true) : [value]
       const resolved = parts.map(resolve)
       const bad = parts.filter((p, i) => resolved[i] === null)
@@ -384,22 +382,16 @@ function chipEditor(cell, onRendered, success, cancel) {
         input.title = notInDictionary(bad)
         return
       }
-      if (bad.length) save = false
+      if (bad.length) keep = false
       next = multi ? joinParts(resolved) : resolved[0]
     }
     done = true
-    holder.removeEventListener('scroll', onScroll)
-    popup.hide(true)
+    popup?.close()
     // An untouched multi-select cell keeps its text as it was, "a,b" not "a, b".
     const same = multi ? next === joinParts(chipParts(start, true)) : next === start
-    save && !same ? success(next) : cancel()
+    keep && !same ? save(next) : cancel()
   }
 
-  onRendered(() => {
-    input.focus({ preventScroll: true })
-    input.setSelectionRange(input.value.length, input.value.length)
-    render()
-  })
   input.addEventListener('input', () => {
     typed = true
     input.classList.remove('cell-invalid')
@@ -408,10 +400,11 @@ function chipEditor(cell, onRendered, success, cancel) {
   })
   input.addEventListener('blur', () => finish(true))
   input.addEventListener('keydown', (e) => {
+    const open = popup && list.style.display !== 'none'
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.stopPropagation()
       e.preventDefault()
-      if (!popup.isVisible()) return render()
+      if (!open) return render()
       const n = shown.length
       if (e.key === 'ArrowDown') highlight(active + 1 < n ? active + 1 : 0)
       else highlight(active > 0 ? active - 1 : n - 1)
@@ -419,7 +412,7 @@ function chipEditor(cell, onRendered, success, cancel) {
       // Kept from the table, or the range module would reopen the editor.
       e.stopPropagation()
       e.preventDefault()
-      if (shown[active]) pick(shown[active][0])
+      if (shown[active] && open) pick(shown[active][0])
       else finish(true, input.value, true)
     } else if (e.key === 'Escape') {
       e.stopPropagation()
@@ -428,7 +421,33 @@ function chipEditor(cell, onRendered, success, cancel) {
       e.stopPropagation()
     }
   })
-  return input
+
+  return {
+    input,
+    /** Focus the box with the caret at the end, and list the values under it. */
+    focus() {
+      input.focus({ preventScroll: true })
+      input.setSelectionRange(input.value.length, input.value.length)
+      if (!done) render()
+    },
+  }
+}
+
+/** chipField as the grid's cell editor, under the cell. */
+function chipEditor(cell, onRendered, success, cancel) {
+  const start = String(cell.getValue() ?? '')
+  // A one-line input would drop the line breaks.
+  if (start.includes('\n')) return textEditor(cell, onRendered, success, cancel)
+  const editor = chipField(cell.getField(), {
+    value: start,
+    anchor: cell.getElement(),
+    bounds: table.rowManager.element,
+    save: success,
+    cancel,
+  })
+  editor.input.className = 'cell-editor'
+  onRendered(editor.focus)
+  return editor.input
 }
 
 /**
@@ -530,11 +549,11 @@ function chipNode(value, color) {
 }
 
 /** A chips column's cell: one chip, or in a multi-select column one per part, in a row (wrapping in taller rows). */
-function chipsNode(t, field, value) {
+function chipsNode(t, field, value, lines = props.lines) {
   if (!settingsOf(field).multi) return chipNode(value, chipColor(t, field, value))
   const list = document.createElement('span')
   // Taller rows wrap the chips onto as many lines as they show.
-  list.className = props.lines > 1 ? 'chip-list wrap' : 'chip-list'
+  list.className = lines > 1 ? 'chip-list wrap' : 'chip-list'
   list.append(...chipParts(value, true).map((part) => chipNode(part, chipColor(t, field, part))))
   return list
 }
@@ -589,12 +608,23 @@ function linesNode(value) {
 }
 
 /** A Markdown cell, rendered (markdown.js builds it as nodes, never as HTML). Up to props.lines lines show. */
-function markdownNode(value) {
+function markdownNode(value, lines = props.lines) {
   const div = document.createElement('div')
-  div.className = props.lines === 1 ? 'cell-md md one-line' : 'cell-md md'
-  if (value) div.append(markdownLib.render(value, props.lines === 1))
+  div.className = lines === 1 ? 'cell-md md one-line' : 'cell-md md'
+  if (value) div.append(markdownLib.render(value, lines === 1))
   else div.textContent = '\u00a0'
   return div
+}
+
+/**
+ * A cell's value as chips, rendered Markdown or a link, the way its column shows it, for the grid and for
+ * gallery cards; null for text shown as it is. lines is how many lines it has room for (Infinity on a card).
+ */
+function valueNode(t, field, value, lines) {
+  if (value && isChips(field)) return chipsNode(t, field, value, lines)
+  if (markdownLib && isMarkdown(field)) return markdownNode(value, lines)
+  if (value && isUrl(field) && linkOf(value)) return linkNode(value)
+  return null
 }
 
 // An arrow out of a box: open in a new tab. Static markup, no cell text in it.
@@ -761,9 +791,8 @@ function column(field) {
       const value = String(cell.getValue() ?? '')
       cell.getElement().classList.toggle('cell-invalid', !!cellProblem(field, value))
       // Not the outer table: the first cells are drawn before it is assigned.
-      if (value && isChips(field)) return chipsNode(cell.getTable(), field, value)
-      if (markdownLib && isMarkdown(field)) return markdownNode(value)
-      if (value && isUrl(field) && linkOf(value)) return linkNode(value)
+      const node = valueNode(cell.getTable(), field, value, props.lines)
+      if (node) return node
       if (props.lines > 1) return linesNode(value)
       return FormatModule.formatters.plaintext.call(this, cell, params, onRendered)
     },
@@ -1370,6 +1399,7 @@ function columnList() {
 }
 
 function emitColumns() {
+  touch()
   suggestLater()
   order = table && ready ? fieldsInOrder() : []
   emit('columns', table && ready ? columnList() : [])
@@ -1391,7 +1421,8 @@ function emitFormulas() {
 }
 
 /** The column settings worth keeping for next time, by name. */
-const emitView = () =>
+function emitView() {
+  touch()
   emit('view', {
     hidden: [...hidden],
     chips: [...chips],
@@ -1406,6 +1437,7 @@ const emitView = () =>
     sort: sortBy,
     dismissed: [...dismissed],
   })
+}
 
 /** Give the columns the user sized their widths back, after a build. */
 function restoreWidths() {
@@ -1591,6 +1623,7 @@ function loadMarkdownLib() {
       markdownLib = lib
       // Shown as text until now.
       if (table && ready) for (const field of fieldsInOrder().filter(isMarkdown)) redraw(table.getColumn(field))
+      touch()
     },
     // Offline, say: the next try fetches it again.
     () => (markdownLoad = null)
@@ -2839,6 +2872,7 @@ function reorder(next, record = false) {
   rm.rows = next
   // From the start of the pipeline, so filters apply to the new order, keeping the scroll position.
   rm.refreshActiveData(undefined, false, true)
+  touch()
   emit('change')
 }
 
@@ -2851,6 +2885,90 @@ HistoryModule.undoers.rowOrder = function (action) {
 HistoryModule.redoers.rowOrder = function (action) {
   const rows = this.table.rowManager.rows
   reorder(action.data.from.map((was) => rows[was]))
+}
+
+// --- Gallery -------------------------------------------------------------
+//
+// App's Gallery tab shows the rows as cards and edits them in a popup; this is
+// its way in. The table stays built under it: its filters and sort, history,
+// formulas and the CSV it writes are the gallery's too. Rows are Tabulator's
+// internal ones; cards read their cells' text and show it as the grid does.
+
+let galleryTimer
+/** Tell the gallery to read the rows again, once for a burst of changes. */
+function touch() {
+  clearTimeout(galleryTimer)
+  galleryTimer = setTimeout(() => emit('rows'))
+}
+
+/** How a field is edited: 'formula' (never), 'typed', 'chips', 'markdown', 'url' or 'text'. */
+const kindOf = (field) =>
+  isFormula(field) ? 'formula' : typeOf(field) ? 'typed' : isChips(field) ? 'chips' : isMarkdown(field) ? 'markdown' : isUrl(field) ? 'url' : 'text'
+
+const galleryApi = {
+  /** Every column in table order: { field, title, kind, visible }. */
+  columns: () =>
+    table && ready
+      ? fieldsInOrder().map((field) => ({ field, title: titles.get(field), kind: kindOf(field), visible: table.getColumn(field).isVisible() }))
+      : [],
+  /** The rows the filters pass, in the order shown (sorted, else file order). */
+  rows: () => (table && ready ? table.rowManager.getRows('active').slice() : []),
+  undo: () => table?.undo(),
+  redo: () => table?.redo(),
+  /** Whether a row is still in the table (an undo can take an added one away). */
+  has: (row) => !!table && table.rowManager.rows.includes(row),
+  text: (row, field) => String(row.data[field] ?? ''),
+  /** Whether the shown rows are sorted: cards can't be dragged then. */
+  sorted: () => sorted,
+  /**
+   * A cell as the grid shows it: chips, typed text, rendered Markdown, a link, a formula's result, in a
+   * .card-value box marked .cell-invalid with the reason as its title. lines is the room it has.
+   */
+  value(row, field, lines = Infinity) {
+    const text = String(row.data[field] ?? '')
+    const box = document.createElement('div')
+    box.className = 'card-value'
+    const problem = cellProblem(field, text)
+    if (problem) {
+      box.classList.add('cell-invalid')
+      box.title = problem
+    }
+    const node = valueNode(table, field, text, lines)
+    if (node) box.append(node)
+    else box.textContent = text
+    return box
+  },
+  /**
+   * The grid's own editor for a typed or chips field, as plain DOM ({ input, focus }), under anchor; null
+   * for the others (and for text with line breaks), which edit as text. save(text) or cancel() ends it.
+   */
+  editor(row, field, { anchor, bounds = null, save, cancel }) {
+    const value = String(row.data[field] ?? '')
+    if (value.includes('\n')) return null
+    const kind = kindOf(field)
+    if (kind === 'typed') return typedField({ value, type: typeOf(field), anchor, bounds, save, cancel })
+    if (kind === 'chips') return chipField(field, { value, anchor, bounds, save, cancel })
+    return null
+  },
+  /** Write a cell as an edit in the grid would: one step in the history, chips learnt, formulas and sort following. */
+  edit(row, field, text) {
+    if (!table || !titles.has(field) || isFormula(field) || !table.rowManager.rows.includes(row)) return
+    row.getCell(field)?.getComponent().setValue(text)
+  },
+  /** Move a row before or after another shown one, as a row drag does; hidden rows keep their places. */
+  move(row, target) {
+    if (!table || sorted) return
+    moveRows([row], table.rowManager.getRows('active'), target)
+  },
+  /** "+ New card": an empty row at the end of the file (one ⌘Z), kept shown and last until its first edit. */
+  async add() {
+    if (!table || !ready) return null
+    const data = blankRow()
+    pinned = data
+    const row = await table.addRow(data, false)
+    if (sorted) table.setSort(table.getSorters().map((s) => ({ column: s.field, dir: s.dir })))
+    return row._getSelf()
+  },
 }
 
 // --- Table ---------------------------------------------------------------
@@ -3301,6 +3419,9 @@ function build() {
     if (table.getSorters().some((s) => s.field === cell.column.getField())) resortSoon()
   })
   table.eventBus.subscribe('row-added', markDirty)
+  // Any cell's text, edited or worked out, and any change to which rows show and in what order.
+  table.eventBus.subscribe('cell-value-save-after', touch)
+  for (const event of ['dataFiltered', 'dataSorted', 'rowAdded', 'rowDeleted', 'historyUndo', 'historyRedo', 'tableBuilt']) table.on(event, touch)
   // Undoing a delete puts the row back without renumbering the rows.
   const replayed = () => {
     // An undo took the added row away.
@@ -3431,6 +3552,7 @@ onMounted(() => {
   rebuild()
 })
 onUnmounted(() => {
+  clearTimeout(galleryTimer)
   clearTimeout(recomputeTimer)
   clearTimeout(resortTimer)
   clearTimeout(suggestTimer)
@@ -3460,6 +3582,7 @@ defineExpose({
     return props.doc.header ? [fields.map((f) => titles.get(f)), ...body] : body
   },
   addRow,
+  gallery: galleryApi,
   toSvg,
   /**
    * The table as shown, as a Markdown table (mdtable.js), for Copy as Markdown: the rows and columns of a
