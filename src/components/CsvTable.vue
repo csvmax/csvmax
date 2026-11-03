@@ -2317,6 +2317,23 @@ function applyFreeze() {
     }
   })
   table.modules.frozenColumns.reinitializeColumns()
+  // Resize handles are made sticky only when created for a frozen column, but Tabulator still
+  // gives frozen ones their sticky offset (on any resize or add), which pushed a handle that was
+  // never made sticky that far off its edge: frozen columns couldn't be resized again.
+  // A column added among the frozen ones is unfrozen until here, and Tabulator freezes those after
+  // it to the right meanwhile; their `right` stays behind. Nothing here freezes to the right.
+  const resize = table.modules.resizeColumns
+  for (const c of table.columnManager.columns) {
+    const parts = [c, ...c.cells]
+    for (const x of parts) if (x.element) x.element.style.right = ''
+    if (!c.visible) continue
+    for (const el of parts.map((x) => x.modules.resize?.handleEl).filter(Boolean)) {
+      el.style.position = c.modules.frozen ? 'sticky' : ''
+      el.style.right = ''
+      if (!c.modules.frozen) el.style.left = el.style.zIndex = ''
+    }
+    if (c.modules.frozen) resize.reinitializeColumn(c)
+  }
 }
 
 function setFreeze(title) {
@@ -3441,6 +3458,10 @@ function build() {
     }
     // Wrapped rows were measured at the re-measured widths.
     if (props.lines > 1) table.rowManager.normalizeHeight(true)
+    // Added to the right of a column, Tabulator puts the header between that column and its resize
+    // handle, so the new header's left edge had no handle and the old one sat on its right edge,
+    // resizing the neighbour. Each handle goes back right after its own header, as after a move.
+    table.modules.resizeColumns.columnLayoutUpdated(added)
     return added
   }
 
