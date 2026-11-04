@@ -148,6 +148,16 @@ export function disconnect() {
 export const isCsvy = (key) => /\.csvy$/i.test(key)
 export const isTable = (key) => /\.csvy?$/i.test(key)
 
+/** The CSV and CSVY files on the server, [{ key, size, uploaded }], or null when not connected or the list can't be read. */
+export async function tableFiles() {
+  if (!connection.value) return null
+  try {
+    return (await listFiles()).filter((f) => isTable(f.key))
+  } catch {
+    return null
+  }
+}
+
 /**
  * A key as typed: no leading or trailing slashes, no empty, . or .. folders, not under the reserved mcp.
  * Returns an error message, or '' when it is fine.

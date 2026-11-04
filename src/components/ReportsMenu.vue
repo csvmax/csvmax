@@ -3,6 +3,7 @@ import { ref, nextTick } from 'vue'
 import AiPrompt from './AiPrompt.vue'
 import { useDropdown } from './dropdown.js'
 import { sqlPrompt } from '../prompts.js'
+import { tableFiles } from '../server.js'
 
 const props = defineProps({
   // [{ title, query }], in the order the user put them.
@@ -82,8 +83,13 @@ function lineAt(i) {
   return to < from ? i === to : i === to + 1
 }
 
-function togglePrompt() {
-  promptColumns.value = promptColumns.value ? null : props.columns()
+// While connected, the prompt lists the server's CSV and CSVY files a query can use.
+const promptFiles = ref(null)
+async function togglePrompt() {
+  if (promptColumns.value) return void (promptColumns.value = null)
+  const files = await tableFiles()
+  promptFiles.value = files && files.map((f) => f.key)
+  promptColumns.value = props.columns()
 }
 </script>
 
@@ -152,7 +158,7 @@ function togglePrompt() {
       <button class="item" :aria-expanded="!!promptColumns" @click="togglePrompt">
         <span class="title">Copy prompt for AI</span>
       </button>
-      <AiPrompt v-if="promptColumns" :build="(samples) => sqlPrompt(promptColumns, samples)" @close="promptColumns = null" />
+      <AiPrompt v-if="promptColumns" :build="(samples) => sqlPrompt(promptColumns, samples, promptFiles)" @close="promptColumns = null" />
     </div>
   </div>
 </template>

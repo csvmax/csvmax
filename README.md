@@ -284,7 +284,9 @@ maths, [beautiful-mermaid](https://github.com/lukilabs/beautiful-mermaid)
   language (Jexl with Excel's functions, braces for names and their escapes,
   `&`, `=` and `<>`, blanks, percents as their digits, date arithmetic, other
   formula columns), the SQL one how queries see the file (AlaSQL, `data`,
-  bracketed names, SELECT only, how typed values arrive, formula columns). Both
+  bracketed names, SELECT only, how typed values arrive, formula columns; while
+  connected, also how to use other server files and a list of the server's CSV
+  and CSVY files). Both
   list every column with its type and format and, with "Include sample values"
   (on by default), a few of its values, and end with `Task: <describe what you
   want>` to replace with yours.
@@ -343,12 +345,21 @@ maths, [beautiful-mermaid](https://github.com/lukilabs/beautiful-mermaid)
   clicking one opens the SQL popup with its query and runs it. "New report"
   opens it empty, with example queries built from the file's own columns, and
   the report is kept once it has a title or a query. Edits to the title and
-  the query save to the report as you type. In the dropdown, drag a report by
+  the query save to the report as you type; next to the title the popup says
+  "Saving…" while you type, "Saved" (with a check) half a second after you
+  stop, and "Not saved yet" for a new empty report (its hover note says that
+  results aren't stored: they run again when the report opens). In a CSVY file
+  open from your server, reports save with the file, so "Saved" only shows
+  once the server has the change and a failed upload shows the red "Not saved:
+  <reason>" as the file name's status does. In the dropdown, drag a report by
   its handle to reorder (the arrow buttons move it with the keyboard), and ×
   deletes it after asking. Reports are per-file view state like the rest:
   kept for the open file, part of CSVY, and reset when another file is opened.
   (The single last query earlier versions kept becomes a first report called
-  "Untitled report".) The popup has its own editor (⌘Enter runs). The table is
+  "Untitled report".) The popup takes about 90% of the window's width and 85%
+  of its height (nearly all of a small screen): the editor (⌘Enter runs) on top,
+  the results below, with a divider to drag (or move with the arrow keys) whose
+  place is remembered in this browser. The table is
   `data` and its columns are the headers, bracketed when they have spaces or
   clash with a keyword: `SELECT Region, SUM([Unit price]) FROM data GROUP BY
   Region`. A name that isn't a column (or an alias in the query) is an error
@@ -362,10 +373,26 @@ maths, [beautiful-mermaid](https://github.com/lukilabs/beautiful-mermaid)
   date & time) and times `HH:mm:ss`, so they compare and order correctly
   against literals like `'2024-01-01'`, and MIN and MAX give the earliest and
   latest; durations are seconds. Cells a type can't read are NULL. Queries see
-  every row in file order, whatever the filters and sorting. The result shows
-  in a table below, with **Download CSV** (exactly the result, in the file's
-  delimiter, named after the report: `Sales by region.csv`) and **Copy as
-  Markdown**. Read-only: only SELECT runs, so a query never changes the file.
+  every row in file order, whatever the filters and sorting. While connected
+  to your server, a query can also use the server's other CSV and CSVY files:
+  their path from the server root in brackets right after FROM or JOIN,
+  `SELECT * FROM data d JOIN [sales/2026.csv] s ON d.id = s.id` (only bracketed
+  names ending in `.csv` or `.csvy` are files; elsewhere brackets are still
+  column names). Each run downloads them again (nothing is cached), each read
+  in its own delimiter; a CSVY file's typed columns are values as above (its
+  formula columns aren't available), and a plain CSV file's columns are typed
+  the way Review suggestions finds them: number-like ones (amounts and
+  percents too) become numbers and ones that clearly hold dates, dates with
+  times or times become the same ISO text, while ones another format would
+  read differently (`03/04/2026`) stay text. Naming the open file uses it as it
+  is here, unsaved edits and formula columns included. Errors say "File not
+  found on server: …", "Connect to your server to use …", or why a download
+  or parse failed. Server files are only read. While connected, the examples
+  include a JOIN with another server file. The result shows in a table below,
+  with a filter box that keeps rows with a cell containing the text (any case)
+  and says "12 of 340 rows", **Download CSV** (the rows shown, in result
+  order, in the file's delimiter, named after the report: `Sales by
+  region.csv`) and **Copy as Markdown** (the same rows). Read-only: only SELECT runs, so a query never changes the file.
   About 120 KB gzipped, loaded the first time the popup opens.
 - **Copy as** from a menu in the toolbar, each option with a note on what it
   copies, like Download. **SVG** puts the table on the clipboard as a picture, as it is
@@ -528,6 +555,7 @@ src/
   server.js                 Connect to your server: connection, list/read/write requests and their errors, recent files, server CSV files' views
   editor.js                 CodeMirror setup for the Text tab: search panel, theme, line endings
   sql.js                    SQL reports: AlaSQL over the parsed rows, MIN/MAX for dates, column checks, examples, SQL editor (lazy)
+  sqlfiles.js               SQL reports: other server CSV/CSVY files named in a query, downloaded, typed and rewritten to tables (lazy)
   markdown.js               Markdown cells: marked's tokens built into safe DOM nodes, plain text for SVG (lazy)
   formula.js                formula columns: Jexl + Formula.js, column references, results and their types (lazy)
   theme.js                  light/dark toggle, persisted
@@ -551,7 +579,7 @@ src/
     ConflictDialog.vue      a server file changed there and here: keep mine or load the server's version
     FilterMenu.vue          the Filter dropdown: column conditions joined by AND / OR
     TextPane.vue            Text tab toolbar around the editor; CSV / YAML sub-tabs for CSVY
-    SqlDialog.vue           the SQL report popup: title, examples, editor, results table, Download CSV, Copy as Markdown
+    SqlDialog.vue           the SQL report popup: title and save status, examples, editor and results with a divider, results filter, Download CSV, Copy as Markdown
     ReportsMenu.vue         the SQL reports dropdown: open, new, reorder (drag or arrows), delete
     FormulasMenu.vue        the Formulas dropdown: formula columns with errors, edit, delete, add
     AiPrompt.vue            the Copy prompt for AI box: read-only prompt, sample values switch

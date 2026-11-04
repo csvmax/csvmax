@@ -649,8 +649,8 @@ const decimalsIn = (text, field) => {
 
 /**
  * The type a column's filled cells look like they are written in, when about
- * 90% or more of them are in one type and format: { field, matched } with how
- * many of texts read in it. Null when none does or there are too few to tell.
+ * 90% or more of them are in one type and format: { field, matched, ambiguous } with how
+ * many of texts read in it, and whether another format fits as many but reads some differently. Null when none does or there are too few to tell.
  * texts is a sample: this is meant to be cheap.
  */
 export function suggest(texts, { share = 0.9, least = 3 } = {}) {
@@ -665,9 +665,19 @@ export function suggest(texts, { share = 0.9, least = 3 } = {}) {
       counts.set(key, c)
     })
   }
-  const best = [...counts.values()].sort((a, b) => b.n - a.n || a.rank - b.rank)[0]
+  const [best, ...rest] = [...counts.values()].sort((a, b) => b.n - a.n || a.rank - b.rank)
   // 1e-9: 10 × 0.9 is 9.000000000000002.
   if (!best || best.n < texts.length * share - 1e-9) return null
+  // Another format fits as many cells but reads some differently: 03/04/2026 as DD/MM or MM/DD, 1,234 as 1234 or 1.234.
+  const ambiguous = rest.some(
+    (c) =>
+      c.n === best.n &&
+      texts.some((t) => {
+        const a = strict(t, best.field)
+        const b = strict(t, c.field)
+        return a !== null && b !== null && !same(a, b)
+      })
+  )
   let field = best.field
   // Amounts that all show the same decimals keep to them: $1,234.50 suggests 2.
   if ('decimals' in field && field.type !== 'percent') {
@@ -675,7 +685,16 @@ export function suggest(texts, { share = 0.9, least = 3 } = {}) {
     const [d] = places
     if (places.size === 1 && d > 0 && DECIMALS.includes(d)) field = fieldType({ ...field, decimals: d })
   }
-  return { field, matched: best.n }
+  return { field, matched: best.n, ambiguous }
+}
+
+/**
+ * The open file's or a CSVY file's types applied to its columns: types[i] is the type (fieldType) of columns[i],
+ * null for Text. entries are [name, type] pairs, as a stored view and CSVY front matter keep them.
+ */
+export function columnTypes(columns, entries = []) {
+  const byName = new Map(entries.map(([name, type]) => [name, fieldType(type)]))
+  return columns.map((c) => byName.get(c) ?? null)
 }
 
 /** A type in a few words, for lists: "Currency · like $1,234.50", "Date · DD.MM.YYYY". */

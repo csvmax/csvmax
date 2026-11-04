@@ -109,7 +109,8 @@ export function examples(names, rows) {
   return queries
 }
 
-// One database, one table. Only SELECTs reach it, so nothing but run() ever changes the table.
+// One database, one table, data, and the server files a query names while it runs. Only SELECTs reach it, so nothing
+// but run() ever changes the tables.
 const db = new alasql.Database('csvhaus')
 db.exec('CREATE TABLE data')
 
@@ -170,8 +171,8 @@ function useOwnMinMax(statements) {
  * AlaSQL reads a column that isn't there as empty. Say so instead: a name the query uses that is
  * no column of data and no alias (AS) given anywhere in the query is a mistake. Names are case-sensitive.
  */
-function checkColumns(statements, names) {
-  const known = new Set(names)
+function checkColumns(statements, names, others = []) {
+  const known = new Set([...names, ...others])
   const all = [...nodes(statements)]
   for (const n of all) if (typeof n.as === 'string') known.add(n.as)
   for (const n of all) {
@@ -184,8 +185,11 @@ function checkColumns(statements, names) {
   }
 }
 
-/** Run a query over the rows, whose columns are names. Throws with AlaSQL's message on a bad query. */
-export function run(query, rows, names = []) {
+/**
+ * Run a query over the rows, whose columns are names. tables are more tables it may use, [{ table, names, rows }]
+ * (server files, see sqlfiles.js), there for this run only. Throws with AlaSQL's message on a bad query.
+ */
+export function run(query, rows, names = [], tables = []) {
   let ast
   try {
     ast = alasql.parse(query)
@@ -202,12 +206,20 @@ export function run(query, rows, names = []) {
   const last = statements.findLastIndex(Boolean)
   if (last < 0) throw new Error('Type a query, e.g. SELECT * FROM data')
   if (!statements.filter(Boolean).every(readOnly)) throw new Error('Only SELECT queries can run here; the file is read-only.')
-  checkColumns(statements, names)
+  checkColumns(statements, names, tables.flatMap((t) => t.names))
   useOwnMinMax(statements)
   db.tables.data.data = rows
-  const start = performance.now()
-  // Each statement's result; the last one shows.
-  const result = alasql.drun(db.databaseid, ast)
-  const ms = performance.now() - start
-  return { ...grid(result.at(-1)), ms }
+  for (const t of tables) {
+    db.exec(`CREATE TABLE ${t.table}`)
+    db.tables[t.table].data = t.rows
+  }
+  try {
+    const start = performance.now()
+    // Each statement's result; the last one shows.
+    const result = alasql.drun(db.databaseid, ast)
+    const ms = performance.now() - start
+    return { ...grid(result.at(-1)), ms }
+  } finally {
+    for (const t of tables) db.exec(`DROP TABLE IF EXISTS ${t.table}`)
+  }
 }

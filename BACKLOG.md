@@ -11,6 +11,12 @@ Remove an item when it is fixed; add new ones as they come up.
   a known name, and only suggests a fix for a difference in case.
 - Reports are kept per file: opening another file starts with none (a CSVY
   file brings its own), so a report can't be reused across files.
+- Server files in a query: a plain CSV's types are detected from up to 400
+  sampled cells per column (as Review suggestions does), so a column that
+  turns ambiguous or non-date further down still converts by that guess
+  (unreadable cells become NULL). Header row is assumed for plain CSV.
+- The example JOIN with another server file reads up to three small (≤ 1 MB)
+  files each time the popup opens.
 - `alasql` is pinned to 4.10.0: later releases pull in react-native through an
   optional dependency.
 

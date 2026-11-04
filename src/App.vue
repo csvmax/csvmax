@@ -17,7 +17,7 @@ import CustomizeCards from './components/CustomizeCards.vue'
 import { DELIMITERS, delimiterName, parse, serialize, columnNames, guessHeader } from './csv.js'
 import { samplesOf } from './prompts.js'
 import { theme, toggleTheme } from './theme.js'
-import { fieldType } from './types.js'
+import { fieldType, columnTypes } from './types.js'
 import { isSummary } from './summary.js'
 import { splitFrontMatter, toMeta, fromMeta, readYaml, writeCsvy } from './csvy.js'
 import * as server from './server.js'
@@ -662,11 +662,11 @@ const sqlReport = ref(null)
 function sqlSource() {
   flushTable()
   const parsed = parse(text.value, { header: header.value, delimiter: delimiter.value })
-  const byName = new Map([
+  const entries = [
     ...(columnView.types ?? []),
     ...(columnView.formulas ?? []).filter((f) => f.format).map((f) => [f.name, f.format]),
-  ])
-  const typesOf = (columns) => columns.map((c) => byName.get(c) ?? null)
+  ]
+  const typesOf = (columns) => columnTypes(columns, entries)
   const formulas = table.value?.formulaColumns()
   if (!formulas?.names.length || formulas.rows.length !== parsed.rows.length)
     return { ...parsed, types: typesOf(parsed.columns), formula: parsed.columns.map(() => false) }
@@ -1414,6 +1414,8 @@ if (serverKey.value) reopenServerFile()
       :report="sqlReport.index === null ? null : reports[sqlReport.index]"
       :delimiter="dialect.delimiter || ','"
       :columns="sqlColumns"
+      :file-key="serverKey"
+      :server-save="serverKey && server.isCsvy(serverKey) ? { state: saveState, error: saveError } : null"
       @save="saveReport"
       @close="sqlReport = null"
     />

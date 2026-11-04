@@ -80,15 +80,26 @@ const sqlKind = (type) => (type ? (type.type === 'datetime' ? IN_SQL.datetime : 
 /** A column name as AlaSQL always reads it. */
 const bracketed = (name) => (name.includes(']') ? `\`${name}\`` : `[${name}]`)
 
-export function sqlPrompt(columns, samples = true) {
+// Server files listed in the prompt, at most.
+const FILE_COUNT = 200
+
+/** files: the CSV and CSVY files on the connected server, by path, or null when not connected. */
+export function sqlPrompt(columns, samples = true, files = null) {
   const list = columns.map((c) => {
     const as = sqlKind(c.type)
     return `- ${bracketed(c.name)}: ${kind(c)}${as ? ` (in SQL: ${as})` : ''}${samples ? sampleText(c) : ''}`
   })
+  const tables = files
+    ? `- The table is \`data\`: one row per CSV row, in file order.
+- Other CSV and CSVY files on the user's server are tables too: write the file's path from the server root in square brackets right after FROM or JOIN, with an alias: SELECT * FROM data d JOIN [sales/2026.csv] s ON d.[id] = s.[id]. Only names ending in .csv or .csvy are files. Their columns are named by their header rows; a CSVY file's typed columns are values as below, and a CSV file's number columns are numbers and its date, date & time and time columns text as below. Formula columns of other files are not available.`
+    : '- The table is `data`: one row per CSV row, in file order. There are no other tables.'
+  const fileList = files
+    ? `\n\nFiles on the server:\n${files.slice(0, FILE_COUNT).map((f) => `- [${f}]`).join('\n') || '- (none)'}${files.length > FILE_COUNT ? `\n- …and ${files.length - FILE_COUNT} more` : ''}`
+    : ''
   return `Write an SQL query for csvhaus, a CSV editor that runs it in the browser with AlaSQL (https://alasql.org).
 
 How queries work:
-- The table is \`data\`: one row per CSV row, in file order. There are no other tables.
+${tables}
 - Write column names in square brackets: [Unit price]. Names are case-sensitive.
 - Only SELECT runs (WITH, UNION, subqueries, GROUP BY, ORDER BY, LIMIT are fine); no INSERT, UPDATE, DELETE, CREATE or SELECT … INTO.
 - Typed columns are values: Number, Currency and Percent are numbers, a percent as its digits (12.5% is 12.5, not 0.125). Dates are text 'YYYY-MM-DD' (with ' HH:mm:ss' for date & time), times 'HH:mm:ss', so they compare and sort right against literals like '2024-01-01', and MIN and MAX give the earliest and latest. Durations are numbers of seconds. In typed columns, blank cells and cells the type can't read are NULL.
@@ -96,8 +107,8 @@ How queries work:
 - Formula columns are columns like the rest, as their cells show them (with a format, typed like the columns above); error cells are ''.
 - Strings go in 'single quotes'. Dates are text, not date values: use string functions (SUBSTRING([Day], 1, 7) for the month) rather than date arithmetic.
 
-Columns:
-${list.join('\n') || '- (none)'}
+Columns of \`data\`:
+${list.join('\n') || '- (none)'}${fileList}
 
 Reply with only the query: no explanation, no code fence.
 
