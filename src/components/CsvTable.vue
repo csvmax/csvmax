@@ -36,6 +36,7 @@ import { typedField, mountPopup, noFill } from '../pickers.js'
 import { linkOf, markdownLink } from '../links.js'
 import { pointerDrag } from '../drag.js'
 import { icon } from '../icons.js'
+import { Reader, loadReader, mountReader } from '../reader.js'
 import ChipSettings from './ChipSettings.vue'
 import FieldTypeDialog from './FieldTypeDialog.vue'
 import SuggestionsDialog from './SuggestionsDialog.vue'
@@ -74,6 +75,8 @@ Tabulator.registerModule([
 const MAX_WIDTH = 320
 const MIN_WIDTH = 48
 const TIP_LIMIT = 2000
+// A Markdown cell's hover preview is a document that scrolls inside itself, so it can show more.
+const RICH_TIP_LIMIT = 20000
 // Options a chip editor lists before asking for more letters.
 const SUGGEST_LIMIT = 200
 // Chip colours: common words have their own (see chips.js); other values get
@@ -679,18 +682,37 @@ function openLink(e) {
 }
 const cancelLink = () => clearTimeout(linkTimer)
 
-/** What is wrong with the cell (see cellProblem), and the whole value if it is cut off. Built as text: CSV is untrusted. */
+// The Markdown preview open (its tooltip and cell), and how to take its reader down.
+let richTip = null
+let unmountTip = null
+
+// Tabulator hides a tooltip and shows it again at each move over its cell. A Markdown preview stays put
+// instead, so the pointer can go on into it and scroll it; another cell still moves it on.
+const moveCheck = TooltipModule.prototype.mousemoveCheck
+TooltipModule.prototype.mousemoveCheck = function (action, e, component) {
+  if (richTip && this.popupInstance?.element === richTip.el && component === richTip.cell) return
+  return moveCheck.call(this, action, e, component)
+}
+
+/**
+ * What is wrong with the cell (see cellProblem), and the whole value if it is cut off; a Markdown cell's
+ * whole document (ComarkReader) if it is cut off or shows a chip for a table, diagram, image… Until the
+ * reader is fetched (the first such hover fetches it) the preview is the cell's own rendering. Built as
+ * text: CSV is untrusted.
+ */
 function overflowTip(e, cell) {
   // Summary cells say what they are in their title.
   if (cell._getSelf().row.type !== 'row') return ''
   const el = cell.getElement().querySelector('.chip-list, .chip, .cell-lines, .cell-md, .link-text') ?? cell.getElement()
   const value = String(cell.getValue() ?? '')
   const problem = cellProblem(cell.getField(), value)
+  const md = el.classList.contains('cell-md')
   // On one line, line breaks show as spaces, so the cell never shows all of a value that has them.
   const cut =
     el.scrollWidth > el.clientWidth ||
     el.scrollHeight > el.clientHeight ||
-    (props.lines === 1 && value.includes('\n'))
+    (props.lines === 1 && value.includes('\n')) ||
+    (md && !!el.querySelector('.md-chip'))
   if (!cut && !problem) return ''
   const tip = document.createElement('div')
   if (problem) {
@@ -699,12 +721,36 @@ function overflowTip(e, cell) {
     line.textContent = problem
     tip.append(line)
   }
-  if (cut && el.classList.contains('cell-md')) {
-    // All of it, rendered on as many lines as it takes.
+  if (cut && md) {
+    unmountTip?.()
+    unmountTip = null
+    const text = value.length > RICH_TIP_LIMIT ? `${value.slice(0, RICH_TIP_LIMIT)}…` : value
+    // The cell's rendering, all of it, until the reader has the document.
     const full = document.createElement('div')
     full.className = 'md md-tip'
-    full.append(markdownLib.render(value.length > TIP_LIMIT ? `${value.slice(0, TIP_LIMIT)}…` : value))
-    tip.append(full)
+    full.append(markdownLib.render(text))
+    const host = document.createElement('div')
+    host.className = 'md-tip-reader'
+    tip.classList.add('md-tip-rich')
+    tip.append(host)
+    richTip = { el: tip, cell: cell._getSelf() }
+    // Placed for its first contents; once the document is drawn, kept inside the window.
+    const fit = new ResizeObserver(() => {
+      const r = tip.getBoundingClientRect()
+      const over = Math.min(r.bottom + 8 - window.innerHeight, r.top - 8)
+      if (over > 0 && tip.style.top) tip.style.top = `${parseFloat(tip.style.top) - over}px`
+    })
+    fit.observe(tip)
+    const mount = () => {
+      const unmount = mountReader(host, text, full)
+      unmountTip = () => (fit.disconnect(), unmount())
+    }
+    unmountTip = () => fit.disconnect()
+    if (Reader) mount()
+    else {
+      host.append(full)
+      loadReader().then(() => richTip?.el === tip && tip.isConnected && mount(), () => {})
+    }
   } else if (cut) tip.append(value.length > TIP_LIMIT ? `${value.slice(0, TIP_LIMIT)}…` : value)
   return tip
 }

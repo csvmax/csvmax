@@ -146,7 +146,33 @@
 .cell-md.one-line :is(ul, ol, blockquote) { padding-left: 0; border: none; }
 .cell-md.one-line li + li::before { content: ' · '; }
 .cell-md.one-line hr { display: none; }
+/* A table, diagram, code block, maths, alert or image in a cell or card: a muted chip that says what is
+   there, on the line's own height (markdown.js). The hover preview and the card popup show it. */
+.md-chip {
+  padding: 0 0.35em;
+  border-radius: 3px;
+  background: var(--hover);
+  color: var(--muted-2);
+  font-size: 0.9em;
+  white-space: nowrap;
+}
 .tabulator-tooltip .md-tip { white-space: normal; }
+/* A Markdown cell's preview: the whole document (ComarkReader), at a set width, scrolling inside itself.
+   It takes the pointer, so it can be scrolled and its links followed. */
+.tabulator-tooltip.md-tip-rich {
+  width: min(560px, 90vw);
+  max-width: none;
+  max-height: min(440px, 60vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 10px 14px;
+  font-family: 'Jost', Helvetica, Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: normal;
+  pointer-events: auto;
+}
+.md-tip-rich .tip-problem { margin-bottom: 6px; }
 .md-tip :is(p, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, pre) + * { margin-top: 0.4em; }
 .md-tip h1 { font-size: 1.3em; }
 .md-tip h2 { font-size: 1.15em; }

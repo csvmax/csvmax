@@ -2,10 +2,11 @@
 import { ref, shallowRef, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { Icon } from '../icons.js'
 import { NO_FILL } from '../pickers.js'
+import { Reader, loadReader } from '../reader.js'
 
-// Comark and its renderer are fetched with the first main-content popup.
-let readerLib
-const ComarkReader = shallowRef(null)
+// The rich reader (ComarkReader) is fetched with the first popup that has Markdown; until then Markdown
+// fields show as their cells do.
+const ComarkReader = shallowRef(Reader)
 
 // A gallery card opened: every field of its row, each as the grid shows it and
 // edited with the grid's editors (CsvTable's gallery API): typed fields with
@@ -13,7 +14,7 @@ const ComarkReader = shallowRef(null)
 // source in a text box; formula columns only show. A click on a value edits
 // it. ← and → go to the previous and next card, Esc closes. With a Markdown
 // column as the main content, it reads like a document: that column rendered
-// by ComarkReader on the left (Edit switches it to its source, in a box as
+// by ComarkReader on the left (other Markdown fields are drawn by it too) (Edit switches it to its source, in a box as
 // tall as the reader), the other fields beside it. The popup always fits the
 // window: header and footer stay, the reader and the fields scroll each on
 // their own. Other text boxes grow to fit their whole text.
@@ -51,7 +52,11 @@ const fields = computed(() => {
       return { ...c, text, node: text ? props.api.value(props.row, c.field) : null }
     })
 })
-watch(main, (m) => m && !ComarkReader.value && (readerLib ??= import('./ComarkReader.vue')).then((mod) => (ComarkReader.value = mod.default)), { immediate: true })
+watch(
+  () => columns.value.some((c) => c.kind === 'markdown'),
+  (md) => md && !ComarkReader.value && loadReader().then((r) => (ComarkReader.value = r), () => {}),
+  { immediate: true }
+)
 const mainText = computed(() => (props.tick, main.value ? props.api.text(props.row, main.value.field) : ''))
 // Where the main content's source was left: Edit on the same card goes back to that caret and scroll.
 let mainPlace = null
@@ -295,7 +300,10 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
                   @click="startEdit(c, $event)"
                   @keydown.enter.prevent="startEdit(c)"
                 >
-                  <div v-if="c.node" v-node="c.node" />
+                  <component :is="ComarkReader" v-if="c.kind === 'markdown' && c.text && ComarkReader" :source="c.text" class="field-md">
+                    <div v-node="c.node" />
+                  </component>
+                  <div v-else-if="c.node" v-node="c.node" />
                   <span v-else class="empty">—</span>
                 </div>
               </dd>
@@ -432,6 +440,8 @@ dd { margin: 0; font-size: 14px; }
 .readonly .value { cursor: default; }
 .readonly .value:hover { border-color: transparent; }
 .empty { color: var(--muted); }
+/* A Markdown field: the document's own spacing, not the box's kept line breaks. */
+.value .field-md { white-space: normal; }
 .field-input,
 .slot :deep(.field-input) {
   display: block;

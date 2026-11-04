@@ -17,12 +17,13 @@ for formula columns another 54 KB, fetched with the first formula column.
 [marked](https://marked.js.org) for Markdown columns is another 16 KB, fetched
 with the first Markdown column, and [js-yaml](https://github.com/nodeca/js-yaml)
 for CSVY another 15 KB, fetched when a CSVY file is opened or downloaded or its
-YAML is shown. [Comark](https://comark.dev) for a card popup's main content is
-another 100 KB, fetched when the first such popup opens; then only what a
-document uses: [Shiki](https://shiki.style) (about 60 KB, plus each language's
-grammar) for code with a language, [KaTeX](https://katex.org) (78 KB) for
-maths, [beautiful-mermaid](https://github.com/lukilabs/beautiful-mermaid)
-(470 KB) for a diagram.
+YAML is shown. [Comark](https://comark.dev) for the rich reader (card popups
+and the hover preview of Markdown cells) is another 100 KB, fetched the first
+time one shows; then only what a document uses: [Shiki](https://shiki.style)
+(about 60 KB, plus each language's grammar) for code with a language,
+[KaTeX](https://katex.org) (78 KB) for maths, [Pele](https://pele.run) (17 KB,
+plus each diagram type's own chunk, the first time that type is drawn) for a
+diagram.
 
 ## Features
 
@@ -69,14 +70,17 @@ maths, [beautiful-mermaid](https://github.com/lukilabs/beautiful-mermaid)
   the CSV, undo with ⌘Z, and the table, summaries and formulas follow. With a
   main content column, the popup reads like a document: that column rendered
   on the left with an Edit button for its source (⌘Enter saves), the other
-  fields in a sidebar. The main content is rendered with Comark: GFM tables,
+  fields in a sidebar. The main content and every Markdown field in the
+  sidebar are rendered with Comark: GFM tables,
   task lists and strikethrough, alerts (`> [!NOTE]`, `[!TIP]`, `[!WARNING]`…),
-  footnotes, maths (`$…$` and `$$…$$`), ```` ```mermaid ```` diagrams and code
-  highlighted in its language, in the light or dark theme; wide tables and
-  diagrams scroll sideways. The same rules as other Markdown hold: raw HTML is
-  text, images are never loaded and links only go to http, https and mailto.
-  Everything else (cells, their hover view, cards, the sidebar) keeps the
-  simple renderer. Edit turns the reader into a text box as tall as it, and
+  footnotes, maths (`$…$` and `$$…$$`), ```` ```mermaid ```` diagrams (every
+  diagram type Mermaid has, drawn by Pele; one with a mistake shows its source
+  and the line and column of the error), images (scaled to the reader's width;
+  one that fails to load shows its alt text) and code highlighted in its
+  language, in the light or dark theme; wide tables and diagrams scroll
+  sideways. Raw HTML is text and links only go to http, https and mailto.
+  Images in the popup and the hover preview load from their URLs (http, https
+  or data:, sending no referrer). Edit turns the reader into a text box as tall as it, and
   Done goes back to where you were in both. The popup always fits the window:
   its header and **Delete card** stay in view, and the reader and the sidebar
   scroll each on their own (on a narrow window, as one page). **Delete card**, at the bottom, deletes the row without
@@ -226,14 +230,19 @@ maths, [beautiful-mermaid](https://github.com/lukilabs/beautiful-mermaid)
   colour. Review suggestions offers it for Text columns that mostly hold links.
 - **Markdown**: Render as → Markdown in a header's right-click menu shows a
   column's cells as Markdown: bold, italic, strikethrough, inline code, links,
-  lists, headings and line breaks. Rows keep their height (on one line, a
-  cell's blocks run on with an ellipsis); hover a cut-off cell to see all of it
-  rendered (a card popup's main content renders more: see Card popup). The file only ever holds the Markdown source: the editor shows it
+  lists, headings and line breaks. Tables, diagrams, code blocks, block maths,
+  alerts and images show in cells and on cards as small chips (`[ Table: 3 rows
+  ]`, `[ Diagram ]`, `[ Code: python ]`, `[ Math ]`, `[ Note ]`, `[ Image: alt
+  ]`); inline maths and footnote markers show as written. Rows keep their
+  height (on one line, a cell's blocks run on with an ellipsis); hover a
+  cut-off cell, or one with a chip, to see the whole document rendered as in
+  the card popup, in a box that scrolls (the first hover may show the cell's
+  own rendering while the reader loads). The file only ever holds the Markdown source: the editor shows it
   (Shift+Enter for a new line), and search, the quick filter, column filters,
   sorting and SQL reports all work on it. Copy as SVG draws the text without the
-  syntax. Nothing in a cell can reach the page: raw HTML shows as text, images
-  are never loaded (their alt text shows, or their address as a link), and
-  links only go to http, https and mailto addresses, in a new tab. Only Text
+  syntax, with the same chips' labels. Nothing in a cell can reach the page: raw
+  HTML shows as text, images are never loaded in cells or on cards, and links
+  only go to http, https and mailto addresses, in a new tab. Only Text
   columns render Markdown, and not while they show as chips; turning it on or
   off is a step ⌘Z undoes. Like types, the
   setting is part of the view, follows a column when it is renamed or moved,

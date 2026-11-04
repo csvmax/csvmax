@@ -75,9 +75,9 @@ Remove an item when it is fixed; add new ones as they come up.
 - Card field heights: "text that often runs past a line" is guessed from the
   first 200 rows shown and an average character width, so a column of
   borderline lengths can get one line too few (cut off) or too many.
-- Main content (Comark): beautiful-mermaid draws flowcharts, state, sequence, class,
-  ER and XY charts only; other Mermaid diagrams (Gantt, pie, mindmap…) show
-  their source with the reason. Its chunk is large (about 470 KB gzipped).
+- Markdown hover preview: Tabulator's tooltip is kept in place while the
+  pointer is over its cell by patching `TooltipModule.prototype.mousemoveCheck`
+  (CsvTable); a Tabulator upgrade may need it looked at again.
 - Main content: a wide table whose cells can wrap wraps instead of scrolling;
   only one too wide even wrapped scrolls sideways.
 - Main content: Comark's components syntax (`::name`, `:name[…]{…}`) and

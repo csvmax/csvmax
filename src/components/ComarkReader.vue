@@ -2,8 +2,9 @@
 import { shallowRef, watch } from 'vue'
 import { parse, toVNodes } from '../comark.js'
 
-// The card popup's reader for its main-content column (CardPopup loads it with the first one): the
-// Markdown parsed and drawn by comark.js. A new text shows once parsed; until then the last one stays.
+// Markdown read as a document: parsed and drawn by comark.js. Used for the card popup's main content and
+// Markdown fields, and the grid's hover preview (see reader.js, which loads it). A new text shows once
+// parsed; until then the last one stays, or the default slot before the first.
 const props = defineProps({ source: { type: String, required: true } })
 
 const doc = shallowRef(null)
@@ -31,19 +32,52 @@ function onClick(e) {
 <template>
   <div ref="root" class="comark-reader" @click="onClick">
     <div v-if="doc" class="comark-content"><component :is="() => toVNodes(doc.tree.nodes, doc.components)" /></div>
+    <slot v-else />
   </div>
 </template>
 
 <style>
-/* Not scoped: the document's elements come from comark.js. Sizes in em follow the popup's text size. */
-.comark-reader { overflow-wrap: break-word; }
+/* Not scoped: the document's elements come from comark.js. Sizes in em follow the text size around. */
+.comark-reader {
+  overflow-wrap: break-word;
+  /* Pele draws diagrams in these: switching the theme recolours them without drawing them again. */
+  --pele-bg: #ffffff;
+  --pele-fg: #141414;
+  --pele-fg-on-light: #141414;
+  --pele-fg-on-dark: #f4f2ec;
+  --pele-muted: #8a877f;
+  --pele-line: #141414;
+  --pele-surface: #f4f2ec;
+  --pele-surface-alt: #e7e4dc;
+  --pele-border: #8a877f;
+  --pele-accent: #1f49a6;
+  --pele-critical: #d62a1e;
+  --pele-error: #d62a1e;
+  --pele-font: 'Jost', Helvetica, Arial, sans-serif;
+  --pele-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+[data-theme='dark'] .comark-reader {
+  --pele-bg: #1e1e1e;
+  --pele-fg: #d8d4cb;
+  --pele-fg-on-light: #141414;
+  --pele-fg-on-dark: #ede9e1;
+  --pele-muted: #8e8b84;
+  --pele-line: #d8d4cb;
+  --pele-surface: #2a2a2a;
+  --pele-surface-alt: #333130;
+  --pele-border: #5b5852;
+  --pele-accent: #7fa3f0;
+  --pele-critical: #f07a6e;
+  --pele-error: #f07a6e;
+}
 .comark-reader :is(h1, h2, h3, h4, h5, h6) { margin: 1.2em 0 0.5em; font-weight: 700; line-height: 1.3; }
 .comark-reader > .comark-content > :first-child { margin-top: 0; }
 .comark-reader h1 { font-size: 1.6em; }
 .comark-reader h2 { font-size: 1.3em; }
 .comark-reader h3 { font-size: 1.1em; }
 .comark-reader :is(h4, h5, h6) { font-size: 1em; }
-.comark-reader :where(p, ul, ol, blockquote, pre, table, .mermaid, .mermaid-error, .math.block) { margin: 0 0 0.8em; }
+.comark-reader :where(p, ul, ol, blockquote, pre, table, .mermaid-box, .math.block) { margin: 0 0 0.8em; }
+.comark-reader > .comark-content > :last-child { margin-bottom: 0; }
 .comark-reader :is(ul, ol) { padding-left: 1.5em; }
 .comark-reader li + li { margin-top: 0.2em; }
 .comark-reader li > :is(ul, ol) { margin: 0.2em 0 0; }
@@ -53,6 +87,7 @@ function onClick(e) {
 .comark-reader hr { margin: 1.2em 0; border: none; border-top: 1px solid var(--line); }
 .comark-reader blockquote { padding: 0.1em 0 0.1em 0.9em; border-left: 3px solid var(--line); color: var(--muted-2); }
 .comark-reader blockquote > :last-child { margin-bottom: 0; }
+.comark-reader img { max-width: 100%; height: auto; vertical-align: middle; }
 .comark-reader .img-alt { padding: 0 0.3em; border: 1px dashed var(--line); color: var(--muted-2); font-style: italic; }
 .comark-reader code {
   padding: 0.1em 0.3em;
@@ -77,6 +112,7 @@ function onClick(e) {
 .comark-reader .mermaid { overflow-x: auto; padding: 0.5em 0; text-align: center; }
 .comark-reader .mermaid svg { max-width: none; height: auto; }
 .comark-reader .mermaid-error p { color: var(--red); font-size: 0.9em; }
+.comark-reader .mermaid-error .mermaid-detail { color: var(--red); }
 .comark-reader div.math { overflow-x: auto; overflow-y: hidden; padding: 0.2em 0; }
 .comark-reader .alert { padding: 0.6em 0.9em; border-left: 4px solid var(--alert); background: color-mix(in srgb, var(--alert) 8%, transparent); color: var(--ink); }
 .comark-reader .alert-title { margin-bottom: 0.3em; color: var(--alert); font-weight: 700; }

@@ -1,14 +1,17 @@
 /**
- * The card popup's reader: the Markdown column set as an opened card's main content, parsed with Comark
- * (GFM tables, task lists and strikethrough, alerts, footnotes, maths, Mermaid diagrams, highlighted code).
- * Loaded with the first main-content popup; everything else that shows Markdown keeps markdown.js.
+ * The rich reader's Markdown, parsed with Comark (GFM tables, task lists and strikethrough, alerts,
+ * footnotes, maths, Mermaid diagrams, highlighted code), for ComarkReader: the card popup (main content
+ * and the Markdown fields beside it) and the grid's hover preview. Loaded with the first of those;
+ * table cells and gallery cards keep markdown.js.
  *
- * The same rules as markdown.js: no image is ever loaded (its alt text shows, or its address as a link),
- * raw HTML is text, and links only go to http, https and mailto addresses, in a new tab. Comark's default
- * plugins are left out: its HTML one would make tags of raw HTML, and its components syntax (:name, [text])
- * would take ordinary text apart. What is used: the parse, then the inert pass here, then Comark's security
- * plugin, drawn by toVNodes (as @comark/vue's renderer would, without the Suspense it needs). Shiki, KaTeX and Mermaid are fetched only for a document that has code with a language, maths or a
- * diagram, and Shiki only with the grammars it uses.
+ * Raw HTML is text, and links only go to http, https and mailto addresses, in a new tab. Images load
+ * (lazily, sending no referrer) from http, https and data: image addresses, with only their src, alt and
+ * title; one that fails to load shows its alt text. Comark's default plugins are left out: its HTML one
+ * would make tags of raw HTML, and its components syntax (:name, [text]) would take ordinary text apart.
+ * What is used: the parse, then the inert pass here, then Comark's security plugin, drawn by toVNodes
+ * (as @comark/vue's renderer would, without the Suspense it needs). Shiki, KaTeX and Pele are fetched
+ * only for a document that has code with a language, maths or a diagram, and Shiki only with the
+ * grammars it uses.
  */
 import { createMarkdownParser, defineComarkPlugin } from 'comark'
 import { visit } from 'comark/utils'
@@ -19,8 +22,7 @@ import breaks from 'comark/plugins/breaks'
 import security from 'comark/plugins/security'
 import math from 'comark/plugins/math'
 import mermaid from 'comark/plugins/mermaid'
-import { defineComponent, h } from 'vue'
-
+import { defineComponent, h, ref, watch } from 'vue'
 
 const SAFE = new Set(['http:', 'https:', 'mailto:'])
 /** An absolute http(s) or mailto address, normalized; null for anything else (as markdown.js). */
@@ -28,6 +30,16 @@ function safeUrl(href) {
   try {
     const url = new URL(href)
     return SAFE.has(url.protocol) ? url.href : null
+  } catch {
+    return null
+  }
+}
+/** An image's address if it may load: absolute http(s), or a data: image; null for anything else. */
+function safeImage(src) {
+  if (/^data:image\/[\w.+-]+[;,]/i.test(src)) return src
+  try {
+    const url = new URL(src)
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null
   } catch {
     return null
   }
@@ -81,10 +93,11 @@ function inertNode(node) {
   if (!Array.isArray(node)) return node
   let [tag, attrs = {}, ...children] = node
   if (tag === 'img') {
-    // Never loaded: the alt text, or failing that the address.
-    if (attrs.alt) return ['span', { class: 'img-alt', title: 'Image (not loaded)' }, attrs.alt]
-    const url = safeUrl(attrs.src ?? '')
-    return url ? ['a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, url] : ''
+    // Drawn by ImageBox. One that may not load is its alt text.
+    const alt = typeof attrs.alt === 'string' ? attrs.alt : ''
+    const src = safeImage(String(attrs.src ?? ''))
+    if (!src) return alt ? ['span', { class: 'img-alt' }, alt] : ''
+    return ['img', { src, alt, ...(typeof attrs.title === 'string' && attrs.title ? { title: attrs.title } : {}) }]
   }
   children = children.map(inertNode)
   if (!TAGS.has(tag)) return ['span', {}, ...children]
@@ -134,7 +147,8 @@ const parser = createMarkdownParser({
     // Line breaks as written, as in every other Markdown cell.
     breaks(),
     inert(),
-    security({ allowedProtocols: ['http', 'https', 'mailto'], allowDataImages: false, frontmatter: false }),
+    // data: only ever passes for an image (inertNode lets no link through with it).
+    security({ allowedProtocols: ['http', 'https', 'mailto', 'data'], allowDataImages: true, frontmatter: false }),
   ],
 })
 
@@ -179,6 +193,26 @@ async function highlight(tree, langs) {
   return tree
 }
 
+/** An image, as wide as the reader at most; one that fails to load shows its alt text instead. */
+const ImageBox = defineComponent({
+  props: { src: { type: String, required: true }, alt: { type: String, default: '' }, title: { type: String, default: '' } },
+  setup(props) {
+    const broken = ref(false)
+    watch(() => props.src, () => (broken.value = false))
+    return () =>
+      broken.value
+        ? h('span', { class: 'img-alt', title: props.title || 'Image not loaded' }, props.alt || 'Image')
+        : h('img', {
+            src: props.src,
+            alt: props.alt,
+            title: props.title || undefined,
+            loading: 'lazy',
+            referrerpolicy: 'no-referrer',
+            onError: () => (broken.value = true),
+          })
+  },
+})
+
 // Maths and diagrams draw in components of their own, with their library fetched once one is needed.
 let MathBox
 let MermaidBox
@@ -219,7 +253,7 @@ export function toVNodes(nodes, components) {
 export async function parse(source) {
   let tree = await parser(source)
   const need = needs(tree)
-  const components = {}
+  const components = { img: ImageBox }
   const [highlighted] = await Promise.all([
     need.langs.size ? highlight(tree, need.langs) : tree,
     need.math && mathBox().then((c) => (components.math = c)),
