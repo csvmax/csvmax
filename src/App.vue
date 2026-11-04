@@ -5,7 +5,6 @@ import ColumnsMenu from './components/ColumnsMenu.vue'
 import FilterMenu from './components/FilterMenu.vue'
 import DownloadMenu from './components/DownloadMenu.vue'
 import ReportsMenu from './components/ReportsMenu.vue'
-import FormulasMenu from './components/FormulasMenu.vue'
 import TextPane from './components/TextPane.vue'
 import ServerConnect from './components/ServerConnect.vue'
 import OpenDialog from './components/OpenDialog.vue'
@@ -17,9 +16,9 @@ import CustomizeCards from './components/CustomizeCards.vue'
 import { DELIMITERS, delimiterName, parse, serialize, columnNames, guessHeader } from './csv.js'
 import { samplesOf } from './prompts.js'
 import { theme, toggleTheme } from './theme.js'
-import { fieldType, columnTypes } from './types.js'
+import { columnType, columnTypes } from './types.js'
 import { isSummary } from './summary.js'
-import { splitFrontMatter, toMeta, fromMeta, readYaml, writeCsvy } from './csvy.js'
+import { splitFrontMatter, toMeta, fromMeta, readYaml, writeCsvy, migrateColumns } from './csvy.js'
 import * as server from './server.js'
 import { Icon } from './icons.js'
 
@@ -36,7 +35,7 @@ const GALLERY_ZOOM_KEY = 'csvhaus:gallery-zoom'
 const LINES_KEY = 'csvhaus:lines'
 // 'true' while the open file came as CSVY: the Text tab then shows its YAML too.
 const CSVY_KEY = 'csvhaus:csvy'
-// How the open file is being looked at: filters, the sort, and hidden, chip (with their settings), Markdown, typed, sized, frozen, formula and summarized columns, dismissed type suggestions, and its SQL reports.
+// How the open file is being looked at: filters, the sort, each column's field type (formula columns too), hidden, sized, frozen and summarized columns, dismissed type suggestions, and its SQL reports.
 // Opening another file starts afresh (a CSVY file brings its own); text sizes and row height carry over.
 const VIEW_KEY = 'csvhaus:view'
 // The key of the file open from the server (see Server files below); its text isn't kept here, it is fetched again.
@@ -133,34 +132,14 @@ function validView(v) {
     ),
     columns: {
       hidden: list(v.columns?.hidden).filter(str),
-      chips: list(v.columns?.chips).filter(str),
-      // Names of columns rendered as Markdown; only the source goes into the file. Older views have none.
-      markdown: list(v.columns?.markdown).filter(str),
-      // Names of columns rendered as links (Render as URL); only the text goes into the file. Older views have none.
-      urls: list(v.columns?.urls).filter(str),
-      // [name, { multi, dictionary: string[] | null, strict }]; only the cell text goes into the file.
-      chipSettings: list(v.columns?.chipSettings)
-        .filter((c) => Array.isArray(c) && str(c[0]) && c[1] && typeof c[1] === 'object')
-        .map(([title, c]) => [
-          title,
-          {
-            multi: c.multi === true,
-            dictionary: Array.isArray(c.dictionary) ? c.dictionary.filter(str) : null,
-            strict: c.strict === true && Array.isArray(c.dictionary),
-          },
-        ]),
-      // [name, { type, ...settings }] (types.js); like chip settings, only the cell text goes into the file. Older views have none.
-      types: list(v.columns?.types)
+      // [name, { type, ...settings }] (types.js columnType), formula columns among them in table order; Text
+      // columns have none. Only the cells' text goes into the file. Older views are migrated (csvy.js).
+      types: list(migrateColumns(v.columns)?.types)
         .filter((c) => Array.isArray(c) && str(c[0]))
-        .map(([title, c]) => [title, fieldType(c)])
+        .map(([title, c]) => [title, columnType(c)])
         .filter(([, c]) => c),
       widths: list(v.columns?.widths).filter((w) => Array.isArray(w) && str(w[0]) && w[1] > 0),
       frozen: str(v.columns?.frozen) ? v.columns.frozen : null,
-      // [{ name, formula, format, after }] in the order shown; after is the column left of it, null when first,
-      // format how number or date results show (types.js), null for as they are. Views saved before formula columns have none.
-      formulas: list(v.columns?.formulas)
-        .filter((f) => f && str(f.name) && str(f.formula))
-        .map((f) => ({ name: f.name, formula: f.formula, format: fieldType(f.format), after: str(f.after) ? f.after : null })),
       // Names of columns whose type suggestion was dismissed. Older views have none.
       dismissed: list(v.columns?.dismissed).filter(str),
       // [name, function] for the summary row (summary.js); only shown, never in the file. Older views have none.
@@ -216,7 +195,7 @@ const suggestionCount = ref(0)
 
 // Stored filters wait for the table: they name columns by position, the table by field.
 let savedRules = savedView.rules
-// The table's part of the view ({ hidden, chips, markdown, urls, chipSettings, types, widths, frozen, formulas, summaries, sort, dismissed }), as it last reported it.
+// The table's part of the view ({ hidden, types, widths, frozen, summaries, sort, dismissed }), as it last reported it.
 let columnView = savedView.columns
 // The view as last saved, { filter, rules, columns, reports, gallery, tab }, for the CSVY front matter.
 const viewState = shallowRef({
@@ -361,7 +340,7 @@ const cardSettings = computed(() => {
   return {
     title: title?.field ?? null,
     fields: [...new Set(fields.filter((c) => c !== title).map((c) => c.field))],
-    main: main?.kind === 'markdown' ? main.field : null,
+    main: main?.kind === 'markdown' || main?.kind === 'longtext' ? main.field : null,
   }
 })
 function setGallery(on) {
@@ -625,7 +604,7 @@ const settingsNote = computed(() =>
 // Teleport, in this order: the left side's menus first, rightmost first, then Row height (Card size) and Text
 // size, and come back when there is room again. The Gallery tab has fewer items, and shows "⋯ More" only for them.
 const OVERFLOW = {
-  table: ['review', 'formulas', 'reports', 'filter', 'columns', 'copy', 'download', 'rows', 'zoom'],
+  table: ['review', 'reports', 'filter', 'columns', 'copy', 'download', 'rows', 'zoom'],
   gallery: ['filter', 'customize', 'cards', 'zoom'],
 }
 const overflow = computed(() => OVERFLOW[inGallery.value ? 'gallery' : 'table'])
@@ -662,11 +641,7 @@ const sqlReport = ref(null)
 function sqlSource() {
   flushTable()
   const parsed = parse(text.value, { header: header.value, delimiter: delimiter.value })
-  const entries = [
-    ...(columnView.types ?? []),
-    ...(columnView.formulas ?? []).filter((f) => f.format).map((f) => [f.name, f.format]),
-  ]
-  const typesOf = (columns) => columnTypes(columns, entries)
+  const typesOf = (columns) => columnTypes(columns, columnView.types ?? [])
   const formulas = table.value?.formulaColumns()
   if (!formulas?.names.length || formulas.rows.length !== parsed.rows.length)
     return { ...parsed, types: typesOf(parsed.columns), formula: parsed.columns.map(() => false) }
@@ -684,11 +659,15 @@ function sqlSource() {
 function sqlColumns() {
   const { columns, types, rows, formula } = sqlSource()
   const sample = rows.slice(0, 500)
+  const shown = table.value?.promptColumns() ?? []
+  const of = (i) => shown.find((c) => c.formula === formula[i] && c.name === columns[i])
   return columnNames(columns).map((name, i) => ({
     name,
     type: types[i],
+    // How a Text column shows (Chips, URL, Markdown…), for the prompt.
+    text: of(i)?.text ?? null,
     formula: formula[i],
-    result: formula[i] ? (table.value?.promptColumns().find((c) => c.formula && c.name === columns[i])?.result ?? null) : null,
+    result: formula[i] ? (of(i)?.result ?? null) : null,
     samples: samplesOf(sample.map((r) => r[i])),
   }))
 }
@@ -709,9 +688,6 @@ function moveReport(from, to) {
   const [r] = reports.value.splice(from, 1)
   reports.value.splice(to, 0, r)
 }
-
-// Formula columns in table order, for the Formulas menu (CsvTable's formulas event).
-const formulaList = ref([])
 
 // The toolbar's Text size: the table's in the Table tab, the Gallery's in the Gallery tab.
 const zoom = computed(() => (inGallery.value ? galleryZoom : tableZoom).value)
@@ -1190,23 +1166,11 @@ if (serverKey.value) reopenServerFile()
               />
             </div>
           </Teleport>
-          <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('formulas')">
-            <div class="tb" :class="{ 'in-menu': moved.has('formulas') }">
-              <FormulasMenu
-                :formulas="formulaList"
-                :disabled="!doc"
-                :columns="() => table.promptColumns()"
-                @edit="(field) => table.editFormula(field)"
-                @delete="(field) => table.deleteFormula(field)"
-                @add="table.addFormula()"
-              />
-            </div>
-          </Teleport>
           <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('review')">
             <div v-if="doc && suggestionCount" class="tb" :class="{ 'in-menu': moved.has('review') }">
               <button
                 class="suggest"
-                title="Text columns that look like numbers, dates or times: give them a type"
+                title="Text columns that look like numbers, dates, chips, links, emails or long text: give them a type"
                 @click="table.reviewSuggestions()"
               >
                 Review suggestions ({{ suggestionCount }})
@@ -1346,7 +1310,6 @@ if (serverKey.value) reopenServerFile()
           @sort="sort = $event"
           @columns="columns = $event"
           @suggestions="suggestionCount = $event"
-          @formulas="formulaList = $event"
           @view="onView"
           @rows="galleryTick++"
         />

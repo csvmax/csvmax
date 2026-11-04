@@ -1,0 +1,288 @@
+<script setup>
+import { ref, computed, onMounted, nextTick } from 'vue'
+import FormatFields from './FormatFields.vue'
+import ChipFields from './ChipFields.vue'
+import FormulaFields from './FormulaFields.vue'
+import { TYPES, describe, defaultEntry, kindOf, typeLabel } from '../types.js'
+import { NO_FILL } from '../pickers.js'
+
+// Field settings: everything about a column in one dialog. Its name on top (focused and selected, so a
+// double-click on a header and typing renames it), the field types by family on the left, and the picked
+// type's settings on the right: a value type's format with what applying it does to the cells, a Chips
+// column's values, a formula. Changing a column to or from Formula asks first. Saving emits
+// { name, entry, edit }: entry the column's type (types.js columnType, null for Text), edit a chips
+// dictionary's cell changes as confirmed.
+const props = defineProps({
+  name: { type: String, default: '' },
+  // The type picked first: the column's own, or one suggested for it (Review suggestions); null for Text.
+  entry: { type: Object, default: null },
+  // The column's type now, null for Text (and for a new formula column).
+  current: { type: Object, default: null },
+  // A new formula column, not yet in the table.
+  isNew: { type: Boolean, default: false },
+  // Without a header row a file column's name is its letter.
+  renamable: { type: Boolean, default: true },
+  // Names other columns have.
+  taken: { type: Array, default: () => [] },
+  // How many of the column's cells have text, for the Data → Formula question.
+  filled: { type: Number, default: 0 },
+  // A value type → what applying it would do: { changed, failed, samples: [[from, to]], bad }, or null.
+  preview: { type: Function, required: true },
+  // Chips: multi → [[value, cells]] most used first; (values, multi) → cells holding them; whether lists are likely.
+  counts: { type: Function, required: true },
+  usage: { type: Function, required: true },
+  multiGuess: { type: Boolean, default: false },
+  // Formula: column names to click, the AI prompt, refs, whether formula.js is in, its preview and examples.
+  formulaNames: { type: Array, default: () => [] },
+  formulaPrompt: { type: Function, required: true },
+  refer: { type: Function, required: true },
+  formulaReady: { type: Boolean, default: false },
+  previewFormula: { type: Function, required: true },
+  examples: { type: Function, required: true },
+})
+const emit = defineEmits(['save', 'close', 'load-formulas'])
+
+const dialog = ref(null)
+const nameInput = ref(null)
+const chipPanel = ref(null)
+const formulaPanel = ref(null)
+const name = ref(props.name)
+const kind = ref(props.entry?.type ?? 'text')
+// The value type picked, with its format; FormatFields keeps one per type while switching.
+const valueEntry = ref(kindOf(props.entry) ? props.entry : null)
+const isValue = (type) => !!kindOf({ type })
+const sidebar = computed({
+  get: () => (isValue(kind.value) ? valueEntry.value : { type: kind.value }),
+  set: (v) => {
+    kind.value = v.type
+    if (isValue(v.type)) valueEntry.value = v
+    if (v.type === 'formula') emit('load-formulas')
+  },
+})
+const start = (type) => (props.entry?.type === type ? props.entry : props.current?.type === type ? props.current : null)
+const chipStart = start('chips') ?? { ...defaultEntry('chips'), multi: props.multiGuess }
+const formulaStart = start('formula') ?? defaultEntry('formula')
+
+const wasFormula = computed(() => props.current?.type === 'formula' || props.isNew)
+const result = computed(() => (isValue(kind.value) && !wasFormula.value ? props.preview(valueEntry.value) : null))
+const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`
+
+const nameError = computed(() => {
+  if (!props.renamable) return ''
+  if (!name.value.trim() && kind.value === 'formula') return 'Give the column a name.'
+  if (name.value !== props.name && props.taken.includes(name.value)) return 'Another column has this name.'
+  return ''
+})
+
+// What the text types do, in a line or two.
+const ABOUT = {
+  text: 'One line of text: Enter saves. Line breaks a cell already has are kept, and show as spaces.',
+  longtext: 'Text over several lines: Shift+Enter starts a new line, and it wraps in Medium and Tall rows. It can be an opened card’s main content in the Gallery.',
+  markdown: 'Cells are Markdown, shown rendered: bold, links, lists, headings; tables, code and diagrams as chips. Shift+Enter starts a new line. It can be an opened card’s main content.',
+  url: 'Cells show as links that open in a new tab: web addresses (a bare example.com gets https://) and email addresses. Text that isn’t one is marked.',
+  email: 'Cells are email addresses, shown as mailto: links. Text that isn’t one address is marked.',
+}
+
+// The question before saving: { message, button, payload, back }, or null.
+const confirming = ref(null)
+
+function save() {
+  if (nameError.value || confirming.value) return
+  let entry = null
+  let edit = null
+  let question = null
+  if (kind.value === 'formula') entry = { type: 'formula', ...formulaPanel.value.commit() }
+  else if (kind.value === 'chips') ({ entry, edit, question } = chipPanel.value.commit())
+  else if (isValue(kind.value)) entry = valueEntry.value
+  else if (kind.value !== 'text') entry = { type: kind.value }
+  const label = name.value || props.name || 'untitled'
+  if (!props.isNew && props.current?.type !== 'formula' && kind.value === 'formula') {
+    question = {
+      message: `Make “${label}” a formula column? The column leaves the CSV file${props.filled ? `, with its ${plural(props.filled, 'filled cell')}` : ''}, and its cells show the formula’s results. ⌘Z brings it back.`,
+      button: 'Make formula',
+    }
+  } else if (props.current?.type === 'formula' && kind.value !== 'formula') {
+    question = {
+      message: `Make “${label}” a ${typeLabel(kind.value)} column? Its results as shown now are written into the CSV file as cells you can edit, and the formula goes. ⌘Z brings it back.`,
+      button: 'Write results',
+    }
+  }
+  const payload = { name: props.renamable ? name.value : props.name, entry, edit }
+  if (question) {
+    confirming.value = { ...question, payload }
+    return
+  }
+  finish(payload)
+}
+
+function finish(payload) {
+  emit('save', payload)
+  dialog.value.close()
+}
+
+function cancelQuestion() {
+  confirming.value?.back?.()
+  confirming.value = null
+}
+
+onMounted(async () => {
+  dialog.value.showModal()
+  if (kind.value === 'formula') emit('load-formulas')
+  await nextTick()
+  // A new formula column starts in its formula; showModal() put the focus on the first field.
+  if (props.isNew) dialog.value.querySelector('#formula-text')?.focus()
+  else if (props.renamable) {
+    nameInput.value.focus()
+    nameInput.value.select()
+  } else dialog.value.querySelector('.type-list button.on')?.focus()
+})
+</script>
+
+<template>
+  <dialog
+    ref="dialog"
+    class="field-dialog"
+    aria-labelledby="field-dialog-title"
+    @close="emit('close')"
+    @pointerdown.self="dialog.close()"
+  >
+    <form method="dialog" @submit.prevent="save">
+      <div class="head">
+        <h2 id="field-dialog-title">{{ isNew ? 'New formula column' : 'Field settings' }}</h2>
+        <input
+          id="field-name"
+          ref="nameInput"
+          v-model="name"
+          v-bind="NO_FILL"
+          class="name"
+          name="field-name"
+          spellcheck="false"
+          aria-label="Field name"
+          placeholder="Name"
+          :disabled="!renamable"
+          :title="renamable ? 'Field name' : 'Without a header row, columns are named by their letter'"
+        />
+      </div>
+      <p v-if="nameError" class="hint bad">{{ nameError }}</p>
+
+      <!-- A new formula column has only the one type: its formula, without the type list. -->
+      <FormulaFields
+        v-if="isNew"
+        ref="formulaPanel"
+        :formula="formulaStart.formula"
+        :format="formulaStart.format"
+        :names="formulaNames"
+        :prompt="formulaPrompt"
+        :refer="refer"
+        :ready="formulaReady"
+        :preview="previewFormula"
+        :examples="examples"
+        @submit="save"
+      />
+      <FormatFields v-else v-model="sidebar" :types="TYPES" layout="sidebar">
+        <div class="panel">
+          <p v-if="ABOUT[kind]" class="about"><strong>{{ typeLabel(kind) }}</strong> · {{ ABOUT[kind] }}</p>
+          <ChipFields v-if="kind === 'chips'" ref="chipPanel" :settings="chipStart" :saved="current?.type === 'chips' ? current : null" :counts="counts" :usage="usage" />
+          <FormulaFields
+            v-else-if="kind === 'formula'"
+            ref="formulaPanel"
+            :formula="formulaStart.formula"
+            :format="formulaStart.format"
+            :names="formulaNames"
+            :prompt="formulaPrompt"
+            :refer="refer"
+            :ready="formulaReady"
+            :preview="previewFormula"
+            :examples="examples"
+            @submit="save"
+          />
+          <div v-else-if="isValue(kind) && result" class="effect" aria-live="polite">
+            <p v-if="result.changed">Applying rewrites {{ plural(result.changed, 'cell') }} in this format.</p>
+            <p v-else>Every filled cell is already in this format or can't be read.</p>
+            <ul v-if="result.samples.length" class="samples mono">
+              <li v-for="[from, to] in result.samples" :key="from">{{ from }} <span class="arrow">→</span> {{ to }}</li>
+            </ul>
+            <p v-if="result.failed" class="bad">
+              <span class="dot" />{{ plural(result.failed, 'cell') }} can't be read safely: left as {{ result.failed === 1 ? 'it is' : 'they are' }} and marked,
+              like <span class="mono">{{ result.bad.join(', ') }}</span>.
+            </p>
+          </div>
+          <p v-if="!isNew && current && current.type !== kind && current.type !== 'formula' && kind !== 'formula'" class="muted">
+            Now {{ describe(current) }}.
+          </p>
+        </div>
+      </FormatFields>
+
+      <p class="note">The file holds the cells' text. The field type decides how cells are edited, shown, checked, sorted and read by formulas and SQL; it is kept with the view (in this browser, and in CSVY files).</p>
+
+      <div v-if="confirming" class="confirm" role="alertdialog" aria-live="assertive">
+        <p>{{ confirming.message }}</p>
+        <div class="actions">
+          <button type="button" @click="cancelQuestion">Cancel</button>
+          <button type="button" class="primary" @click="finish(confirming.payload)">{{ confirming.button }}</button>
+        </div>
+      </div>
+      <div v-else class="actions">
+        <button type="button" @click="dialog.close()">Cancel</button>
+        <button type="submit" class="primary" :disabled="!!nameError">{{ isNew ? 'Insert' : 'Save' }}</button>
+      </div>
+    </form>
+  </dialog>
+</template>
+
+<style scoped>
+.field-dialog {
+  width: min(820px, calc(100vw - 32px));
+  overflow-y: auto;
+  max-height: calc(100vh - 32px);
+  padding: 0;
+  border: 2px solid var(--edge);
+  background: var(--surface);
+  color: var(--ink);
+}
+.field-dialog::backdrop { background: color-mix(in srgb, var(--bg) 60%, transparent); }
+form { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px 18px; }
+.head { display: flex; align-items: center; gap: 14px; }
+h2 { flex: none; margin: 0; font-size: 16px; font-weight: 600; }
+.name {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--edge);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+.name:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
+.name:disabled { color: var(--muted-2); background: var(--bg); }
+.hint { margin: -4px 0 0; font-size: 12.5px; }
+.panel { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.about { margin: 0; color: var(--muted-2); font-size: 13px; }
+.about strong { color: var(--ink); font-weight: 600; }
+.effect { display: flex; flex-direction: column; gap: 4px; min-height: 40px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; }
+.effect p { margin: 0; }
+.samples { margin: 0; padding: 0; list-style: none; color: var(--ink); font-size: 12px; }
+.samples li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arrow { color: var(--muted); }
+.mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+.bad { color: color-mix(in srgb, var(--red) 80%, var(--ink)); }
+.dot { display: inline-block; width: 9px; height: 9px; margin-right: 8px; background: var(--red); }
+.muted { margin: 0; color: var(--muted-2); font-size: 12.5px; }
+.note { margin: 0; color: var(--muted); font-size: 12.5px; }
+button { border: none; background: transparent; color: var(--ink); }
+.actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
+.actions button { padding: 6px 16px; border: 1px solid var(--edge); }
+.actions button:hover:not(:disabled) { background: var(--hover); }
+.actions button.primary { font-weight: 600; background: var(--fill); border-color: var(--fill); color: var(--fill-ink); }
+.actions button.primary:hover:not(:disabled) { background: var(--red); border-color: var(--red); color: #fff; }
+.actions button:disabled { opacity: 0.5; cursor: default; }
+.confirm {
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  border-left: 4px solid var(--red);
+  background: var(--bg);
+  font-size: 13px;
+}
+.confirm p { margin: 0; }
+</style>

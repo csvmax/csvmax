@@ -4,7 +4,7 @@ import { NO_FILL } from '../pickers.js'
 
 // Customize cards, a panel under its toolbar button (App.vue), which toggles it: the column every card has as its title,
 // which fields a card shows and in what order (drag the grips), and a Markdown
-// column to show as the main content of an opened card. Changes go up by
+// or Long text column to show as the main content of an opened card. Changes go up by
 // column name, as App keeps them: { title, fields, main }.
 const props = defineProps({
   // Every column in table order: { field, title, kind, visible } (CsvTable's gallery API).
@@ -21,7 +21,7 @@ const dragField = ref(null)
 
 const byField = computed(() => new Map(props.columns.map((c) => [c.field, c])))
 const label = (c) => c.title || `Column ${props.columns.indexOf(c) + 1}`
-const markdownColumns = computed(() => props.columns.filter((c) => c.kind === 'markdown'))
+const markdownColumns = computed(() => props.columns.filter((c) => c.kind === 'markdown' || c.kind === 'longtext'))
 
 // Shown fields first, in their order, then the others in table order; the title column isn't listed.
 const items = computed(() => {
@@ -115,7 +115,7 @@ function endDrag() {
           <option v-for="c in columns" :key="c.field" :value="c.field">{{ label(c) }}</option>
         </select>
       </label>
-      <label class="pick" :title="markdownColumns.length ? 'An opened card shows this Markdown column as a document, with the other fields beside it' : 'Render a column as Markdown to use it here'">
+      <label class="pick" :title="markdownColumns.length ? 'An opened card shows this Markdown or Long text column as a document, with the other fields beside it' : 'Make a column Markdown or Long text (Edit field…) to use it here'">
         <span>Show as main content</span>
         <select :value="settings.main ?? ''" v-bind="NO_FILL" :disabled="!markdownColumns.length" @change="emit('update', { main: byField.get($event.target.value)?.title ?? null })">
           <option value="">None</option>

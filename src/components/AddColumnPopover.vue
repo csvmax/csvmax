@@ -2,6 +2,7 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import { TYPES } from '../types.js'
 import { NO_FILL } from '../pickers.js'
+import { Icon } from '../icons.js'
 
 const props = defineProps({
   // The "+" button it hangs under.
@@ -10,10 +11,10 @@ const props = defineProps({
   name: { type: String, required: true },
   header: { type: Boolean, default: true },
 })
-// add: { name, kind }, kind 'text', a types.js type name, or 'formula'.
+// add: { name, kind }, kind a types.js type name ('formula' opens the Field settings dialog for one).
 const emit = defineEmits(['add', 'close'])
 
-const KINDS = [...TYPES, { value: 'formula', label: 'Formula…' }]
+const KINDS = TYPES.map((t) => (t.value === 'formula' ? { ...t, label: 'Formula…' } : t))
 const root = ref(null)
 const input = ref(null)
 const name = ref(props.name)
@@ -40,7 +41,7 @@ function away(e) {
 
 onMounted(() => {
   place()
-  ;(input.value ?? root.value.querySelector('select')).focus()
+  ;(input.value ?? root.value.querySelector('.kinds button.on')).focus()
   input.value?.select()
   document.addEventListener('pointerdown', away, true)
   window.addEventListener('resize', place)
@@ -67,12 +68,23 @@ onUnmounted(() => {
         <input v-if="header" id="column-title" ref="input" v-model="name" v-bind="NO_FILL" name="column-title" spellcheck="false" />
         <input v-else :value="name" disabled />
       </label>
-      <label>
-        <span>Kind</span>
-        <select v-model="kind">
-          <option v-for="k in KINDS" :key="k.value" :value="k.value">{{ k.label }}</option>
-        </select>
-      </label>
+      <div class="kind">
+        <span id="add-column-type">Type</span>
+        <div class="kinds" role="radiogroup" aria-labelledby="add-column-type">
+          <button
+            v-for="k in KINDS"
+            :key="k.value"
+            type="button"
+            role="radio"
+            :aria-checked="kind === k.value"
+            :class="{ on: kind === k.value }"
+            @click="kind = k.value"
+            @dblclick="add"
+          >
+            <Icon :name="`type-${k.value}`" class="type-icon" />{{ k.label }}
+          </button>
+        </div>
+      </div>
       <div class="actions">
         <button type="button" @click="emit('close')">Cancel</button>
         <button type="submit" class="primary">{{ kind === 'formula' ? 'Next…' : 'Add' }}</button>
@@ -88,7 +100,7 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  width: 260px;
+  width: 300px;
   padding: 12px;
   border: 2px solid var(--edge);
   background: var(--surface);
@@ -96,8 +108,23 @@ onUnmounted(() => {
   font-family: 'Jost', Helvetica, Arial, sans-serif;
   font-size: 13px;
 }
-label { display: flex; flex-direction: column; gap: 4px; }
-label span { color: var(--muted-2); font-size: 12px; }
+label, .kind { display: flex; flex-direction: column; gap: 4px; }
+label span, .kind > span { color: var(--muted-2); font-size: 12px; }
+.kinds { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+.kinds button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 8px;
+  border: none;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+.kinds .type-icon { flex: none; color: var(--muted); }
+.kinds button.on { background: var(--fill); color: var(--fill-ink); font-weight: 400; }
+.kinds button.on .type-icon { color: inherit; opacity: 0.8; }
+.kinds button.on:hover { background: var(--fill); color: var(--fill-ink); }
 input, select {
   padding: 5px 8px;
   border: 1px solid var(--edge);

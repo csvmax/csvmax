@@ -1,34 +1,31 @@
 <script setup>
-import { ref, computed, onMounted, nextTick } from 'vue'
+import { ref, computed, nextTick } from 'vue'
 import FormatFields from './FormatFields.vue'
 import AiPrompt from './AiPrompt.vue'
 import { TYPES, familyOf, kindOf } from '../types.js'
 import { NO_FILL } from '../pickers.js'
 
+// A formula column's settings in the Field settings dialog: the formula with a hint, a preview of the
+// first rows' results with how many rows give an error, the results' format, Copy prompt for AI, and the
+// column names and examples to put in with a click. Enter in the formula saves the dialog (submit).
 const props = defineProps({
-  name: { type: String, default: '' },
   formula: { type: String, default: '' },
   // How number or date results show: a types.js type, or null for as they are.
   format: { type: Object, default: null },
-  // Which box has the focus first: 'formula' or 'name'.
-  focus: { type: String, default: 'formula' },
-  isNew: { type: Boolean, default: false },
   // (samples) → a prompt for an AI to write the formula (prompts.js).
   prompt: { type: Function, required: true },
   // The column names, the file's and other formula columns', to put into the formula with a click.
   names: { type: Array, default: () => [] },
   // name → how a formula refers to it (formula.js ref), once loaded.
   refer: { type: Function, required: true },
-  // Names other columns have, which this one can't.
-  taken: { type: Array, default: () => [] },
   // Whether the formula engine has loaded; until then there is no preview.
   ready: { type: Boolean, default: false },
-  // (formula, format) → { error } or { type, sample, error }, or null; see CsvTable's previewFormula.
+  // (formula, format) → { error } or { type, sample, error, errors, scanned, rows }, or null; see CsvTable's previewFormula.
   preview: { type: Function, required: true },
   // () → example formulas for this file.
   examples: { type: Function, required: true },
 })
-const emit = defineEmits(['save', 'close'])
+const emit = defineEmits(['submit'])
 
 const RESULT_TYPES = { number: 'Number', date: 'Date', boolean: 'TRUE / FALSE', text: 'Text' }
 // The formats for each kind of result, every one of its family (types.js FAMILIES); the first shows results as they are.
@@ -40,19 +37,11 @@ const RESULT_KIND = { number: 'number', date: 'date', time: 'date' }
 // Column names shown to click before asking for a search.
 const NAME_LIMIT = 40
 
-const dialog = ref(null)
-const nameInput = ref(null)
 const formulaInput = ref(null)
-const name = ref(props.name)
 const formula = ref(props.formula)
 const format = ref(props.format)
 const prompting = ref(false)
 
-const nameError = computed(() => {
-  if (!name.value.trim()) return 'Give the column a name.'
-  if (props.taken.includes(name.value)) return 'Another column has this name.'
-  return ''
-})
 // What the results are, as they come: the format only applies to its kind.
 const resultType = computed(() =>
   props.ready && formula.value.trim() ? props.preview(formula.value)?.type ?? null : null
@@ -81,45 +70,27 @@ function useExample(text) {
   nextTick(() => formulaInput.value.focus())
 }
 
-function save() {
-  if (nameError.value) return
-  // A format for another kind of result is dropped; with no rows to tell, it is kept.
+/** { formula, format } to save: a format for another kind of result is dropped; with no rows to tell, it is kept. */
+function commit() {
   const kept = !resultType.value || !result.value?.sample?.length ? format.value : shownFormat.value
-  emit('save', { name: name.value, formula: formula.value.trim(), format: kept })
-  dialog.value.close()
+  return { formula: formula.value.trim(), format: kept }
 }
 
 /** Enter saves, as in a cell; Shift+Enter breaks the line. */
 function onFormulaKey(e) {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault()
-    save()
+    emit('submit')
   }
 }
 
-onMounted(() => {
-  dialog.value.showModal()
-  const el = props.focus === 'name' ? nameInput.value : formulaInput.value
-  el.focus()
-  if (props.focus === 'name') el.select()
-})
+const plural = (n, word) => `${n.toLocaleString()} ${n === 1 ? word : `${word}s`}`
+
+defineExpose({ commit })
 </script>
 
 <template>
-  <dialog
-    ref="dialog"
-    class="formula-dialog"
-    aria-labelledby="formula-title"
-    @close="emit('close')"
-    @pointerdown.self="dialog.close()"
-  >
-    <form method="dialog" @submit.prevent="save">
-      <h2 id="formula-title">{{ isNew ? 'Insert formula column' : 'Edit formula column' }}</h2>
-
-      <label class="label" for="formula-name">Name</label>
-      <input id="formula-name" ref="nameInput" v-model="name" v-bind="NO_FILL" name="formula-name" spellcheck="false" />
-      <p v-if="nameError && name !== props.name" class="hint bad">{{ nameError }}</p>
-
+  <div class="formula-fields">
       <label class="label" for="formula-text">Formula</label>
       <textarea
         id="formula-text"
@@ -155,6 +126,11 @@ onMounted(() => {
           <span class="type">{{ RESULT_TYPES[result.type] }}</span>
           <span class="sample mono">{{ result.sample.length ? result.sample.join(' · ') : 'No rows' }}</span>
           <span v-if="result.error" class="bad row-error"><span class="dot" />{{ result.error }}</span>
+          <span class="errors" :class="{ bad: result.errors }">
+            {{ result.errors ? plural(result.errors, 'error') : 'No errors' }}{{
+              result.scanned < result.rows ? ` in the first ${result.scanned.toLocaleString()} rows` : result.rows ? ` in ${plural(result.rows, 'row')}` : ''
+            }}
+          </span>
         </template>
       </div>
 
@@ -182,30 +158,14 @@ onMounted(() => {
         <button v-for="x in exampleList" :key="x" type="button" class="token mono" @click="useExample(x)">{{ x }}</button>
       </div>
 
-      <p class="note">Only shown here: the file, the Text tab and downloads never include it.</p>
-
-      <div class="actions">
-        <button type="button" @click="dialog.close()">Cancel</button>
-        <button type="submit" class="primary" :disabled="!!nameError">{{ isNew ? 'Insert' : 'Save' }}</button>
-      </div>
-    </form>
-  </dialog>
+      <p class="note">Worked out from each row; only shown here: the file, the Text tab and downloads never include it.</p>
+  </div>
 </template>
 
 <style scoped>
-.formula-dialog {
-  width: min(560px, calc(100vw - 32px));
-  padding: 0;
-  border: 2px solid var(--edge);
-  background: var(--surface);
-  color: var(--ink);
-}
-.formula-dialog::backdrop { background: color-mix(in srgb, var(--bg) 60%, transparent); }
-form { display: flex; flex-direction: column; gap: 6px; padding: 16px 18px 18px; }
-h2 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
+.formula-fields { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .label { font-size: 13px; font-weight: 600; letter-spacing: 0.02em; }
-label.label { margin-top: 4px; }
-input, textarea {
+textarea {
   padding: 6px 8px;
   border: 1px solid var(--edge);
   border-radius: 0;
@@ -218,7 +178,7 @@ textarea {
   line-height: 19px;
   resize: vertical;
 }
-input:focus, textarea:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
+textarea:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
 .hint { margin: 0; color: var(--muted-2); font-size: 12.5px; line-height: 1.6; }
 code {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
@@ -270,11 +230,6 @@ code {
 .format { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .ai { align-self: flex-start; padding: 2px 10px; border: 1px solid var(--edge); background: transparent; color: var(--ink); font-size: 12.5px; }
 .ai:hover, .ai[aria-expanded='true'] { background: var(--hover); }
-.note { margin: 6px 0 0; color: var(--muted); font-size: 12.5px; }
-.actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
-.actions button { padding: 6px 16px; border: 1px solid var(--edge); background: transparent; }
-.actions button:hover:not(:disabled) { background: var(--hover); }
-.actions button.primary { font-weight: 600; background: var(--fill); border-color: var(--fill); color: var(--fill-ink); }
-.actions button.primary:hover:not(:disabled) { background: var(--red); border-color: var(--red); color: #fff; }
-.actions button:disabled { opacity: 0.5; cursor: default; }
+.note { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
+.errors { flex-basis: 100%; font-size: 12px; }
 </style>

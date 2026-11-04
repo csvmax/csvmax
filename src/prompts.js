@@ -2,8 +2,9 @@
 // formula or an SQL query for the open file. Only built and copied here;
 // nothing is sent anywhere.
 //
-// Both take the columns as [{ name, type, formula, result, samples }]: type is
-// the column's type (types.js) or a formula column's format, null for Text;
+// Both take the columns as [{ name, type, text, formula, result, samples }]: type is
+// the column's value type (types.js) or a formula column's format, null for the
+// text types; text how a column of text shows ("Chips · multi-select", "URL"), or null;
 // formula whether it is a formula column, result then the kind of its results
 // (formula.js resultType), when known; samples a few of its cells' text.
 
@@ -28,7 +29,7 @@ const RESULTS = { number: 'number', date: 'date', boolean: 'TRUE / FALSE', text:
 
 /** "Currency · like $1,234.50", "formula column, number results". */
 function kind(c) {
-  if (!c.formula) return describe(c.type)
+  if (!c.formula) return c.type ? describe(c.type) : c.text ?? 'Text'
   if (c.type) return `formula column, ${describe(c.type)}`
   return c.result ? `formula column, ${RESULTS[c.result]} results` : 'formula column'
 }
@@ -54,6 +55,7 @@ How formulas work:
 - Text goes in "double quotes". & joins text: {First name} & " " & {Last name}.
 - = and <> compare (== and != work too). Conditions: IF(cond, then, else), AND(), OR(), NOT().
 - A blank cell is 0 in arithmetic and "" in text.
+- Text, Long text, Markdown, URL, Email and Chips cells are their text as written; a multi-select Chips cell is its values joined by commas ("a, b").
 - Number, Currency and Percent cells are numbers, and so is number-like text in a Text column (10% there too). A percent is its digits: 10% is 10, not 0.1, so divide by 100 for a rate: {Price} * {Tax rate} / 100.
 - Dates are dates: {Day} + 1 is the next day, {Day} - 7 a week before, {End} - {Start} the number of days between them. YEAR, MONTH, DAY, WEEKDAY and DATEDIF work on them. A time of day is a fraction of a day (18:00 is 0.75); a duration is a number of seconds.
 - Other formula columns can be used too, but not one that uses this formula (no cycles).
@@ -103,7 +105,7 @@ ${tables}
 - Write column names in square brackets: [Unit price]. Names are case-sensitive.
 - Only SELECT runs (WITH, UNION, subqueries, GROUP BY, ORDER BY, LIMIT are fine); no INSERT, UPDATE, DELETE, CREATE or SELECT … INTO.
 - Typed columns are values: Number, Currency and Percent are numbers, a percent as its digits (12.5% is 12.5, not 0.125). Dates are text 'YYYY-MM-DD' (with ' HH:mm:ss' for date & time), times 'HH:mm:ss', so they compare and sort right against literals like '2024-01-01', and MIN and MAX give the earliest and latest. Durations are numbers of seconds. In typed columns, blank cells and cells the type can't read are NULL.
-- Text columns: number-like text is a number (and 12.5% is 12.5); a leading zero (007) stays text; a blank cell is ''.
+- Text columns (and Long text, Markdown, URL, Email and Chips, which are text too): number-like text is a number (and 12.5% is 12.5); a leading zero (007) stays text; a blank cell is ''. A multi-select Chips cell is its values joined by commas ('a, b').
 - Formula columns are columns like the rest, as their cells show them (with a format, typed like the columns above); error cells are ''.
 - Strings go in 'single quotes'. Dates are text, not date values: use string functions (SUBSTRING([Day], 1, 7) for the month) rather than date arithmetic.
 

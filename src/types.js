@@ -26,8 +26,16 @@
 //   convert(text, to, from) a cell's text after its column changes type, or null to leave it
 //   problem(text, field)   '' when text is in the column's format, else what was expected
 
+// Every field type a column can have, in the order the Field settings dialog lists them. Text types
+// (text … chips) and Formula are column types too (see columnType), but only the value types (number …
+// duration, see fieldType) say how a cell's text is a value.
 export const TYPES = [
   { value: 'text', label: 'Text' },
+  { value: 'longtext', label: 'Long text' },
+  { value: 'markdown', label: 'Markdown' },
+  { value: 'url', label: 'URL' },
+  { value: 'email', label: 'Email' },
+  { value: 'chips', label: 'Chips' },
   { value: 'number', label: 'Number' },
   { value: 'currency', label: 'Currency' },
   { value: 'percent', label: 'Percent' },
@@ -35,16 +43,19 @@ export const TYPES = [
   { value: 'datetime', label: 'Date & time' },
   { value: 'time', label: 'Time' },
   { value: 'duration', label: 'Duration' },
+  { value: 'formula', label: 'Formula' },
 ]
 
 export const typeLabel = (type) => TYPES.find((t) => t.value === type)?.label ?? 'Text'
 
-// The families types come in, in the order the Field type dialog lists them.
+// The families types come in, in the order the Field settings dialog lists them; heading: whether the
+// list shows the family's name above its types.
 export const FAMILIES = [
-  { value: 'text', label: 'Text', types: ['text'] },
-  { value: 'number', label: 'Number', types: ['number', 'currency', 'percent'] },
-  { value: 'date', label: 'Date & time', types: ['date', 'datetime', 'time'] },
-  { value: 'duration', label: 'Duration', types: ['duration'] },
+  { value: 'text', label: 'Text', heading: true, types: ['text', 'longtext', 'markdown', 'url', 'email', 'chips'] },
+  { value: 'number', label: 'Number', heading: true, types: ['number', 'currency', 'percent'] },
+  { value: 'date', label: 'Date & time', heading: true, types: ['date', 'datetime', 'time'] },
+  { value: 'duration', label: 'Duration', heading: false, types: ['duration'] },
+  { value: 'formula', label: 'Computed', heading: true, types: ['formula'] },
 ]
 /** The family of a type name ('number', 'date', 'duration'), or 'text'. */
 export const familyOf = (type) => FAMILIES.find((f) => f.types.includes(type))?.value ?? 'text'
@@ -112,6 +123,47 @@ export function fieldType(x) {
 
 /** A type's settings as they start out. */
 export const defaultsOf = (type) => fieldType({ type })
+
+const strings = (x) => (Array.isArray(x) ? [...new Set(x.filter((v) => typeof v === 'string' && v.trim()).map((v) => v.trim()))] : [])
+
+/**
+ * A column's type entry, as the view keeps it per column, checked: { type, ...settings }, or null for
+ * Text (no entry) and anything unknown.
+ *   longtext, markdown, url, email   { type }
+ *   chips     { type, multi, open: true, extra: [values no cell uses yet] }, "Allow new values" on, or
+ *             { type, multi, open: false, dictionary: [every allowed value] }
+ *   formula   { type, formula, format (a value type, or null for results as they are), after (the column
+ *             left of it, null when first) }
+ *   number …  a value type (fieldType)
+ */
+export function columnType(x) {
+  if (!x || typeof x !== 'object') return null
+  switch (x.type) {
+    case 'longtext':
+    case 'markdown':
+    case 'url':
+    case 'email':
+      return { type: x.type }
+    case 'chips': {
+      const multi = x.multi === true
+      if (x.open === false && Array.isArray(x.dictionary)) return { type: 'chips', multi, open: false, dictionary: strings(x.dictionary) }
+      return { type: 'chips', multi, open: true, extra: strings(x.extra) }
+    }
+    case 'formula':
+      return typeof x.formula === 'string'
+        ? { type: 'formula', formula: x.formula, format: fieldType(x.format), after: typeof x.after === 'string' ? x.after : null }
+        : null
+    default:
+      return fieldType(x)
+  }
+}
+
+/** A new column's entry for a type: its default format, chips open and single-select; null for Text. */
+export function defaultEntry(type) {
+  if (type === 'chips') return { type, multi: false, open: true, extra: [] }
+  if (type === 'formula') return { type, formula: '', format: null, after: null }
+  return DEFAULTS[type] ? defaultsOf(type) : columnType({ type })
+}
 
 const KIND = { number: 'number', currency: 'number', percent: 'number', date: 'date', datetime: 'date', time: 'time', duration: 'duration' }
 /** What a type's values are: 'number' (Number, Currency, Percent), 'date' (Date, Date & time), 'time' or 'duration'. */
@@ -689,13 +741,21 @@ export function suggest(texts, { share = 0.9, least = 3 } = {}) {
 }
 
 /**
- * The open file's or a CSVY file's types applied to its columns: types[i] is the type (fieldType) of columns[i],
- * null for Text. entries are [name, type] pairs, as a stored view and CSVY front matter keep them.
+ * The open file's or a CSVY file's value types applied to its columns: types[i] is the type (fieldType) of
+ * columns[i], or of a formula column's format; null for Text and the other text types. entries are [name, entry]
+ * pairs (columnType), as a stored view and CSVY front matter keep them.
  */
 export function columnTypes(columns, entries = []) {
-  const byName = new Map(entries.map(([name, type]) => [name, fieldType(type)]))
+  // A formula column's values are its results in its format.
+  const valueType = (e) => (e?.type === 'formula' ? fieldType(e.format) : fieldType(e))
+  const byName = new Map(entries.filter(Array.isArray).map(([name, type]) => [name, valueType(type)]))
   return columns.map((c) => byName.get(c) ?? null)
 }
 
-/** A type in a few words, for lists: "Currency · like $1,234.50", "Date · DD.MM.YYYY". */
-export const describe = (field) => (field ? `${typeLabel(field.type)} · ${patternOf(field)}` : 'Text')
+/** A type in a few words, for lists: "Currency · like $1,234.50", "Date · DD.MM.YYYY", "Chips · multi-select". */
+export function describe(field) {
+  if (!field) return 'Text'
+  if (DEFAULTS[field.type]) return `${typeLabel(field.type)} · ${patternOf(field)}`
+  if (field.type === 'chips') return `Chips · ${field.multi ? 'multi-select' : 'single select'}${field.open === false ? ', fixed list' : ''}`
+  return typeLabel(field.type)
+}

@@ -36,6 +36,25 @@ const PATHS = {
   'file-csvy': '<rect x="1" y="1" width="22" height="4" rx="1" fill="currentColor" stroke="none"/>' +
     '<rect x="2" y="8" width="6.67" height="5" fill="#f2c318" stroke="none"/>' +
     '<rect x="2" y="8" width="20" height="15"/><path d="M2 13h20M2 18h20M8.67 8v15M15.33 8v15"/>',
+  // Field types (types.js TYPES), shown before header names and in type lists. Path data copied from
+  // Lucide (https://lucide.dev), ISC License, Copyright (c) Lucide Contributors; the Lucide name follows each.
+  'type-text': '<path d="M12 4v16"/><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"/><path d="M9 20h6"/>', // type
+  'type-longtext': '<path d="M21 5H3"/><path d="M15 12H3"/><path d="M17 19H3"/>', // align-left
+  'type-markdown': '<path d="M18 20V4"/><path d="M6 12H18"/><path d="M6 20V4"/>', // heading
+  'type-url': '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>' + // link
+    '<path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  'type-email': '<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>', // at-sign
+  'type-chips': '<path d="M13.172 2a2 2 0 0 1 1.414.586l6.71 6.71a2.4 2.4 0 0 1 0 3.408l-4.592 4.592a2.4 2.4 0 0 1-3.408 0l-6.71-6.71A2 2 0 0 1 6 9.172V3a1 1 0 0 1 1-1z"/>' + // tags
+    '<path d="M2 7v6.172a2 2 0 0 0 .586 1.414l6.71 6.71a2.4 2.4 0 0 0 3.191.193"/><circle cx="10.5" cy="6.5" r=".5" fill="currentColor"/>',
+  'type-number': '<path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/>', // hash
+  'type-currency': '<circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 18V6"/>', // circle-dollar-sign
+  'type-percent': '<path d="M19 5 5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>', // percent
+  'type-date': '<path d="M8 2v3"/><path d="M16 2v3"/><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/>', // calendar
+  'type-datetime': '<path d="M16 14v2.2l1.6 1"/><path d="M16 2v3"/><path d="M21 7.338V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h2.338"/>' + // calendar-clock
+    '<path d="M3 9h5.859"/><path d="M8 2v3"/><circle cx="16" cy="16" r="6"/>',
+  'type-time': '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>', // clock
+  'type-duration': '<path d="M10 2h4"/><path d="m12 14 3-3"/><circle cx="12" cy="14" r="8"/>', // timer
+  'type-formula': '<path d="M18 7V5a1 1 0 0 0-1-1H6.5a.5.5 0 0 0-.4.8l4.5 6a2 2 0 0 1 0 2.4l-4.5 6a.5.5 0 0 0 .4.8H17a1 1 0 0 0 1-1v-2"/>', // sigma
 }
 
 export const ICON_NAMES = Object.keys(PATHS)

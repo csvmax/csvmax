@@ -63,7 +63,7 @@ const CHAR = 6.5
 /**
  * Lines each field on the cards has room for, by what its column holds: one for a single chip, a typed
  * value, a URL, a formula's result or short text; two for chips that take several values; three for text
- * whose values often (one in five of a sample) run past a line; four for Markdown.
+ * whose values often (one in five of a sample) run past a line, and Long text; four for Markdown.
  */
 const fieldLines = computed(() => {
   props.tick
@@ -78,7 +78,7 @@ const fieldLines = computed(() => {
   return new Map(
     props.settings.fields.map((field) => {
       const c = kinds.get(field)
-      const lines = c?.kind === 'markdown' ? 4 : c?.kind === 'chips' ? (c.multi ? 2 : 1) : c?.kind === 'text' && long(field) ? 3 : 1
+      const lines = c?.kind === 'markdown' ? 4 : c?.kind === 'longtext' ? 3 : c?.kind === 'chips' ? (c.multi ? 2 : 1) : c?.kind === 'text' && long(field) ? 3 : 1
       return [field, lines]
     })
   )

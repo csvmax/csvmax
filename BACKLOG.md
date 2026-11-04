@@ -28,6 +28,14 @@ Remove an item when it is fixed; add new ones as they come up.
   (their text is the same).
 - Currency symbols ₼ and ₾ need a font that has them (macOS and Windows do;
   some Linux setups show a box).
+- **Delete the old view-state migration after batch 9**: the block marked
+  `REMOVE AFTER batch 9` in `src/csvy.js` (`migrateColumns`, `OLD_KEYS` and
+  the old keys `fromMeta` passes through) and its calls in `validView`
+  (`src/App.vue`) and `tableOf` (`src/sqlfiles.js`). By then every saved
+  view and server CSVY file has been rewritten in the `types` shape.
+- Chips in open mode: the column's values are worked out from every cell each
+  time the settings or the picker open; on very large files that is a pass
+  over the column.
 - Type suggestions only count cells written exactly in one format; a column
   mixing `2024-03-05` and `05.03.2024` isn't suggested even though applying
   Date would convert both.
@@ -35,7 +43,7 @@ Remove an item when it is fixed; add new ones as they come up.
 ## Formulas
 
 - Renaming a header by editing the Text tab breaks formula references
-  (`#NAME?`); renaming from the column menu rewrites them.
+  (`#NAME?`); renaming in Field settings rewrites them.
 
 ## Connect to your server
 
@@ -61,9 +69,10 @@ Remove an item when it is fixed; add new ones as they come up.
 ## Pickers, URL columns and adding at the end
 
 - The "+" column popover adds a typed column with its type's default format
-  (YYYY-MM-DD, $…); pick another in "Field type…" afterwards.
-- Render as URL only knows ASCII domains: a bare `münchen.de` is flagged
-  "Not a link" (`https://münchen.de` works).
+  (YYYY-MM-DD, $…); pick another in Field settings afterwards.
+- URL and Email columns only know ASCII domains: a bare `münchen.de` is
+  flagged "Not a link" (`https://münchen.de` works), and `x@münchen.de` "Not
+  an email address".
 - The time list only offers half-hour slots; other times are typed.
 
 ## Gallery view
@@ -92,9 +101,9 @@ Remove an item when it is fixed; add new ones as they come up.
 - Undoing a column add and redoing it brings the column back at its automatic
   width, not the width it was dragged to before the undo.
 - Toggling Header row renames every column (A, B… ↔ the first row's names),
-  and per-column settings are kept by name, so types, chips, Markdown, URL,
-  chip settings, hidden columns, summaries, the freeze and the sort are lost
-  on toggle. Widths alone follow by position.
+  and per-column settings are kept by name, so field types (with their chips
+  and formula settings), hidden columns, summaries, the freeze and the sort
+  are lost on toggle. Widths alone follow by position.
 - Copy as SVG draws multi-select chips on one line, even in Medium / Tall
   rows where the grid wraps them.
 - "Trim and collapse inner spaces" also collapses spaces inside Markdown code

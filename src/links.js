@@ -1,4 +1,4 @@
-// Render as URL: what a Text column's cell links to. The cell keeps exactly
+// URL and Email columns: what a cell links to. The cell keeps exactly
 // what was typed; this only works out where a click on it goes.
 
 const EMAIL = /^[^\s@<>()[\]\\,;:"/]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i
@@ -27,6 +27,9 @@ export function linkOf(text) {
   if (EMAIL.test(t)) return `mailto:${t}`
   return DOMAIN.test(t) ? valid(`https://${t}`) : null
 }
+
+/** Whether a cell's text is one email address, for Email columns (written as it is, without mailto:). */
+export const isEmail = (text) => EMAIL.test(String(text ?? '').trim())
 
 /** A cell's text as a Markdown link, [text](url), for Copy as Markdown; text that isn't a link as it is. */
 export function markdownLink(text) {

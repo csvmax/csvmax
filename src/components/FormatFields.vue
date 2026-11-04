@@ -1,14 +1,16 @@
 <script setup>
 import { ref, computed } from 'vue'
 import ComboBox from './ComboBox.vue'
+import { Icon } from '../icons.js'
 import { CURRENCIES, DATE_PATTERNS, DECIMALS, FAMILIES, PATTERN_LABELS, THOUSANDS, POSITIONS, currencySettings, defaultsOf, example, familyOf, fieldType, formatValue } from '../types.js'
 
 // The type and format settings of a column, with an example of the format.
-// Shared by the Field type dialog (types in a sidebar, by family, with the
-// dialog's own content after the settings in the default slot) and the formula
-// dialog (types in a row).
+// Shared by the Field settings dialog (every type in a sidebar, by family, with
+// an icon each, and the dialog's own content after the settings in the default
+// slot) and a formula's result format there (types in a row). In the sidebar a
+// type without format settings (Text, Chips, Formula…) is { type }.
 const props = defineProps({
-  // { type, ...settings } (types.js), or null for the first of types (Text, or a formula's own format).
+  // { type, ...settings } (types.js), or null for the first of types (a formula's results as they are).
   modelValue: { type: Object, default: null },
   // [{ value, label }] to choose from; 'text' is no type.
   types: { type: Array, required: true },
@@ -19,17 +21,21 @@ const emit = defineEmits(['update:modelValue'])
 
 // Settings per type, so switching type and back keeps what was set.
 const drafts = ref(Object.fromEntries(props.types.map((t) => [t.value, defaultsOf(t.value)])))
-if (props.modelValue) drafts.value[props.modelValue.type] = { ...props.modelValue }
+if (fieldType(props.modelValue)) drafts.value[props.modelValue.type] = fieldType(props.modelValue)
 const type = computed(() => props.modelValue?.type ?? props.types[0].value)
-const field = computed(() => props.modelValue)
-// For the sidebar: the types by family, families of one type without a heading.
+// The format settings shown: a value type's, else none.
+const field = computed(() => fieldType(props.modelValue))
+// For the sidebar: the types by family, under the family's name when it has one.
 const groups = computed(() =>
   FAMILIES.map((f) => ({ ...f, types: props.types.filter((t) => familyOf(t.value) === f.value) })).filter((g) => g.types.length)
 )
-const exampleOf = (value) => (drafts.value[value] ? example(drafts.value[value]) : 'abc')
+// What a type without a format looks like in the sidebar.
+const SAMPLES = { text: 'abc', longtext: 'a¶b', markdown: '**abc**', url: 'example.com', email: 'a@b.com', chips: 'a, b', formula: 'Price * Qty' }
+const exampleOf = (value) => (drafts.value[value] ? example(drafts.value[value]) : SAMPLES[value] ?? '')
 
 function pick(value) {
-  emit('update:modelValue', drafts.value[value] ? fieldType(drafts.value[value]) : null)
+  if (drafts.value[value]) emit('update:modelValue', fieldType(drafts.value[value]))
+  else emit('update:modelValue', props.layout === 'sidebar' ? { type: value } : null)
 }
 
 /** Change one setting. A decimal mark and thousands separator can't be the same: the other one moves. */
@@ -66,17 +72,17 @@ const has = (key) => field.value && key in field.value
   <div class="format-fields" :class="layout">
     <div v-if="layout === 'sidebar'" class="type-list" role="radiogroup" aria-label="Type">
       <template v-for="g in groups" :key="g.value">
-        <div v-if="g.types.length > 1" class="family" aria-hidden="true">{{ g.label }}</div>
+        <div v-if="g.heading" class="family" aria-hidden="true">{{ g.label }}</div>
         <button
           v-for="t in g.types"
           :key="t.value"
           type="button"
           role="radio"
           :aria-checked="type === t.value"
-          :class="{ on: type === t.value, nested: g.types.length > 1 }"
+          :class="{ on: type === t.value, nested: g.heading }"
           @click="pick(t.value)"
         >
-          <span class="label">{{ t.label }}</span><span class="sample mono">{{ exampleOf(t.value) }}</span>
+          <Icon :name="`type-${t.value}`" class="type-icon" /><span class="label">{{ t.label }}</span><span class="sample mono">{{ exampleOf(t.value) }}</span>
         </button>
       </template>
     </div>
@@ -183,7 +189,7 @@ const has = (key) => field.value && key in field.value
   display: flex;
   flex: none;
   flex-direction: column;
-  width: 230px;
+  width: 220px;
   padding: 4px 0;
   border: 1px solid var(--edge);
   background: var(--bg);
@@ -198,14 +204,16 @@ const has = (key) => field.value && key in field.value
 }
 .type-list button {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 5px 12px;
+  padding: 4px 12px;
   text-align: left;
 }
-.type-list button.nested { padding-left: 22px; }
-.type-list .label { flex: none; white-space: nowrap; }
+.type-list button.nested { padding-left: 18px; }
+.type-list .label { flex: none; margin-right: auto; white-space: nowrap; }
+.type-list .type-icon { flex: none; margin-right: -2px; color: var(--muted); font-size: 14px; }
+.type-list button.on .type-icon { color: inherit; opacity: 0.8; }
 .type-list .sample { min-width: 0; overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .type-list button:hover:not(.on) { background: var(--hover); }
 .type-list button.on { background: var(--fill); color: var(--fill-ink); }

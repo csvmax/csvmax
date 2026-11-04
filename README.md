@@ -103,16 +103,19 @@ diagram.
   the table's scales the grid, the Gallery's the cards (not the card popup);
   the rest of the page stays as it is. Both are remembered and saved in CSVY.
 - **Editing** like a spreadsheet: click to select, then type, press Enter or
-  double-click to edit. Enter saves, Shift+Enter adds a line break, Escape
+  double-click to edit. Enter saves, Shift+Enter adds a line break (in Long
+  text, Markdown and URL columns; Text and Email cells are one line), Escape
   cancels. Delete clears the selection; copy and paste work on ranges; ⌘Z / ⌘Y
   undo and redo.
 - **Rows and columns**: right-click a row to insert, add (at the end) or delete rows (or every
-  selected or ticked row at once; one ⌘Z brings them all back), right-click a
-  header to insert, delete or rename a column (Insert column left / right is
-  one step ⌘Z undoes). Double-click a header to rename it. Adding, deleting,
+  selected or ticked row at once; one ⌘Z brings them all back). A header's
+  right-click menu has Edit field…, Hide, Clean up, Freeze, Insert ▸ (Column
+  left, Column right, Formula column…) and Delete; inserting is one step ⌘Z
+  undoes. Double-click a header to open its Field settings with the name
+  selected, so renaming is double-click, type, Enter. Adding, deleting,
   moving or renaming a column keeps the widths you dragged. The **+** right of the last header adds a column at the end: give it a
-  name ("Column 5" to start with) and a kind, Text, a field type (Number,
-  Currency, Date…) or Formula (which opens the formula dialog); its header is
+  name ("Column 5" to start with) and a field type from a grid with each
+  type's icon (Formula… opens the formula settings); its header is
   then selected. **+ Add row**, always there under the rows and above the
   summary row, adds an empty row at the end of the file and starts editing its
   first visible cell; with a sort or filter on, the row stays at the bottom
@@ -143,42 +146,26 @@ diagram.
   A, B, C…
 - **Delimiter**, in the "⋯" menu: detected automatically (comma, semicolon,
   tab, pipe), or set by hand. Downloads keep the delimiter and line endings the file came with.
-- **Render as**: a Text column's header menu has a "Render as" group right in
-  the menu, None, Chips, Markdown or URL, one at a time, one click to switch
-  (Chip settings… shows under it while Chips is on); typed columns have it greyed out
-  ("Text columns only"), formula columns don't have it. Switching is a step ⌘Z
-  undoes, and like the rest of the view it is kept per file and in CSVY.
-- **Chips**: right-click a header and pick Render as → Chips to show a column's
-  values as coloured tags. Common words get the colour you'd expect, whatever
-  their case: yes, true, done, approved in green; no, false, failed, blocked in
-  red; critical → high → medium → low from red through orange and amber to
-  gray-blue; todo / open in blue, in progress / review in purple, pending / on
-  hold in orange, closed / archived in gray; hot, warm, cold, cool; n/a,
-  unknown, none in gray. Other values get a colour of their own. A column of
-  comma-separated lists ("frontend, auth") becomes multi-select, one chip per
-  item; in Medium and Tall rows a cell's chips wrap onto as many lines as the
-  row shows. Only Text columns show as chips (the item is greyed out on typed
-  columns), and a column is chips or Markdown, not both; turning either on or
-  off is a step ⌘Z undoes. While chips are on, "Chip settings…" in the same
-  menu switches between single and multi-select, edits the column's
-  dictionary (one value per line, filled in from the column; the cell editor
-  suggests these), and can refuse values outside it. Then cells holding other
-  values are shaded red, with a tooltip saying which. When other values are
-  allowed, a new one typed or pasted into a cell joins the dictionary (each new
-  item of a list; "Yes" isn't added when "yes" is there); clean-up tools never
-  add any. Taking values out of the dictionary that cells use asks first
-  ("Remove “Maybe” and “Later” from 14 cells?"): single-select cells holding
-  one become empty, multi-select cells lose just that item. Swapping one value
-  for another on the same line offers to rename it in the cells instead
-  ("Rename “Mabye” to “Maybe” in 3 cells?"). Either is one step ⌘Z undoes,
-  cells and dictionary together; Cancel puts the values back in the list.
-  The settings are part of the view, kept in this browser; the file only ever
-  holds the cell text.
-- **Field types**: "Field type…" in a header's right-click menu makes a column
-  Text (the default) or one of three families: Number (Number, Currency,
-  Percent), Date & time (Date, Date & time, Time) and Duration. The dialog
-  lists them in a sidebar by family, with the picked type's format, an example
-  and what applying it will do on the right. Each has its format: decimals, thousands separator and decimal
+- **Field types**: every column has one field type, set in its **Field
+  settings** (double-click the header, "Edit field…" in its right-click menu,
+  or the **+** column). A small muted icon before each header name shows it.
+  The dialog has the name at the top (focused and selected), the types on the
+  left by group, and the picked type's settings on the right:
+  - Text: **Text** (the default; one line, Enter saves; line breaks a cell
+    already has are kept and show as spaces), **Long text** (Shift+Enter for a
+    new line; wraps in Medium and Tall rows), **Markdown**, **URL**, **Email**
+    and **Chips**.
+  - Number: **Number**, **Currency**, **Percent**.
+  - Date & time: **Date**, **Date & time**, **Time**.
+  - **Duration**.
+  - Computed: **Formula**.
+
+  Changing the type is one step ⌘Z undoes (Field settings saves the name and
+  the type together). Types are part of the view, follow a column when it is
+  renamed or moved, are kept per file in this browser and in CSVY, and reset
+  when another file is opened. The file only ever holds the cells' text.
+- **Number, date and time formats**: each number, date and time type has its
+  format: decimals, thousands separator and decimal
   mark; a currency symbol before or after the amount, picked from about 40
   currencies found by symbol, name or ISO code (picking one also sets its usual
   position and separators: $1,234.50, 1.234,50 €, 1 234,50 zł), or any symbol
@@ -213,22 +200,46 @@ diagram.
   family converts what reads unambiguously and marks the rest. Text it can't read is refused, with the
   reason under the cell. Sorting goes by the values (amounts as numbers, dates
   and times in time order, cells that can't be read last), and so do greater
-  than, less than and the like in the filter. A typed column never shows as
-  chips or Markdown: giving a column a type turns those off, keeping its chip
-  settings for when it is Text again. Types are part of the view like chip
-  settings, follow a column when it is renamed or moved, and reset when another
-  file is opened.
-- **URL**: Render as → URL shows a Text column's cells as links with a small
-  open icon. Clicking the text or the icon opens it in a new tab; clicking
-  elsewhere in the cell selects it, and double-click or Enter edits the text.
-  `https://` and `http://` addresses go as written, a bare domain
-  (`example.com/docs`) gets `https://`, and an email address becomes a
-  `mailto:` link; anything else (`javascript:` links, plain words) shows as
-  text, shaded red with "Not a link" in the tooltip. The file keeps exactly
+  than, less than and the like in the filter.
+- **Chips** show a column's values as coloured tags. Common words get the
+  colour you'd expect, whatever
+  their case: yes, true, done, approved in green; no, false, failed, blocked in
+  red; critical → high → medium → low from red through orange and amber to
+  gray-blue; todo / open in blue, in progress / review in purple, pending / on
+  hold in orange, closed / archived in gray; hot, warm, cold, cool; n/a,
+  unknown, none in gray. Other values get a colour of their own. The settings
+  switch between single and multi-select (a comma-separated list, "frontend,
+  auth", is one chip per item; in Medium and Tall rows a cell's chips wrap onto
+  as many lines as the row shows) and have **Allow new values**:
+  - On (the default), any value can be typed or pasted and nothing about the
+    values cells hold is saved: the settings list "Values in this column" with
+    their counts, worked out live, and an "Extra values" box for values no cell
+    uses yet. The cell picker offers the column's values, most used first, then
+    the extras. Only the extras are saved; one a cell starts using (whatever
+    its case) is dropped on the next save.
+  - Off, the column has a dictionary, edited one value per line (it starts
+    from the column's values and the extras), and cells holding other values
+    are shaded red, with a tooltip saying which. Taking values out of the
+    dictionary that cells use asks first ("Remove “Maybe” and “Later” from 14
+    cells?"): single-select cells holding one become empty, multi-select cells
+    lose just that item. Swapping one value for another on the same line
+    offers to rename it in the cells instead ("Rename “Mabye” to “Maybe” in 3
+    cells?"). Either is one step ⌘Z undoes, cells and settings together.
+    Turning Allow new values back on keeps the dictionary's unused values as
+    extras.
+- **URL** and **Email** show cells as links with a small open icon. Clicking
+  the text or the icon opens it (a URL in a new tab, an email address as a
+  `mailto:` link); clicking elsewhere in the cell selects it, and double-click
+  or Enter edits the text. In URL columns `https://` and `http://` addresses go
+  as written, a bare domain (`example.com/docs`) gets `https://`, and an email
+  address becomes a `mailto:` link; anything else (`javascript:` links, plain
+  words) shows as text, shaded red with "Not a link" in the tooltip. Email
+  cells that aren't an address (`beta@example`) are shaded red with "Not an
+  email address". The file keeps exactly
   what was typed: filters, sorting, summaries and SQL reports use the text,
   Copy as Markdown writes `[text](url)` and Copy as SVG draws links in the link
-  colour. Review suggestions offers it for Text columns that mostly hold links.
-- **Markdown**: Render as → Markdown in a header's right-click menu shows a
+  colour.
+- **Markdown** shows a
   column's cells as Markdown: bold, italic, strikethrough, inline code, links,
   lists, headings and line breaks. Tables, diagrams, code blocks, block maths,
   alerts and images show in cells and on cards as small chips (`[ Table: 3 rows
@@ -242,13 +253,10 @@ diagram.
   sorting and SQL reports all work on it. Copy as SVG draws the text without the
   syntax, with the same chips' labels. Nothing in a cell can reach the page: raw
   HTML shows as text, images are never loaded in cells or on cards, and links
-  only go to http, https and mailto addresses, in a new tab. Only Text
-  columns render Markdown, and not while they show as chips; turning it on or
-  off is a step ⌘Z undoes. Like types, the
-  setting is part of the view, follows a column when it is renamed or moved,
-  and resets when another file is opened.
-- **Formula columns**: "Insert formula column…" in a header's right-click
-  menu adds a column worked out from each row, like `Price * Qty`. Name columns
+  only go to http, https and mailto addresses, in a new tab. Markdown and Long
+  text columns can be a gallery card's main content.
+- **Formula columns**: Insert ▸ Formula column… in a header's right-click
+  menu (or Formula… in the **+** column) adds a column worked out from each row, like `Price * Qty`. Name columns
   as they are, or in braces when the name has spaces or other characters:
   `ROUND({Unit price} * Qty, 2)`. Excel's functions work, in any case (SUM,
   ROUND, IF, CONCAT, LEFT, DATE, TEXT and the rest of
@@ -260,7 +268,7 @@ diagram.
   divide by 100 for a rate), dates are dates (`Day + 1` is the next day, one
   date minus another the days between, and `YEAR`, `MONTH`, `DATEDIF` work), a
   time of day is a fraction of a day (`Day + Start` is that day at that time),
-  and a duration is its seconds. The dialog suggests
+  and a duration is its seconds. Its Field settings suggest
   examples from the file's own columns and previews the first rows' results
   and their type. When the results are numbers or dates it offers any format
   of their family, the same as a typed column's (Number, Currency or Percent;
@@ -270,8 +278,9 @@ diagram.
   worked out shows an error code in the cell (`#VALUE!`, `#DIV/0!`, `#NAME?`
   for an unknown column), shaded red like a value outside a chip dictionary,
   and the tooltip says what went wrong. Sort (numbers as numbers), filter,
-  hide, move and freeze a formula column like any other; right-click its
-  header (marked ƒ) to edit, rename or delete it. Renaming a column a formula
+  hide, move and freeze a formula column like any other; double-click its
+  header (marked Σ) to edit or rename it. When some of its cells are errors,
+  a small red count shows on the header. Renaming a column a formula
   uses updates the formula. Formula columns are only part of the view: the
   file, the Text tab and downloads never have them, and moving one leaves the
   file as it is. Like hidden columns they are remembered for the open file and
@@ -281,14 +290,13 @@ diagram.
   show `#CYCLE!`, and the tooltip and the dialog name the circle ("Circular
   reference: Net → Total → Net"). Deleting a formula column that others use
   turns their references into `#REF!`; ⌘Z puts the column and their formulas back.
-- **Formulas** dropdown in the toolbar lists the formula columns in table
-  order, each with its formula in small muted text, a "hidden" mark when it is
-  hidden, and its error count in red ("3 errors") when cells are errors. Click
-  one to edit it; × deletes it (⌘Z undoes, as from the header menu). "Add
-  formula column" opens the dialog for a new column at the end of the table.
-  With no formula columns it says what one is, with an example.
-- **Copy prompt for AI**, in the formula dialog, the SQL popup and both
-  dropdowns, shows a read-only box with a prompt for any AI assistant and
+  Switching a column between data and Formula in Field settings asks first:
+  a data column turned Formula leaves the file (its cells are gone, worked
+  out by the formula instead), and a Formula column turned any other type
+  writes the results it shows into a real column of the file. Either is one
+  step ⌘Z undoes.
+- **Copy prompt for AI**, in a formula's Field settings, the SQL popup and
+  the SQL reports dropdown, shows a read-only box with a prompt for any AI assistant and
   copies it; nothing is sent anywhere. The formula prompt explains the formula
   language (Jexl with Excel's functions, braces for names and their escapes,
   `&`, `=` and `<>`, blanks, percents as their digits, date arithmetic, other
@@ -334,9 +342,11 @@ diagram.
   rows so big files stay quick), a "Review suggestions (N)" button shows in the
   toolbar. Its dialog lists each column with the suggested type and format,
   how many cells match, a cell before and after, and how many cells would be
-  marked; Apply, Dismiss, or "Change…" to open the Field type dialog with the
-  suggestion picked. Apply all is one step ⌘Z undoes. Formula, chips and
-  Markdown columns are never suggested. Suggestions follow the data as it
+  marked; Apply, Dismiss, or "Change…" to open Field settings with the
+  suggestion picked. Besides number, date and time types it suggests Chips
+  (a few distinct values, multi-select for comma-separated lists), URL, Email
+  and Long text (cells with line breaks). Apply all is one step ⌘Z undoes.
+  Only Text columns get suggestions. Suggestions follow the data as it
   changes; dismissals are part of the view (and of CSVY) and reset when
   another file is opened.
 - **Hide columns** from a checkbox list in the toolbar (with a search box on
@@ -432,13 +442,12 @@ diagram.
   Opening, dropping or pasting one brings back the whole view: header row,
   delimiter (when set by hand), the table's and the Gallery's text size
   (`zoom`, `galleryZoom`; a file with only `zoom` sets both), row height, the quick filter and column
-  filters, the sort, hidden, frozen and sized columns, chips with their
-  settings, field types, Markdown columns, formula columns (with their place
+  filters, the sort, hidden, frozen and sized columns, field types (with
+  their settings: formats, chips' mode and values, formulas with their place
   and format), summaries, dismissed type suggestions, SQL reports, Gallery
   view settings and the last tab used. The YAML has a `version` and readable keys
-  (`quickFilter`, `filters`, `sort`, `hidden`, `frozen`, `widths`, `chips`,
-  `chipSettings`, `types`, `markdown`, `formulas`, `summaries`,
-  `dismissedSuggestions`, `reports`, `gallery`, `tab`…); column
+  (`quickFilter`, `filters`, `sort`, `hidden`, `frozen`, `widths`, `types`,
+  `summaries`, `dismissedSuggestions`, `reports`, `gallery`, `tab`…); column
   settings are keyed by column name, column filters by position counting from
   0. Values are checked like a saved view: anything it can't use is dropped,
   unknown keys are ignored, and front matter that can't be read, or holds
@@ -500,7 +509,23 @@ after a reload.
 The view of the open file is kept in `localStorage` under `csvhaus:view` (see
 `saveView` in `App.vue`). Anything new kept there per file must also go into
 CSVY: written in `csvy.js` (`toMeta`), read back in `fromMeta` and checked in
-`validView`.
+`validView`. Both keep `version: 1`. A column's field type and all its
+settings are one entry, `columns.types` in the saved view (`[name, entry]`
+pairs) and a `types:` map in CSVY, for example:
+
+```yaml
+types:
+  Price: {type: currency, symbol: $, position: before, decimals: 2, thousands: ',', decimal: .}
+  Notes: {type: longtext}
+  Status: {type: chips, multi: false, open: true, extra: [archived]}
+  Tags: {type: chips, multi: true, open: false, dictionary: [auth, backend, frontend]}
+  Total: {type: formula, formula: Price * Qty, format: null, after: Price}
+```
+
+Text columns have no entry. Views and CSVY files saved before field types
+were one model (separate `chips`, `chipSettings`, `markdown`, `urls` and
+`formulas` keys) are converted when read, by `migrateColumns` in `csvy.js`;
+a server CSVY file is rewritten in the new shape on its next save.
 
 ## Your file server
 
@@ -556,7 +581,9 @@ src/
   csv.js                    parse and serialize (Papa Parse), delimiter names
   filter.js                 column filter conditions and how they combine
   chips.js                  chip colours for common words, multi-select lists
-  types.js                  field types and their families: read, write, check, convert and suggest cell text in a column's format
+  types.js                  field types and their groups, a column's type entry: read, write, check, convert and suggest cell text in a column's format
+  icons.js                  inline SVG icons, the field type icons among them (Lucide, ISC)
+  links.js                  URL and email cells: what links where, email check
   svg.js                    draw the grid as SVG for Copy as SVG
   mdtable.js                a GitHub-style Markdown table, for Copy as Markdown and SQL results
   prompts.js                Copy prompt for AI: the formula and SQL prompts, with columns and samples
@@ -575,11 +602,11 @@ src/
     GalleryView.vue         the Gallery tab: cards, card drag, + New card, ⌘Z
     CardPopup.vue           an opened card: every field, edited with the table's editors; ← / →; the Markdown reader
     CustomizeCards.vue      Customize cards (Gallery toolbar): title, fields and their order, main content
-    ChipSettings.vue        the Chip settings dialog: single/multi-select, dictionary
-    FieldTypeDialog.vue     the Field type dialog: types by family in a sidebar, format, what applying it changes
+    FieldDialog.vue         the Field settings dialog: name, types by group in a sidebar, the type's settings, Data ⇄ Formula confirmation
+    ChipFields.vue          Chips settings in it: single/multi-select, Allow new values, column values with counts, extras or dictionary
     SuggestionsDialog.vue   the Review suggestions dialog: suggested types per column, apply or dismiss
-    FormatFields.vue        a type's format settings with an example, for that dialog and the formula one
-    FormulaDialog.vue       the formula column dialog: name, formula, hint, examples, preview
+    FormatFields.vue        the type sidebar with icons, and a type's format settings with an example
+    FormulaFields.vue       Formula settings in it: formula, hint, examples, preview with error count, result format
     ColumnsMenu.vue         the Hide columns dropdown
     DownloadMenu.vue        the Download and Copy as dropdowns: one item per option (App.vue's DOWNLOADS, COPIES), each with a note
     ServerConnect.vue       the Connect to your server button and form, in the bottom-right corner; Disconnect
@@ -590,7 +617,6 @@ src/
     TextPane.vue            Text tab toolbar around the editor; CSV / YAML sub-tabs for CSVY
     SqlDialog.vue           the SQL report popup: title and save status, examples, editor and results with a divider, results filter, Download CSV, Copy as Markdown
     ReportsMenu.vue         the SQL reports dropdown: open, new, reorder (drag or arrows), delete
-    FormulasMenu.vue        the Formulas dropdown: formula columns with errors, edit, delete, add
     AiPrompt.vue            the Copy prompt for AI box: read-only prompt, sample values switch
     dropdown.js, .css       shared behaviour and look of those two dropdowns
 ```

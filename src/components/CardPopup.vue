@@ -13,7 +13,7 @@ const ComarkReader = shallowRef(Reader)
 // their pickers, chips with their dictionary, Markdown, URLs and text as their
 // source in a text box; formula columns only show. A click on a value edits
 // it. ← and → go to the previous and next card, Esc closes. With a Markdown
-// column as the main content, it reads like a document: that column rendered
+// or Long text column as the main content, it reads like a document: that column rendered
 // by ComarkReader on the left (other Markdown fields are drawn by it too) (Edit switches it to its source, in a box as
 // tall as the reader), the other fields beside it. The popup always fits the
 // window: header and footer stay, the reader and the fields scroll each on
@@ -143,8 +143,10 @@ function onTextKey(e, c) {
     return
   }
   if (e.key !== 'Enter') return
-  const md = c.kind === 'markdown'
-  if (md ? e.metaKey || e.ctrlKey : !e.shiftKey && !e.altKey) {
+  // Markdown and the main content take Enter as a line break; Text always saves on Enter (it is one line).
+  const md = c.kind === 'markdown' || c === main.value
+  const line = c.kind === 'text' || c.kind === 'email'
+  if (md ? e.metaKey || e.ctrlKey : line || (!e.shiftKey && !e.altKey)) {
     e.preventDefault()
     finish(c.field, draft.value)
   } else if (!md && e.altKey) {
@@ -244,7 +246,7 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
               >
                 Done
               </button>
-              <button v-else class="edit" title="Edit the Markdown source" @click="startEdit(main)">Edit</button>
+              <button v-else class="edit" :title="main.kind === 'markdown' ? 'Edit the Markdown source' : 'Edit the text'" @click="startEdit(main)">Edit</button>
             </div>
             <textarea
               v-if="editing === main.field"
@@ -252,16 +254,18 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
               v-model="draft"
               id="card-main"
               name="card-main"
-              class="source mono"
+              class="source"
+              :class="{ mono: main.kind === 'markdown' }"
               spellcheck="false"
               v-bind="NO_FILL"
-              :aria-label="`${main.title} (Markdown)`"
+              :aria-label="main.kind === 'markdown' ? `${main.title} (Markdown)` : main.title"
               @keydown="onTextKey($event, main)"
               @blur="onTextBlur(main)"
             />
             <!-- Kept while editing, so Done comes back to where the reader was. -->
             <div v-show="editing !== main.field" ref="reader" class="reader-body">
-              <component :is="ComarkReader" v-if="mainText && ComarkReader" :source="mainText" />
+              <div v-if="main.kind !== 'markdown' && mainText" class="plain-main">{{ mainText }}</div>
+              <component :is="ComarkReader" v-else-if="mainText && ComarkReader" :source="mainText" />
               <p v-else class="reader-empty">Nothing written yet. <button class="link" @click="startEdit(main)">Write it</button></p>
             </div>
           </section>
@@ -507,6 +511,8 @@ footer { flex: none; display: flex; padding: 8px 14px; border-top: 1px solid var
 .delete { padding: 4px 6px; border: none; background: none; color: var(--red); font-size: 13px; font-weight: 600; }
 .delete:hover { background: color-mix(in srgb, var(--red) 10%, transparent); }
 .reader-empty { margin: 0; color: var(--muted-2); }
+/* Long text as the main content: its line breaks kept, in reading width. */
+.plain-main { max-width: 72ch; font-size: 15px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .link { padding: 0; border: none; background: none; color: var(--link); text-decoration: underline; }
 
 /* Narrow: the fields go under the reader and the two scroll as one page. */

@@ -1,9 +1,10 @@
 <script setup>
 import { ref, onMounted } from 'vue'
+import { Icon } from '../icons.js'
 
 defineProps({
   // [{ field, title, type, label, filled, matched, flagged, sample: [from, to] }], one per Text column that looks
-  // typed (type is the type) or holds links (type is null: Render as URL).
+  // typed: type is the field type suggested (types.js columnType), label it in a few words.
   rows: { type: Array, required: true },
 })
 // apply and dismiss take a list of fields; change-type one field.
@@ -26,16 +27,17 @@ onMounted(() => dialog.value.showModal())
     <form method="dialog" @submit.prevent>
       <h2 id="suggestions-title">Review suggestions</h2>
       <p class="intro">
-        These Text columns look typed or hold links. Applying a type rewrites the cells whose meaning is clear in its
-        format and marks the rest; Render as URL shows links you can open and marks text that isn't one. ⌘Z undoes it.
+        These Text columns look like another field type. A number, date or time type rewrites the cells whose meaning is
+        clear in its format and marks the rest; URL and Email show links and mark text that isn't one; Chips and Long text
+        only change how cells show and edit. ⌘Z undoes it.
       </p>
 
       <ul class="list">
         <li v-for="r in rows" :key="r.field" class="row">
           <div class="what">
             <span class="name mono" :title="r.title">{{ r.title || 'untitled' }}</span>
-            <span class="type">{{ r.label }}</span>
-            <button v-if="r.type" type="button" class="link" @click="emit('change-type', r.field)">Change…</button>
+            <span class="type"><Icon :name="`type-${r.type.type}`" class="type-icon" />{{ r.label }}</span>
+            <button type="button" class="link" @click="emit('change-type', r.field)">Change…</button>
           </div>
           <div class="facts">
             <span>{{ n(r.matched) }} of {{ n(r.filled) }} cells match</span>
@@ -96,7 +98,8 @@ h2 { margin: 0; font-size: 16px; font-weight: 600; }
 .row + .row { border-top: 1px solid var(--line); }
 .what { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .name { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.type { white-space: nowrap; }
+.type { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.type-icon { color: var(--muted); }
 .facts {
   display: flex;
   flex-wrap: wrap;
