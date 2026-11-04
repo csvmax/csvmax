@@ -420,7 +420,6 @@ const bindRow = (row) => (el) => el && (el.__row = row)
     :rows="rows"
     :tick="tick"
     :settings="settings"
-    :scale="scale"
     @go="(row) => (open = row)"
     @delete="deleteCard"
     @close="open = null"

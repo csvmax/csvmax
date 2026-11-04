@@ -56,9 +56,9 @@ const ROW_HEIGHTS = [
 ]
 // Gallery card widths: the narrowest a card gets at 100% text size; columns fill the rest.
 const CARD_SIZES = [
-  { id: 'small', label: 'Small', width: 190, title: 'Small cards — more on each line' },
-  { id: 'medium', label: 'Medium', width: 240, title: 'Medium cards' },
-  { id: 'large', label: 'Large', width: 320, title: 'Large cards — fewer, wider ones on each line' },
+  { id: 'small', label: 'Small', width: 190 },
+  { id: 'medium', label: 'Medium', width: 240 },
+  { id: 'large', label: 'Large', width: 320 },
 ]
 // Above this, keep it in memory only — localStorage quota is ~5MB and a write
 // that throws would lose the document that is already there.
@@ -1306,11 +1306,11 @@ if (serverKey.value) reopenServerFile()
                 role="radio"
                 :aria-checked="cardSize === c.id"
                 :aria-label="`${c.label} cards`"
-                :title="c.title"
+                :title="`${c.label} cards`"
                 :class="{ on: cardSize === c.id }"
                 @click="updateGallery({ size: c.id })"
               >
-                <Icon :name="`cards-${c.id}`" />
+                <span class="size">{{ c.label[0] }}</span>
               </button>
             </div>
           </div>
@@ -1619,6 +1619,7 @@ button.more-item .changed::before { content: ''; display: inline-block; width: 7
 .rows button + button { border-left: 1px solid var(--line); }
 .rows button.on { background: var(--fill); color: var(--fill-ink); }
 .rows .icon { font-size: 15px; }
+.rows .size { font-size: 12px; font-weight: 600; line-height: 1; }
 /* A row of text lines, as many as the height shows: one bar, a short stack, a tall one. */
 .lines {
   width: 13px;

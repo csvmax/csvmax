@@ -51,9 +51,10 @@ maths, [beautiful-mermaid](https://github.com/lukilabs/beautiful-mermaid)
   its own toolbar: Open file, Undo / Redo, **Customize cards** (the title,
   which fields cards show and their order, by dragging the grips, and one
   Markdown column as an opened card's main content) and Filter on the left;
-  the Sorted by chip, the quick filter, **Card size** (Small, Medium or Large
-  card width, per file and in CSVY) and Text size (the Gallery's own: card
-  text, height and width and the card popup follow it) on the right. Turn the
+  the Sorted by chip, the quick filter, **Card size** (S, M or L: Small,
+  Medium or Large card width, per file and in CSVY) and Text size (the
+  Gallery's own: card text, height and width follow it; the card popup always
+  opens at its normal size) on the right. Turn the
   Gallery off by unticking "Gallery view" in the Table tab's "⋯ More" menu.
   Drag a card to move its row in the file (one ⌘Z
   puts it back); on a touch screen, hold a card for a moment to pick it up (a
@@ -95,7 +96,7 @@ maths, [beautiful-mermaid](https://github.com/lukilabs/beautiful-mermaid)
   Text size last. In the Gallery tab "⋯ More" only shows then.
 - **Zoom** the text from 70% to 200% with − / + in the toolbar (click the
   percentage to reset). The Table and Gallery tabs each have their own level:
-  the table's scales the grid, the Gallery's the cards and the card popup;
+  the table's scales the grid, the Gallery's the cards (not the card popup);
   the rest of the page stays as it is. Both are remembered and saved in CSVY.
 - **Editing** like a spreadsheet: click to select, then type, press Enter or
   double-click to edit. Enter saves, Shift+Enter adds a line break, Escape
