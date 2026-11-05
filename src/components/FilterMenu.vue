@@ -2,6 +2,7 @@
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { OPS, opOf, isActive } from '../filter.js'
 import ComboBox from './ComboBox.vue'
+import { Icon } from '../icons.js'
 
 const props = defineProps({
   // [{ field, title, visible }], in table order.
@@ -108,12 +109,18 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
               OR
             </button>
           </div>
-          <select :value="r.field" aria-label="Column" @change="set(i, { field: $event.target.value })">
-            <option v-for="c in named" :key="c.field" :value="c.field">{{ c.name }}</option>
-          </select>
-          <select :value="r.op" aria-label="Condition" @change="set(i, { op: $event.target.value })">
-            <option v-for="o in OPS" :key="o.value" :value="o.value">{{ o.label }}</option>
-          </select>
+          <span class="pick">
+            <select :value="r.field" aria-label="Column" @change="set(i, { field: $event.target.value })">
+              <option v-for="c in named" :key="c.field" :value="c.field">{{ c.name }}</option>
+            </select>
+            <Icon name="chevron-down" class="arrow" />
+          </span>
+          <span class="pick">
+            <select :value="r.op" aria-label="Condition" @change="set(i, { op: $event.target.value })">
+              <option v-for="o in OPS" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+            <Icon name="chevron-down" class="arrow" />
+          </span>
           <ComboBox
             v-if="!opOf(r.op).unary"
             :model-value="r.value"
@@ -125,7 +132,9 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
             @open="suggest(i)"
             @update:model-value="set(i, { value: $event })"
             @pick="set(i, { value: $event })"
-          />
+          >
+            <template #arrow><Icon name="chevron-down" /></template>
+          </ComboBox>
           <span v-else class="no-value" />
           <button class="remove" title="Remove this filter" aria-label="Remove this filter" @click="remove(i)">
             <span class="x" />
@@ -198,10 +207,10 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
   gap: 6px;
 }
 .where { font-weight: 600; letter-spacing: 0.02em; padding-left: 2px; }
-.join { display: flex; border: 1px solid var(--edge); }
+.join { display: flex; height: 28px; border: 1px solid var(--edge); }
 .join button {
   flex: 1;
-  padding: 3px 0;
+  padding: 0;
   border: none;
   background: transparent;
   font-size: 11px;
@@ -211,18 +220,38 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
 .join button + button { border-left: 1px solid var(--edge); }
 .join button:hover:not(.on) { background: var(--hover); }
 .join button.on { background: var(--fill); color: var(--fill-ink); }
-select, input {
+/* Every box in a row (column, condition, value) alike: the app's select/input look (1px edge, 1px blue focus
+   ring over it) at one height, with the same chevron at the right. */
+.pick { position: relative; display: flex; min-width: 0; }
+select, .rule :deep(.combo input) {
   width: 100%;
   min-width: 0;
-  padding: 4px 8px;
+  height: 28px;
+  padding: 0 24px 0 8px;
   border: 1px solid var(--edge);
   border-radius: 0;
   background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  appearance: none;
 }
-input { padding: 5px 8px; }
-.rule :deep(input) { padding-right: 22px; }
-input:focus, select:focus-visible { border-color: var(--blue); outline: 1px solid var(--blue); outline-offset: -2px; }
-.rule.idle :deep(input) { border-style: dashed; }
+.rule :deep(.combo input::placeholder) { color: var(--muted); opacity: 1; }
+select:focus, .rule :deep(.combo input:focus) { outline: 1px solid var(--blue); outline-offset: -1px; }
+/* The selects' arrow is centred where the value box's list button centres its own (see ComboBox): 12px from the right. */
+.arrow {
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  font-size: 14px;
+  translate: 0 -50%;
+  pointer-events: none;
+}
+.rule :deep(.combo-toggle) { right: 1px; width: 22px; color: var(--ink); font-size: 14px; }
+/* The value's suggestions are only fetched when its list opens, so its button starts disabled: it looks like the
+   others and lets a click through to the box, which opens the list. */
+.rule :deep(.combo-toggle:disabled) { opacity: 1; pointer-events: none; }
+/* A rule still waiting for its value filters nothing: its value box has a softer edge until one is typed. */
+.rule.idle :deep(.combo input:not(:focus)) { border-color: color-mix(in srgb, var(--edge) 45%, var(--surface)); }
 .remove {
   display: grid;
   place-items: center;

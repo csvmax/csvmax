@@ -180,7 +180,7 @@ function toggle() {
       @mousedown.prevent
       @click="toggle"
     >
-      <span class="caret" />
+      <slot name="arrow"><span class="caret" /></slot>
     </button>
     <ul
       v-show="open && shown.length"
