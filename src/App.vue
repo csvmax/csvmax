@@ -1582,7 +1582,8 @@ button.more-item .changed::before { content: ''; display: inline-block; width: 7
 .rows { display: flex; align-items: center; border: 1px solid var(--edge); margin-right: 4px; }
 .rows button { display: grid; place-items: center; min-width: 30px; height: 26px; padding: 0 7px; }
 .rows button + button { border-left: 1px solid var(--line); }
-.rows button.on { background: var(--fill); color: var(--fill-ink); }
+/* :hover too, so the toolbar's button hover (.bar/.tb button:hover) doesn't win over the selected look. */
+.rows button.on, .rows button.on:hover { background: var(--fill); color: var(--fill-ink); }
 .rows .icon { font-size: 15px; }
 .rows .size { font-size: 12px; font-weight: 600; line-height: 1; }
 /* A row of text lines, as many as the height shows: one bar, a short stack, a tall one. */
