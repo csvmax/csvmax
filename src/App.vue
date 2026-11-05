@@ -25,6 +25,9 @@ import { Icon } from './icons.js'
 // Loaded with its SQL engine the first time it opens.
 const SqlDialog = defineAsyncComponent(() => import('./components/SqlDialog.vue'))
 
+// The local file (not one from the server): its text, name, whether it came as CSVY and its view (VIEW_KEY), shared
+// by every browser tab as the one to show at the root URL. A tab with a server file open never writes them: its
+// file is in its URL (/f/<key>, see Server files below).
 const TEXT_KEY = 'csvhaus:text'
 const NAME_KEY = 'csvhaus:name'
 const HEADER_KEY = 'csvhaus:header'
@@ -38,9 +41,10 @@ const CSVY_KEY = 'csvhaus:csvy'
 // How the open file is being looked at: filters, the sort, each column's field type (formula columns too), hidden, sized, frozen and summarized columns, dismissed type suggestions, and its SQL reports.
 // Opening another file starts afresh (a CSVY file brings its own); text sizes and row height carry over.
 const VIEW_KEY = 'csvhaus:view'
-// The key of the file open from the server (see Server files below); its text isn't kept here, it is fetched again.
-const SERVER_FILE_KEY = 'csvhaus:server-file'
-// The tab last used on any file: a file with no tab of its own opens on it.
+// In sessionStorage (this browser tab only): server files created here with New file… and not saved yet, which
+// a reload of their URL opens empty again instead of saying they are missing.
+const NEW_FILES_KEY = 'csvhaus:new-server-files'
+// The tab last used on any file, in any browser tab: a file with no tab of its own opens on it.
 const TAB_KEY = 'csvhaus:tab'
 const TABS = ['table', 'gallery', 'text']
 // Run SQL's one last query, before SQL reports: moved into the open file's reports on first load, then removed.
@@ -78,9 +82,20 @@ const save = (key, value) => {
   }
 }
 
-const serverKey = ref((server.connection.value && load(SERVER_FILE_KEY)) || '')
-const text = ref((!serverKey.value && load(TEXT_KEY)) || '')
-const name = ref(load(NAME_KEY) || '')
+// The page URL's server file and tab (?view=gallery or text; none for Table), or null at the root URL.
+const urlFile = (() => {
+  const key = server.keyFromPath(location.pathname)
+  const view = new URLSearchParams(location.search).get('view')
+  return key === null ? null : { key, tab: TABS.includes(view) ? view : 'table' }
+})()
+// The key of the server file open in this browser tab; its text isn't kept, a reload fetches it again.
+const serverKey = ref('')
+// The URL's server file while it waits to open: until the browser is connected, or after it couldn't be read.
+const pendingKey = ref(urlFile?.key ?? '')
+// A local file shows here: not a server file, nor one waiting to open.
+const local = computed(() => !serverKey.value && !pendingKey.value)
+const text = ref((!urlFile && load(TEXT_KEY)) || '')
+const name = ref((!urlFile && load(NAME_KEY)) || '')
 const header = ref(load(HEADER_KEY) !== 'false')
 const storedDelimiter = load(DELIMITER_KEY)
 const delimiter = ref(DELIMITERS.some((d) => d.value === storedDelimiter) ? storedDelimiter : '')
@@ -94,7 +109,7 @@ const galleryZoom = ref(storedZoom(GALLERY_ZOOM_KEY) ?? tableZoom.value)
 save(GALLERY_ZOOM_KEY, String(galleryZoom.value))
 const storedLines = Number(load(LINES_KEY))
 const lines = ref(ROW_HEIGHTS.some((r) => r.lines === storedLines) ? storedLines : 1)
-const csvy = ref(load(CSVY_KEY) === 'true')
+const csvy = ref(!urlFile && load(CSVY_KEY) === 'true')
 
 function loadView() {
   try {
@@ -152,8 +167,8 @@ function validView(v) {
     },
   }
 }
-const savedView = loadView()
-{
+const savedView = urlFile ? validView(null) : loadView()
+if (!urlFile) {
   const legacy = load(LEGACY_SQL_KEY)
   if (legacy !== null) {
     if (legacy.trim() && !savedView.reports?.length) savedView.reports = [{ title: 'Untitled report', query: legacy }]
@@ -174,7 +189,8 @@ function tabFor(view) {
   const t = view.tab ?? (TABS.includes(last) ? last : 'table')
   return t === 'gallery' && !view.gallery?.on ? 'table' : t
 }
-const tab = ref(tabFor(savedView))
+// A server file's URL says its tab once it opens; until then, the Table tab's page says what it waits for.
+const tab = ref(urlFile ? 'table' : tabFor(savedView))
 // The open file's Gallery view settings (see validView).
 const NO_GALLERY = { on: false, title: null, fields: null, main: null, size: 'medium' }
 const gallery = ref(savedView.gallery ?? NO_GALLERY)
@@ -261,8 +277,9 @@ function applyText() {
 }
 
 function persist() {
+  if (!local.value) return
   try {
-    if (serverKey.value || text.value.length > MAX_STORED) localStorage.removeItem(TEXT_KEY)
+    if (text.value.length > MAX_STORED) localStorage.removeItem(TEXT_KEY)
     else localStorage.setItem(TEXT_KEY, text.value)
   } catch {}
   save(NAME_KEY, name.value)
@@ -316,8 +333,8 @@ function saveView() {
     gallery: { ...gallery.value },
     tab: tab.value,
   }
-  save(VIEW_KEY, JSON.stringify(viewState.value))
-  if (serverKey.value && !server.isCsvy(serverKey.value)) server.saveServerView(serverKey.value, viewState.value)
+  if (local.value) save(VIEW_KEY, JSON.stringify(viewState.value))
+  else if (serverKey.value && !server.isCsvy(serverKey.value)) server.saveServerView(serverKey.value, viewState.value)
 }
 watch([filter, rules, reports, gallery], saveView, { deep: true })
 watch(tab, (t) => {
@@ -364,9 +381,10 @@ function onView(view) {
 /**
  * Replace everything with a newly opened or pasted document. Its front matter, when it is CSVY,
  * brings the view and settings back; without one the view starts afresh, or as view (a server CSV file's).
- * csvy marks it CSVY even without front matter (an empty server .csvy file); keepTab stays on the Text tab.
+ * csvy marks it CSVY even without front matter (an empty server .csvy file); keepTab stays on the tab shown, and
+ * tab opens on that one instead of the file's own (Gallery turns its Gallery view on).
  */
-async function loadText(content, fileName = '', { view: fallback = null, csvy: asCsvy = false, keepTab = false } = {}) {
+async function loadText(content, fileName = '', { view: fallback = null, csvy: asCsvy = false, keepTab = false, tab: asked = null } = {}) {
   content = content.replace(/^﻿/, '')
   const front = splitFrontMatter(content)
   let restored = null
@@ -385,14 +403,16 @@ async function loadText(content, fileName = '', { view: fallback = null, csvy: a
   name.value = fileName
   edited.value = false
   csvy.value = !!front || asCsvy
-  save(CSVY_KEY, String(csvy.value))
+  if (local.value) save(CSVY_KEY, String(csvy.value))
   const view = validView(restored ? restored.view : fallback)
   if (restored) restoreSettings(restored.settings)
   filter.value = view.filter ?? ''
   rules.value = []
   reports.value = view.reports ?? []
   gallery.value = view.gallery ?? NO_GALLERY
-  if (!keepTab) tab.value = tabFor(view)
+  if (asked === 'gallery') gallery.value = { ...gallery.value, on: true }
+  if (asked) tab.value = asked
+  else if (!keepTab) tab.value = tabFor(view)
   sqlReport.value = null
   savedRules = view.rules ?? null
   columnView = view.columns ?? {}
@@ -714,9 +734,12 @@ function showTab(next) {
 
 // --- Server files --------------------------------------------------------
 // A file opened from (or saved to) the user's server, see server.js, is saved back as it changes: a CSV file as
-// its text, a CSVY file as front matter and text, so its view saves too. Before each save, and when the page
-// gets the focus back, the server's copy is checked; a newer one is loaded, or, with unsaved edits here, the
-// user picks which stays. Its text isn't kept in localStorage: a reload fetches it again.
+// its text, a CSVY file as front matter and text, so its view saves too. Its text isn't kept in localStorage: the
+// page URL names it (/f/<key>, plus ?view= for the Gallery or Text tab), so each browser tab has its own file and a
+// reload fetches it again. Opening a file or switching tabs replaces the URL; it never adds a history entry.
+// Before each save, and when the page gets the focus back, the server's list says whether its copy changed since
+// this tab loaded or saved it (by size and time, nothing downloaded): with unsaved edits here, autosave stops
+// and the user picks which version stays; without, the newer one loads.
 
 const SAVE_DELAY = 1200
 // 'new' (on the server only from its first save), 'saved', 'saving' (a change on its way), 'error' (saveError says why).
@@ -728,15 +751,18 @@ const serverNote = ref('')
 const copyKey = ref('')
 // What the page is blocked for while a server file opens or a newer version loads; '' when it isn't.
 const busy = ref('')
-// { entry, content } of the server's version while asking whether to keep it or the edits here.
+// The server's { key, size, uploaded } while asking which version stays; autosave waits meanwhile.
 const conflict = shallowRef(null)
-// Which dialog is open: the Open file one, and 'new', 'save' or 'copy' for the server path one.
+// Which dialog is open: the Open file one (with a note on why it opened, openNote), and 'new', 'save', 'copy' or
+// 'fork' (Save mine as a copy, from the conflict) for the server path one.
 const openDialog = ref(false)
+const openNote = ref('')
 const pathDialog = ref('')
-// The server's { size, uploaded } and text as last loaded or saved, and what was last loaded or saved (baseline):
-// there are unsaved edits when the file as it would be saved now differs from it.
+// The Connect to your server button, opened for a link to a server file while not connected.
+const connectButton = ref(null)
+// The server's { size, uploaded } as last loaded or saved (null while the file isn't on it), and the file as
+// last loaded or saved (baseline): there are unsaved edits when the file as it would be saved now differs from it.
 let remote = null
-let remoteText = null
 let baseline = null
 // While a file loads, the view it brings in isn't a change.
 let settling = false
@@ -751,6 +777,29 @@ const saveLabel = computed(
     ({ new: 'New · saves with the first edit', saved: 'Saved', saving: 'Saving…' })[saveState.value] ??
     `Not saved: ${saveError.value}`
 )
+
+// The page URL follows the open server file and its tab; a local file has the root URL. A URL whose file waits
+// to open stays as it is.
+watch([serverKey, pendingKey, tab], ([key, pending, t]) => {
+  if (pending) return
+  const url = key ? `${server.pagePath(key)}${t === 'table' ? '' : `?view=${t}`}` : '/'
+  if (url !== location.pathname + location.search) history.replaceState(history.state, '', url)
+})
+
+// Server files this browser tab created with New file… (sessionStorage, see NEW_FILES_KEY).
+function newFiles() {
+  try {
+    const keys = JSON.parse(sessionStorage.getItem(NEW_FILES_KEY))
+    return Array.isArray(keys) ? keys : []
+  } catch {
+    return []
+  }
+}
+function addNewFile(key) {
+  try {
+    sessionStorage.setItem(NEW_FILES_KEY, JSON.stringify([...newFiles().filter((k) => k !== key), key]))
+  } catch {}
+}
 
 /** The open server file as it would be saved now. */
 async function body() {
@@ -774,22 +823,21 @@ watch(meta, (m) => {
   }
 })
 
-/** { entry, content } when the server's copy is no longer the one last loaded or saved, else null. */
+/**
+ * The server's entry for key when it isn't the one this tab last loaded or saved, else null. Only the list is read:
+ * its size and time are compared, never the text, so the check costs the same for any size of file. A file that
+ * is gone from the server isn't a change: the next save puts it back.
+ */
 async function serverChange(key) {
   const entry = (await server.listFiles()).find((f) => f.key === key)
   if (!entry || (remote && entry.size === remote.size && entry.uploaded === remote.uploaded)) return null
-  const content = await server.readFile(key)
-  if (content === remoteText) {
-    remote = entry
-    return null
-  }
-  return { entry, content }
+  return entry
 }
 
 /** Save the open server file if it changed, unless the server's copy changed too: then ask. */
 function saveNow() {
   clearTimeout(saveTimer)
-  if (!serverKey.value) return
+  if (!serverKey.value || conflict.value) return
   if (saving) return saving
   const key = serverKey.value
   saving = (async () => {
@@ -799,16 +847,11 @@ function saveNow() {
       saveState.value = 'saving'
       const change = await serverChange(key)
       if (key !== serverKey.value) return
-      if (change) {
-        saveState.value = 'error'
-        saveError.value = 'the server’s copy changed too'
-        conflict.value = change
-        return
-      }
+      if (change) return ask(change)
       const info = await server.writeFile(key, b)
       if (key !== serverKey.value) return
       remote = info
-      remoteText = baseline = b
+      baseline = b
       saveError.value = ''
       if ((await body()) === b) saveState.value = 'saved'
       else changed()
@@ -823,16 +866,32 @@ function saveNow() {
   return saving
 }
 
-/** Show a server file's content as the open file; entry is null for one not on the server yet. */
-async function applyServer(key, content, entry, keepTab = false) {
+/** Stop saving and ask which version stays: the server's (entry) or the one here. */
+function ask(entry) {
+  clearTimeout(saveTimer)
+  saveState.value = 'error'
+  saveError.value = 'changed elsewhere'
+  conflict.value = entry
+}
+
+/**
+ * Show a server file's content as the open file; entry is null for one not on the server yet. keepTab stays on the
+ * tab shown, tab opens on that one (see loadText).
+ */
+async function applyServer(key, content, entry, { keepTab = false, tab: asked = null } = {}) {
   clearTimeout(saveTimer)
   settling = true
+  pendingKey.value = ''
   serverKey.value = key
-  save(SERVER_FILE_KEY, key)
+  conflict.value = null
   const csvyFile = server.isCsvy(key)
-  await loadText(content, key.split('/').at(-1), { view: csvyFile ? null : server.serverView(key), csvy: csvyFile, keepTab })
+  await loadText(content, key.split('/').at(-1), {
+    view: csvyFile ? null : server.serverView(key),
+    csvy: csvyFile,
+    keepTab,
+    tab: asked,
+  })
   remote = entry
-  remoteText = entry ? content : null
   // The table settles the view it was given (widths, a sort) as it builds: that isn't an edit.
   await nextTick()
   await new Promise((r) => setTimeout(r, 300))
@@ -843,12 +902,12 @@ async function applyServer(key, content, entry, keepTab = false) {
   saveError.value = ''
 }
 
-/** Back to a local file: nothing saves to the server any more. */
+/** Back to a local file: nothing saves to the server any more, and the URL is the root again. */
 function detach() {
   clearTimeout(saveTimer)
   serverKey.value = ''
-  save(SERVER_FILE_KEY, '')
-  remote = remoteText = baseline = null
+  pendingKey.value = ''
+  remote = baseline = null
   conflict.value = null
   saveState.value = 'saved'
   saveError.value = ''
@@ -862,15 +921,22 @@ async function leaveServerFile() {
   return confirm(`${serverKey.value} has changes that aren’t saved to the server. Leave them?`)
 }
 
+/** The server file key, read now; one missing from the server opens empty when this tab created it (New file…). */
+async function fetchServerFile(key) {
+  // The list first: the text read after it is never older than the entry.
+  const entry = (await server.listFiles()).find((f) => f.key === key) ?? null
+  if (!entry && !newFiles().includes(key)) return null
+  return { entry, content: entry ? await server.readFile(key) : '' }
+}
+
 async function openServerFile(key) {
   if (!(await leaveServerFile())) return
   busy.value = `Opening ${key}…`
   try {
-    // The list first: the text read after it is never older than the entry.
-    const entry = (await server.listFiles()).find((f) => f.key === key) ?? null
-    const content = await server.readFile(key)
+    const file = await fetchServerFile(key)
+    if (!file) throw new server.ServerError('not found on the server')
     server.addRecent(key)
-    await applyServer(key, content, entry)
+    await applyServer(key, file.content, file.entry)
   } catch (e) {
     parseError.value = `Couldn’t open ${key} from ${server.host.value}: ${e.message}.`
   } finally {
@@ -878,25 +944,45 @@ async function openServerFile(key) {
   }
 }
 
-/** After a reload: the server file that was open, fetched again (one never saved comes back empty). */
-async function reopenServerFile() {
-  const key = serverKey.value
-  busy.value = `Opening ${key} from ${server.host.value}…`
+/**
+ * The page URL's file (a link or a reload), once connected, on the URL's tab. One that isn't on the server says so
+ * in the Open file dialog; when it can't be read, the URL stays, to try again with a reload.
+ */
+async function openUrlFile() {
+  const key = pendingKey.value
+  const where = server.host.value
+  busy.value = `Opening ${key} from ${where}…`
   try {
-    const entry = (await server.listFiles()).find((f) => f.key === key) ?? null
-    await applyServer(key, entry ? await server.readFile(key) : '', entry)
+    const file = server.isTable(key) && !server.keyProblem(key) ? await fetchServerFile(key) : null
+    if (!file) {
+      pendingKey.value = ''
+      openNote.value = server.isTable(key)
+        ? `${key} isn’t on ${where}. Pick another file, or check the link.`
+        : `The link names ${key}, which isn’t a CSV or CSVY file. Pick a file to open.`
+      openDialog.value = true
+      return
+    }
+    server.addRecent(key)
+    await applyServer(key, file.content, file.entry, { tab: urlFile.tab })
   } catch (e) {
-    detach()
-    parseError.value = `Couldn’t reopen ${key} from ${server.host.value}: ${e.message}. Open it again from Open file….`
+    parseError.value = `Couldn’t open ${key} from ${where}: ${e.message}. Reload the page to try again.`
   } finally {
     busy.value = ''
   }
 }
+watch(server.connection, (c) => c && pendingKey.value && openUrlFile())
 
-async function pull(change) {
+/** The server's version, read now, in place of the one here; the tab stays. */
+async function pull() {
+  const key = serverKey.value
   busy.value = 'Loading the server’s newer version…'
   try {
-    await applyServer(serverKey.value, change.content, change.entry, true)
+    const entry = (await server.listFiles()).find((f) => f.key === key) ?? null
+    await applyServer(key, entry ? await server.readFile(key) : '', entry, { keepTab: true })
+  } catch (e) {
+    saveState.value = 'error'
+    saveError.value = `couldn’t load the server’s version (${e.message})`
+    return
   } finally {
     busy.value = ''
   }
@@ -917,31 +1003,33 @@ async function checkServer() {
     return // Offline or refused: the next save says so.
   }
   if (!change || key !== serverKey.value || conflict.value) return
-  if ((await body()) !== baseline) {
-    clearTimeout(saveTimer)
-    saveState.value = 'error'
-    saveError.value = 'the server’s copy changed too'
-    conflict.value = change
-  } else await pull(change)
+  if ((await body()) !== baseline) ask(change)
+  else await pull()
 }
 
-// The server's version is now known: it is overwritten by this save or a retry, and only a later one asks again.
+// The conflict's three ways out. Overwrite with mine: the server's version is now the one this save goes over;
+// only a later change there asks again.
 function keepMine() {
-  remote = conflict.value.entry
-  remoteText = conflict.value.content
+  remote = conflict.value
   conflict.value = null
   saveNow()
 }
 function loadTheirs() {
-  const change = conflict.value
   conflict.value = null
-  pull(change)
+  pull()
+}
+// Save mine as a copy: the path dialog (the conflict comes back when it is cancelled); the copy then is the file
+// open here, and the server's version stays as it is.
+async function saveFork(key, asCsvy) {
+  await saveToServer(key, asCsvy)
+  conflict.value = null
 }
 
 // The format is in the key's extension.
 async function createServerFile(key) {
   if (!(await leaveServerFile())) return
   server.addRecent(key)
+  addNewFile(key)
   await applyServer(key, '', null)
 }
 
@@ -952,18 +1040,15 @@ async function saveToServer(key, asCsvy) {
   const info = await server.writeFile(key, b)
   clearTimeout(saveTimer)
   serverKey.value = key
-  save(SERVER_FILE_KEY, key)
   name.value = key.split('/').at(-1)
   csvy.value = asCsvy
-  save(CSVY_KEY, String(asCsvy))
   remote = info
-  remoteText = baseline = b
+  baseline = b
   lastMeta = JSON.stringify(meta.value)
   saveState.value = 'saved'
   saveError.value = ''
   server.addRecent(key)
   saveView()
-  persist()
 }
 
 /** Save a copy to server…: upload the open server file as it is now to key, as CSV or CSVY; this one stays open. */
@@ -982,19 +1067,27 @@ async function openCopy() {
   await openServerFile(key)
 }
 
-/** Disconnect: forget the server, and close a file open from it. */
+/** The local file, as the root URL shows it. */
+const openLocal = () =>
+  loadText(load(TEXT_KEY) || '', load(NAME_KEY) || '', { view: loadView(), csvy: load(CSVY_KEY) === 'true' })
+
+/** Disconnect: forget the server; a file open from it (or waiting to) closes, and the local file is back. */
 async function disconnectServer() {
-  if (serverKey.value) {
-    if (!(await leaveServerFile())) return
-    detach()
-    await loadText('', '')
-  }
+  if (!(await leaveServerFile())) return
+  const away = !local.value
   server.disconnect()
+  if (!away) return
+  detach()
+  await openLocal()
 }
 
 function openPicker() {
   if (server.connection.value) openDialog.value = true
   else fileInput.value.click()
+}
+function closeOpenDialog() {
+  openDialog.value = false
+  openNote.value = ''
 }
 
 const onFocus = () => checkServer()
@@ -1050,9 +1143,12 @@ onUnmounted(() => {
   removeEventListener('beforeunload', onBeforeUnload)
 })
 
-// Restore whatever was open last time.
+// What this tab shows: the URL's server file (once connected), else the last local file; while connected the
+// root URL opens the Open file dialog over it.
 applyText()
-if (serverKey.value) reopenServerFile()
+if (pendingKey.value && server.connection.value) openUrlFile()
+else if (pendingKey.value) onMounted(() => connectButton.value.show())
+else if (server.connection.value) openDialog.value = true
 </script>
 
 <template>
@@ -1329,6 +1425,14 @@ if (serverKey.value) reopenServerFile()
             <button @click="showTab('text')">Type in the Text tab</button>
           </div>
         </div>
+        <div v-else-if="pendingKey && !server.connection.value" class="empty">
+          <p class="lead">Connect to your server to open <span class="mono">{{ pendingKey }}</span>.</p>
+          <p>The link names a file on your server. Once connected, it opens here.</p>
+          <div class="actions">
+            <button class="primary" @click="connectButton.show()">Connect to your server…</button>
+            <button @click="detach(), openLocal()">Open the local file instead</button>
+          </div>
+        </div>
         <div v-else-if="!doc" class="empty">
           <p class="lead">Open a CSV file to view and edit it.</p>
           <p>Drop a file anywhere on the page, open one, or paste CSV text.</p>
@@ -1368,7 +1472,7 @@ if (serverKey.value) reopenServerFile()
       <div class="spacer" />
       <span v-if="doc && tab === 'table'" class="hint">Double-click or Enter to edit · Right-click for rows and columns</span>
       <span v-else-if="doc && tab === 'gallery'" class="hint">Click a card to open it · {{ sort ? 'Clear the sort to drag cards' : 'Drag to reorder' }}</span>
-      <ServerConnect :inert="!!busy" @disconnect="disconnectServer" />
+      <ServerConnect ref="connectButton" :inert="!!busy" @disconnect="disconnectServer" />
     </footer>
 
     <SqlDialog
@@ -1388,23 +1492,31 @@ if (serverKey.value) reopenServerFile()
 
     <OpenDialog
       v-if="openDialog"
+      :note="openNote"
       @open-server="openServerFile"
       @new="pathDialog = 'new'"
       @pick-local="fileInput.click()"
       @drop-local="openFile"
       @paste="pasteDocument"
-      @close="openDialog = false"
+      @close="closeOpenDialog"
     />
     <ServerPathDialog
       v-if="pathDialog"
       :mode="pathDialog"
       :name="pathDialog === 'save' ? name.replace(/\.[^.]*$/, '') || 'data' : ''"
       :csvy="pathDialog === 'save' && csvy"
-      :current="pathDialog === 'copy' ? serverKey : ''"
-      :action="{ save: saveToServer, copy: saveCopy, new: createServerFile }[pathDialog]"
+      :current="pathDialog === 'copy' || pathDialog === 'fork' ? serverKey : ''"
+      :action="{ save: saveToServer, copy: saveCopy, fork: saveFork, new: createServerFile }[pathDialog]"
       @close="pathDialog = ''"
     />
-    <ConflictDialog v-if="conflict" :name="serverKey" @keep="keepMine" @load="loadTheirs" />
+    <!-- Hidden while Save mine as a copy asks for a name; cancelling that brings it back. -->
+    <ConflictDialog
+      v-if="conflict && !pathDialog"
+      :name="serverKey"
+      @keep="keepMine"
+      @load="loadTheirs"
+      @fork="pathDialog = 'fork'"
+    />
 
     <input
       ref="fileInput"

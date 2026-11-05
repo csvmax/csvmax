@@ -484,12 +484,31 @@ diagram.
   and closing the page with unsaved changes asks first. The view of a server
   CSV file is kept in this browser per server and path, so reopening it brings
   the view back. Before each save, and whenever the page gets the focus back,
-  the server's copy is checked (`GET /`, its time and size, then its text): a
-  newer one is loaded, with editing blocked until it is in and a note saying
-  so; when there are unsaved edits here too, you pick "Keep mine (overwrite the
-  server)" or "Load the server's version". A reload fetches the open server
-  file again instead of keeping a copy in `localStorage`, so the 1 MB limit
-  below doesn't apply to it. While connected the Download menu has **Save to
+  the server's copy is checked with `GET /` alone: its size and time are
+  compared with the ones this tab last loaded or saved (nothing is downloaded,
+  so the check costs the same for any size of file). A newer one is loaded,
+  with editing blocked until it is in and a note saying so; when there are
+  unsaved edits here too, autosave pauses and you pick **Reload theirs**
+  (dropping your unsaved edits), **Overwrite with mine**, or **Save mine as a
+  copy…** (your version goes to a new file, which you go on editing; theirs
+  stays). This covers the same file open in two browser tabs as well as on
+  two devices.
+- **Server files have links**: the page URL holds the open server file's
+  path, `/f/<path>` with each folder and the name URL-encoded (for example
+  `/f/personal/books/books.csvy`), plus `?view=gallery` (or `?view=text`) when
+  the file is shown in that tab; Table has none. So each file has a link,
+  every browser tab has its own file, and a reload fetches the file again
+  instead of keeping a copy in `localStorage` (the 1 MB limit below doesn't
+  apply to it). The URL never holds the server's URL or token: a link opened
+  while not connected shows the Connect form and opens the file once
+  connected, on whatever server you connect to; a path that isn't on the
+  server says so in the Open file dialog. Opening a file, Save to server…,
+  Open the copy, Save mine as a copy and switching tabs replace the URL rather
+  than adding history entries. A file opened from the dialog opens on the tab
+  it was last viewed in, and the URL says so. The root URL shows the local
+  file as before; while connected it also opens the Open file dialog. Settings
+  such as header row, delimiter, text sizes and the last tab used are shared
+  by all tabs, as are recent files and server CSV files' views. While connected the Download menu has **Save to
   server…**: pick a folder, name and CSV or CSVY, and the open file is
   uploaded (overwriting an existing file only after asking) and autosaves
   there from then on. With a server file open it reads **Save a copy to
@@ -535,7 +554,10 @@ Any server with this API works; the URL is yours, csvhaus never has one built in
 - `GET <url>/<key>` returns a file's contents as they are (404 when missing).
 - `POST <url>/<key>` creates or overwrites a file with the request body and
   returns `{"key", "size", "uploaded"}`. Keys are paths: `a/b/c.csv` needs no
-  folders set up. Last write wins; there is no locking.
+  folders set up. Last write wins; there is no locking. csvhaus notices
+  changes from elsewhere by comparing `size` and `uploaded` from `GET /` with
+  the ones it last read or got back from its own `POST`, so both must give the
+  same values for an unchanged file.
 - Every request sends `Authorization: Bearer <token>`.
 - Text only: UTF-8 without null bytes, up to 10 MB (otherwise 415 or 413; an
   empty body is a 400). `mcp` is reserved. Errors are JSON `{"error": "..."}`.
@@ -612,7 +634,7 @@ src/
     ServerConnect.vue       the Connect to your server button and form, in the bottom-right corner; Disconnect
     OpenDialog.vue          the Open file dialog while connected: the server's file tree, search and recent files; local file
     ServerPathDialog.vue    New file, Save to server… and Save a copy: folder, name, CSV or CSVY, overwrite check
-    ConflictDialog.vue      a server file changed there and here: keep mine or load the server's version
+    ConflictDialog.vue      a server file changed there and here: reload theirs, overwrite with mine, or save mine as a copy
     FilterMenu.vue          the Filter dropdown: column conditions joined by AND / OR
     TextPane.vue            Text tab toolbar around the editor; CSV / YAML sub-tabs for CSVY
     SqlDialog.vue           the SQL report popup: title and save status, examples, editor and results with a divider, results filter, Download CSV, Copy as Markdown

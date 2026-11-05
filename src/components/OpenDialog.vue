@@ -4,6 +4,10 @@ import { host, listFiles, recentFiles, isTable, isCsvy } from '../server.js'
 import { Icon } from '../icons.js'
 import { NO_FILL } from '../pickers.js'
 
+defineProps({
+  // Why the dialog opened by itself, such as a link to a file that isn't on the server; '' for none.
+  note: { type: String, default: '' },
+})
 const emit = defineEmits(['open-server', 'new', 'pick-local', 'drop-local', 'paste', 'close'])
 
 const dialog = ref(null)
@@ -89,6 +93,7 @@ onMounted(() => {
   <dialog ref="dialog" class="open-dialog" aria-labelledby="open-title" @close="emit('close')" @pointerdown.self="dialog.close()">
     <div class="inner">
       <h2 id="open-title">Open file</h2>
+      <p v-if="note" class="error" role="alert"><span class="dot" />{{ note }}</p>
       <div class="tabs" role="tablist">
         <button role="tab" :aria-selected="tab === 'server'" :class="{ on: tab === 'server' }" @click="tab = 'server'">
           Work on a file from server

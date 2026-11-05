@@ -18,6 +18,11 @@ async function toggle() {
   await nextTick()
   root.value?.querySelector('.panel input, .panel button')?.focus()
 }
+/** Open the form (a link to a server file while not connected). */
+async function show() {
+  if (!open.value) await toggle()
+}
+defineExpose({ show })
 function close(refocus = false) {
   open.value = false
   if (refocus) root.value?.querySelector('.trigger')?.focus()

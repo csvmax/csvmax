@@ -62,6 +62,20 @@ export class ServerError extends Error {
 
 const encodeKey = (key) => key.split('/').map(encodeURIComponent).join('/')
 
+// The page's own URL for a server file: /f/<key>, each folder and the name encoded. Only the path, never the
+// server's URL or token: a link opens the file on whatever server the browser is connected to.
+export const pagePath = (key) => `/f/${encodeKey(key)}`
+/** The key in a page path made by pagePath, or null when the path isn't one. */
+export function keyFromPath(path) {
+  const m = path.match(/^\/f\/(.+)$/)
+  if (!m) return null
+  try {
+    return m[1].split('/').map(decodeURIComponent).join('/')
+  } catch {
+    return null
+  }
+}
+
 async function request(conn, key, init = {}) {
   let res
   try {

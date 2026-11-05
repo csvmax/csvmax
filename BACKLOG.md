@@ -59,6 +59,16 @@ Remove an item when it is fixed; add new ones as they come up.
   anyway; the page only warns, it can't save while closing.
 - No rename, move or delete of server files: the API has none.
 - Recent files and server CSV files' views are kept per browser.
+- The change check trusts the server's `size` and `uploaded`: a save from
+  elsewhere with the same size within the same timestamp isn't noticed, and a
+  server whose `GET /` reports a different `uploaded` than its `POST` returned
+  would ask on every save.
+- A link names only the path: opened on another server (or by someone
+  connected elsewhere) it opens that path there, or says it is missing.
+- A file made with New file… and not saved yet reopens empty on reload only in
+  the tab that made it; a link to it elsewhere says it is missing.
+- Disconnecting in one browser tab leaves the others connected until they
+  reload; connecting doesn't reach other tabs either.
 
 ## Toolbar
 

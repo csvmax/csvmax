@@ -5,13 +5,14 @@ import ComboBox from './ComboBox.vue'
 import { NO_FILL } from '../pickers.js'
 
 const props = defineProps({
-  // 'new' for New file (an existing key is refused), 'save' for Save to server… and 'copy' for Save a copy to server…
-  // (an existing key is overwritten after asking; a copy never goes over the open file, current).
+  // 'new' for New file (an existing key is refused), 'save' for Save to server…, 'copy' for Save a copy to server…
+  // and 'fork' for Save mine as a copy, when the server's copy changed too (an existing key is overwritten after
+  // asking; a copy never goes over the open file, current).
   mode: { type: String, default: 'new' },
   // The name to start from, without its extension, and whether CSVY is picked at first.
   name: { type: String, default: '' },
   csvy: Boolean,
-  // Save a copy: the open server file's key. The copy starts in its folder as "<name> copy", in its format.
+  // Save a copy and fork: the open server file's key. The copy starts in its folder as "<name> copy", in its format.
   current: { type: String, default: '' },
   // async (key, csvy): creates or uploads the file; what it throws shows in the dialog.
   action: { type: Function, required: true },
@@ -74,7 +75,7 @@ onMounted(async () => {
 <template>
   <dialog ref="dialog" class="path-dialog" aria-labelledby="path-title" @close="emit('close')" @pointerdown.self="dialog.close()">
     <form @submit.prevent="submit">
-      <h2 id="path-title">{{ { new: 'New file on the server', save: 'Save to server', copy: 'Save a copy to server' }[mode] }}</h2>
+      <h2 id="path-title">{{ { new: 'New file on the server', save: 'Save to server', copy: 'Save a copy to server', fork: 'Save mine as a copy' }[mode] }}</h2>
       <div class="field">
         <label for="path-folder">Folder</label>
         <ComboBox
@@ -112,11 +113,12 @@ onMounted(async () => {
       <p v-if="error" class="error" role="alert"><span class="dot" />{{ error }}</p>
       <p v-if="mode === 'new'" class="note">The file starts empty. It is created on the server with your first edit, and saves there as you edit.</p>
       <p v-else-if="mode === 'copy'" class="note">The copy is uploaded as this file is now. You keep editing {{ current }}.</p>
+      <p v-else-if="mode === 'fork'" class="note">Your version is uploaded as the copy, and you go on editing the copy. {{ current }} stays as it was saved elsewhere.</p>
       <p v-else class="note">From now on this file saves to the server as you edit.</p>
       <div class="actions">
         <button type="button" @click="dialog.close()">Cancel</button>
         <button type="submit" class="primary" :disabled="busy">
-          {{ confirming ? 'Overwrite' : { new: 'Create', save: 'Save to server', copy: 'Save copy' }[mode] }}
+          {{ confirming ? 'Overwrite' : { new: 'Create', save: 'Save to server', copy: 'Save copy', fork: 'Save copy' }[mode] }}
         </button>
       </div>
     </form>
