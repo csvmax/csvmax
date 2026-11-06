@@ -209,6 +209,10 @@ export function run(query, rows, names = [], tables = []) {
   checkColumns(statements, names, tables.flatMap((t) => t.names))
   useOwnMinMax(statements)
   db.tables.data.data = rows
+  // AlaSQL keeps the indexes it builds for a JOIN or WHERE x = … on the table and reuses them while the
+  // table isn't marked changed, which setting its rows doesn't do: a later run would join the rows of an
+  // earlier one (before an edit, or another file's).
+  db.tables.data.indices = {}
   for (const t of tables) {
     db.exec(`CREATE TABLE ${t.table}`)
     db.tables[t.table].data = t.rows

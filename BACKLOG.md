@@ -5,6 +5,10 @@ Remove an item when it is fixed; add new ones as they come up.
 
 ## SQL reports
 
+- The "wrong result until scrolled" report (Страны авторов in books.csvy)
+  didn't reproduce: every first run on a fresh open gave the full JOIN. A
+  stale AlaSQL join index on `data` was fixed meanwhile (`run` in `sql.js`);
+  it gave wrong JOINs only with the open file on the joined side.
 - A column named like an AlaSQL keyword (`Total`, `Value`, `Count`…) has to be
   bracketed (`[Total]`); bare, it is a parse error that doesn't say so.
 - The unknown-column check treats any alias (`AS x`) anywhere in the query as
