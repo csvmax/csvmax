@@ -49,7 +49,9 @@ diagram.
   fields keep their space, longer values are cut off), and **+ New card** at
   the end is a card's size. Only the cards in view
   are drawn, so tens of thousands of rows scroll smoothly. The Gallery tab has
-  its own toolbar: Open file, Undo / Redo, **Customize cards** (the title,
+  its own toolbar: Open file, Undo / Redo, **+ New card** (a split button:
+  the main part adds a card at the end, Shift-click at the beginning, and ▾
+  offers Add to end and Add to beginning), **Customize cards** (the title,
   which fields cards show and their order, by dragging the grips, and one
   Markdown column as an opened card's main content) and Filter on the left;
   the Sorted by chip, the quick filter, **Card size** (S, M or L: Small,
@@ -62,7 +64,10 @@ diagram.
   swipe scrolls, a tap opens it). Dragging is off while sorted, and with a
   filter on, rows it hides keep their places. Right-click a card for Open,
   **Duplicate card** (a copy just below it, opened) and **Delete card**.
-  **+ New card** adds an empty row at the end of the file and opens it.
+  **+ New card**, in the toolbar or the tile after the last card, adds an
+  empty row at the end of the file (or, from the toolbar, at the beginning)
+  and opens it; with a sort or filter on it shows last (or first) until its
+  editing is done. One ⌘Z takes it out.
 - **Card popup**: click a card to see every field, larger; ← and → go to the
   previous and next card, Esc closes. Click a value to edit it with the
   table's own editors (date and time pickers, chips with their dictionary,
@@ -119,8 +124,10 @@ diagram.
   then selected. **+ Add row**, always there under the rows and above the
   summary row, adds an empty row at the end of the file and starts editing its
   first visible cell; with a sort or filter on, the row stays at the bottom
-  until that first edit is done, then sorts and filters like any other. Each is
-  one step ⌘Z undoes.
+  until that first edit is done, then sorts and filters like any other. Hold
+  Shift and it reads **+ Add row to top**: Shift-click (or Shift+Enter on it)
+  adds the row as the file's first, scrolls up and edits it, kept at the top
+  the same way (on touch, use Insert above). Each is one step ⌘Z undoes.
 - **Tick rows** with the checkbox next to the row number (it shows on hover).
   Shift-click ticks or unticks every row in between, and the box above the row
   numbers ticks all shown rows, or clears them. Right-click a ticked row to
@@ -620,11 +627,13 @@ src/
   markdown.js               Markdown cells: marked's tokens built into safe DOM nodes, plain text for SVG (lazy)
   formula.js                formula columns: Jexl + Formula.js, column references, results and their types (lazy)
   theme.js                  light/dark toggle, persisted
+  shift.js                  whether Shift is held, for controls that relabel with it
   style.css                 CSS-variable palette for both themes
   table.css                 Tabulator restyled with that palette
   components/
     CsvTable.vue            the Tabulator table: editors, chips, Markdown, typed and formula columns, invalid cells, menus, rename, move, freeze, filter, zoom, visibility, row ticks and drag; the gallery's way in
     GalleryView.vue         the Gallery tab: cards, card drag, + New card, ⌘Z
+    NewCardButton.vue       the Gallery toolbar's + New card split button (end, beginning)
     CardPopup.vue           an opened card: every field, edited with the table's editors; ← / →; the Markdown reader
     CustomizeCards.vue      Customize cards (Gallery toolbar): title, fields and their order, main content
     FieldDialog.vue         the Field settings dialog: name, types by group in a sidebar, the type's settings, Data ⇄ Formula confirmation

@@ -13,6 +13,7 @@ import ConflictDialog from './components/ConflictDialog.vue'
 import MoreMenu from './components/MoreMenu.vue'
 import GalleryView from './components/GalleryView.vue'
 import CustomizeCards from './components/CustomizeCards.vue'
+import NewCardButton from './components/NewCardButton.vue'
 import { DELIMITERS, delimiterName, parse, serialize, columnNames, guessHeader } from './csv.js'
 import { samplesOf } from './prompts.js'
 import { theme, toggleTheme } from './theme.js'
@@ -250,6 +251,7 @@ watch(columns, (cols) => {
 })
 
 const table = ref(null)
+const galleryView = ref(null)
 const fileInput = ref(null)
 
 const summary = computed(() => {
@@ -366,8 +368,6 @@ function setGallery(on) {
   else if (tab.value === 'gallery') showTab('table')
 }
 const updateGallery = (patch) => (gallery.value = { ...gallery.value, ...patch })
-const inGallery = computed(() => tab.value === 'gallery')
-const cardSize = computed(() => gallery.value.size ?? 'medium')
 /** Header row was toggled and columns took new names ([old, new] pairs): cards keep showing the same columns. */
 function onRenamed(pairs) {
   const renames = new Map(pairs)
@@ -375,6 +375,8 @@ function onRenamed(pairs) {
   const g = gallery.value
   updateGallery({ title: g.title === null ? null : to(g.title), main: g.main === null ? null : to(g.main), fields: g.fields?.map(to) ?? null })
 }
+const inGallery = computed(() => tab.value === 'gallery')
+const cardSize = computed(() => gallery.value.size ?? 'medium')
 const cardWidth = computed(() => CARD_SIZES.find((c) => c.id === cardSize.value).width)
 // Customize cards, opened from its toolbar button.
 const customizing = ref(false)
@@ -632,7 +634,7 @@ const settingsNote = computed(() =>
 // size, and come back when there is room again. The Gallery tab has fewer items, and shows "⋯ More" only for them.
 const OVERFLOW = {
   table: ['review', 'reports', 'filter', 'columns', 'copy', 'download', 'rows', 'zoom'],
-  gallery: ['filter', 'customize', 'cards', 'zoom'],
+  gallery: ['filter', 'customize', 'newcard', 'cards', 'zoom'],
 }
 const overflow = computed(() => OVERFLOW[inGallery.value ? 'gallery' : 'table'])
 const bar = ref(null)
@@ -1228,6 +1230,11 @@ else if (server.connection.value) openDialog.value = true
             />
           </div>
         </Teleport>
+        <Teleport v-if="inGallery" defer to="#toolbar-overflow" :disabled="!moved.has('newcard')">
+          <div class="tb" :class="{ 'in-menu': moved.has('newcard') }">
+            <NewCardButton :disabled="!doc" @add="(top) => galleryView?.addCard(top)" />
+          </div>
+        </Teleport>
         <Teleport v-if="inGallery" defer to="#toolbar-overflow" :disabled="!moved.has('customize')">
           <div class="tb customize-at" :class="{ 'in-menu': moved.has('customize') }">
             <button
@@ -1414,14 +1421,15 @@ else if (server.connection.value) openDialog.value = true
           @columns="columns = $event"
           @suggestions="suggestionCount = $event"
           @view="onView"
+          @renamed="onRenamed"
           @rows="galleryTick++"
         />
         <GalleryView
           v-if="tab === 'gallery' && doc && table"
+          ref="galleryView"
           :api="table.gallery"
           :tick="galleryTick"
           :settings="cardSettings"
-          @renamed="onRenamed"
           :scale="galleryZoom"
           :width="cardWidth"
         />

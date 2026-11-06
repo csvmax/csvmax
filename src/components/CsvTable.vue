@@ -36,6 +36,7 @@ import { typedField, mountPopup, noFill } from '../pickers.js'
 import { linkOf, markdownLink, isEmail as isEmailText } from '../links.js'
 import { pointerDrag } from '../drag.js'
 import { icon } from '../icons.js'
+import { shiftHeld } from '../shift.js'
 import { Reader, loadReader, mountReader } from '../reader.js'
 import FieldDialog from './FieldDialog.vue'
 import SuggestionsDialog from './SuggestionsDialog.vue'
@@ -115,6 +116,8 @@ let table = null
 let ready = false
 // Whether the table was last built with a header row.
 let builtHeader = null
+// Stops the "+ Add row" bar following Shift.
+let stopShift = null
 let pending = false
 // Field → header text. Fields are opaque (c0, c1…) so header names can be
 // anything — empty, duplicated, or full of dots that Tabulator would read as paths.
@@ -796,9 +799,6 @@ function deselect() {
   if (host.value.contains(document.activeElement)) document.activeElement.blur()
 }
 
-/** A press outside the grid's rows and headers — and its menus and editors — clears the selection. */
-function clickAway(e) {
-  if (!table || e.target.closest?.('.tabulator-popup-container, .picker')) return
 /**
  * Rows are virtual: one scrolled off keeps its element, classes and all, and is put back as it was.
  * Tabulator redraws the selection's classes only on the rows on screen, and ticks are drawn on the rows
@@ -823,6 +823,9 @@ function watchRowsShown() {
   }
 }
 
+/** A press outside the grid's rows and headers — and its menus and editors — clears the selection. */
+function clickAway(e) {
+  if (!table || e.target.closest?.('.tabulator-popup-container, .picker')) return
   if (host.value.contains(e.target)) {
     if (e.target.closest('.tabulator-row, .tabulator-header')) return
     // The empty space under the rows counts as outside; its scrollbars don't.
@@ -996,9 +999,6 @@ function retitle(from, to) {
   }
 }
 
-/** Rename a file column (from the Field settings dialog): formulas that use it follow, and its settings. */
-function renameColumn(field, name) {
-  const col = table.getColumn(field)
 /**
  * Header row was toggled: the file's columns, called from, are now called to, position by position.
  * Their field types, hidden, sized and summarized columns, dismissed suggestions, the freeze, the sort,
@@ -1046,6 +1046,9 @@ function renameByPosition(from, to) {
   return changed
 }
 
+/** Rename a file column (from the Field settings dialog): formulas that use it follow, and its settings. */
+function renameColumn(field, name) {
+  const col = table.getColumn(field)
   if (!col || name === titles.get(field)) return
   const names = csvFields().map((f) => titles.get(f))
   renameFormulaRefs(new Map([[titles.get(field), name]]), names)
@@ -2681,21 +2684,32 @@ HistoryModule.redoers.rowsDelete = function (action) {
 
 // The open "+" popover: { anchor, name }, or null.
 const adding = ref(null)
-// The data of a row "+ Add row" just added: filters pass it and sorting keeps it
-// last until its first edit is done, so it doesn't vanish while it is typed into.
+// The data of a row "+ Add row" (or "+ New card") just added: filters pass it and sorting keeps it
+// last, or first when it was added to the top, until its first edit is done, so it doesn't vanish
+// while it is typed into.
 let pinned = null
+let pinnedFirst = false
 
-/** "+ Add row": an empty row at the end of the file, editing its first visible cell. */
-async function addRow() {
-  if (!table || !ready) return
+/** An empty row first or last in the file (one ⌘Z), shown first or last whatever the filters and sort until its first edit. */
+async function addBlank(top = false) {
   const data = blankRow()
   pinned = data
-  const row = await table.addRow(data, false)
-  // Sorted: the sort put it last; keep it there.
+  pinnedFirst = top
+  const row = await table.addRow(data, top)
+  // Sorted: sort again, so it goes where it is pinned.
   if (sorted) table.setSort(table.getSorters().map((s) => ({ column: s.field, dir: s.dir })))
-  const cell = row.getCells().find((c) => titles.has(c.getField()) && !isFormula(c.getField()) && c.getColumn().isVisible())
-  if (!cell) return (pinned = null)
-  await table.scrollToRow(row, 'bottom', false)
+  return row
+}
+
+/** "+ Add row": an empty row at the end of the file, or with Shift as its first row, editing its first visible cell. */
+async function addRow(top = false) {
+  if (!table || !ready) return
+  const row = await addBlank(top)
+  const field = row.getCells().map((c) => c.getField()).find((f) => titles.has(f) && !isFormula(f) && table.getColumn(f).isVisible())
+  if (!field) return (pinned = null)
+  await table.scrollToRow(row, top ? 'top' : 'bottom', false)
+  // Looked up now: a wider row number column rebuilds the rows' cells as the row comes in.
+  const cell = row.getCell(field)
   const ranges = table.modules.selectRange
   if (ranges) {
     ranges.selecting = 'cell'
@@ -2794,16 +2808,28 @@ function addControls() {
   const bar = document.createElement('button')
   bar.type = 'button'
   bar.className = 'add-row-bar'
-  bar.innerHTML = `${icon('plus')}<span>Add row</span>`
-  bar.addEventListener('click', addRow)
+  bar.innerHTML = `${icon('plus')}<span class="add-row-label">Add row</span>`
+  bar.title = 'Add a row at the end; with Shift, as the first row'
+  // Holding Shift turns it into "Add row to top" (shift.js); touch has Insert above for that.
+  const label = bar.querySelector('.add-row-label')
+  stopShift = watch(shiftHeld, (on) => (label.textContent = on ? 'Add row to top' : 'Add row'), { immediate: true })
+  bar.addEventListener('click', (e) => addRow(e.shiftKey))
+  bar.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return
+    e.preventDefault()
+    addRow(e.shiftKey)
+  })
   table.footerManager.prepend(bar)
-  // The added row stays last whatever the sort, until its first edit is done.
+  // The added row stays last (or first) whatever the sort, until its first edit is done.
   const sorter = table.modules.sort
   const sortItems = sorter._sortItems
   sorter._sortItems = function (rows, list) {
     sortItems.call(this, rows, list)
     const i = pinned ? rows.findIndex((r) => r.data === pinned) : -1
-    if (i >= 0) rows.push(...rows.splice(i, 1))
+    if (i < 0) return
+    const [row] = rows.splice(i, 1)
+    if (pinnedFirst) rows.unshift(row)
+    else rows.push(row)
   }
 }
 
@@ -3154,14 +3180,10 @@ const galleryApi = {
     resortSoon()
     return copy._getSelf()
   },
-  /** "+ New card": an empty row at the end of the file (one ⌘Z), kept shown and last until its first edit. */
-  async add() {
+  /** "+ New card": an empty row at the end of the file, or top first (one ⌘Z), kept shown there until its first edit. */
+  async add(top = false) {
     if (!table || !ready) return null
-    const data = blankRow()
-    pinned = data
-    const row = await table.addRow(data, false)
-    if (sorted) table.setSort(table.getSorters().map((s) => ({ column: s.field, dir: s.dir })))
-    return row._getSelf()
+    return (await addBlank(top))._getSelf()
   },
 }
 
@@ -3438,6 +3460,8 @@ function build() {
   const before = toggled ? csvFields().map((f) => titles.get(f)) : null
   // The column each formula column follows, as it is now.
   if (toggled) formulaView()
+  stopShift?.()
+  stopShift = null
   table?.destroy()
   table = null
   ready = false
@@ -3601,6 +3625,7 @@ function build() {
   footer.addEventListener('click', onSummaryClick)
   table.on('tableBuilt', () => {
     ready = true
+    watchRowsShown()
     addControls()
     guardClear()
     recordPaste()
@@ -3673,7 +3698,6 @@ function build() {
     fitRowHeader()
     report()
     syncChecked()
-    watchRowsShown()
   })
   // The added row's first edit is done (or given up): see addRow.
   const edited = (cell) => cell.getRow().getData() === pinned && unpin()
@@ -3778,6 +3802,7 @@ onUnmounted(() => {
   clearTimeout(pruneTimer)
   document.removeEventListener('pointerdown', clickAway)
   endDrag()
+  stopShift?.()
   table?.destroy()
 })
 

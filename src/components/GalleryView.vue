@@ -206,13 +206,15 @@ function onClick(e, row) {
   open.value = row
 }
 
-async function addCard() {
-  const row = await props.api.add()
+/** "+ New card" (the tile, or the toolbar's): an empty row at the end, or the beginning, opened in the popup. */
+async function addCard(top = false) {
+  const row = await props.api.add(top)
   if (!row) return
   open.value = row
   await nextTick()
-  reveal(list.value.length)
+  reveal(top ? 0 : list.value.length)
 }
+defineExpose({ addCard })
 
 // --- Deleting and duplicating ----------------------------------------------
 
@@ -401,7 +403,7 @@ const bindRow = (row) => (el) => el && (el.__row = row)
             <div v-else class="card-slot card-empty" :style="{ '--lines': f.lines }">—</div>
           </div>
         </div>
-        <button v-if="showNew" class="new-card" title="Add a row at the end of the file and open it" @click="addCard">
+        <button v-if="showNew" class="new-card" title="Add a row at the end of the file and open it" @click="addCard()">
           + New card
         </button>
       </div>
@@ -409,7 +411,7 @@ const bindRow = (row) => (el) => el && (el.__row = row)
     <template v-else>
       <p class="none">No rows match the filters.</p>
       <div class="grid" :style="{ gap: `${gap}px`, gridTemplateColumns: `repeat(${layout.cols}, minmax(0, 1fr))`, gridAutoRows: `${cardHeight}px` }">
-        <button class="new-card" title="Add a row at the end of the file and open it" @click="addCard">+ New card</button>
+        <button class="new-card" title="Add a row at the end of the file and open it" @click="addCard()">+ New card</button>
       </div>
     </template>
   </div>
