@@ -1,5 +1,5 @@
 // Whether Shift is held down, for controls that change what they do with it ("+ Add row" adds to the top,
-// "+ New card" at the beginning) and say so while it is.
+// "+ New card" at the top) and say so while it is.
 import { ref } from 'vue'
 
 export const shiftHeld = ref(false)

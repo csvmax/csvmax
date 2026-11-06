@@ -13,7 +13,6 @@ import ConflictDialog from './components/ConflictDialog.vue'
 import MoreMenu from './components/MoreMenu.vue'
 import GalleryView from './components/GalleryView.vue'
 import CustomizeCards from './components/CustomizeCards.vue'
-import NewCardButton from './components/NewCardButton.vue'
 import { DELIMITERS, delimiterName, parse, serialize, columnNames, guessHeader } from './csv.js'
 import { samplesOf } from './prompts.js'
 import { theme, toggleTheme } from './theme.js'
@@ -22,6 +21,7 @@ import { isSummary } from './summary.js'
 import { splitFrontMatter, toMeta, fromMeta, readYaml, writeCsvy, migrateColumns } from './csvy.js'
 import * as server from './server.js'
 import { Icon } from './icons.js'
+import { shiftHeld } from './shift.js'
 
 // Loaded with its SQL engine the first time it opens.
 const SqlDialog = defineAsyncComponent(() => import('./components/SqlDialog.vue'))
@@ -1232,7 +1232,10 @@ else if (server.connection.value) openDialog.value = true
         </Teleport>
         <Teleport v-if="inGallery" defer to="#toolbar-overflow" :disabled="!moved.has('newcard')">
           <div class="tb" :class="{ 'in-menu': moved.has('newcard') }">
-            <NewCardButton :disabled="!doc" @add="(top) => galleryView?.addCard(top)" />
+            <!-- Says so while Shift is held, as the table's "+ Add row" bar does. -->
+            <button :disabled="!doc" title="Add a card at the end and open it; with Shift, at the top" @click="galleryView?.addCard($event.shiftKey)">
+              + New card{{ shiftHeld ? ' at top' : '' }}
+            </button>
           </div>
         </Teleport>
         <Teleport v-if="inGallery" defer to="#toolbar-overflow" :disabled="!moved.has('customize')">

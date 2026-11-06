@@ -49,9 +49,9 @@ diagram.
   fields keep their space, longer values are cut off), and **+ New card** at
   the end is a card's size. Only the cards in view
   are drawn, so tens of thousands of rows scroll smoothly. The Gallery tab has
-  its own toolbar: Open file, Undo / Redo, **+ New card** (a split button:
-  the main part adds a card at the end, Shift-click at the beginning, and ▾
-  offers Add to end and Add to beginning), **Customize cards** (the title,
+  its own toolbar: Open file, Undo / Redo, **+ New card** (adds a card at
+  the end; Shift-click adds it at the top, and while Shift is held the button
+  reads "+ New card at top"), **Customize cards** (the title,
   which fields cards show and their order, by dragging the grips, and one
   Markdown column as an opened card's main content) and Filter on the left;
   the Sorted by chip, the quick filter, **Card size** (S, M or L: Small,
@@ -65,7 +65,7 @@ diagram.
   filter on, rows it hides keep their places. Right-click a card for Open,
   **Duplicate card** (a copy just below it, opened) and **Delete card**.
   **+ New card**, in the toolbar or the tile after the last card, adds an
-  empty row at the end of the file (or, from the toolbar, at the beginning)
+  empty row at the end of the file (or, Shift-clicked in the toolbar, at the top)
   and opens it; with a sort or filter on it shows last (or first) until its
   editing is done. One ⌘Z takes it out.
 - **Card popup**: click a card to see every field, larger; ← and → go to the
@@ -633,7 +633,6 @@ src/
   components/
     CsvTable.vue            the Tabulator table: editors, chips, Markdown, typed and formula columns, invalid cells, menus, rename, move, freeze, filter, zoom, visibility, row ticks and drag; the gallery's way in
     GalleryView.vue         the Gallery tab: cards, card drag, + New card, ⌘Z
-    NewCardButton.vue       the Gallery toolbar's + New card split button (end, beginning)
     CardPopup.vue           an opened card: every field, edited with the table's editors; ← / →; the Markdown reader
     CustomizeCards.vue      Customize cards (Gallery toolbar): title, fields and their order, main content
     FieldDialog.vue         the Field settings dialog: name, types by group in a sidebar, the type's settings, Data ⇄ Formula confirmation
