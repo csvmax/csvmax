@@ -143,7 +143,10 @@ diagram.
   frozen. Columns can't be dragged across the freeze line. Like hidden columns,
   freezing is remembered for the open file and resets when another is opened.
 - **Header row** toggle, in the "⋯" menu. Off, the first row becomes data and columns are named
-  A, B, C…
+  A, B, C… Toggling renames the columns by position and their settings go
+  with them: field types, hidden, widths, freeze, sort, filters, summaries,
+  the Gallery's title, fields and main content, and formulas' references.
+  Saved SQL report queries are left as they are.
 - **Delimiter**, in the "⋯" menu: detected automatically (comma, semicolon,
   tab, pipe), or set by hand. Downloads keep the delimiter and line endings the file came with.
 - **Field types**: every column has one field type, set in its **Field

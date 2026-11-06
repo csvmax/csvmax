@@ -368,6 +368,13 @@ function setGallery(on) {
 const updateGallery = (patch) => (gallery.value = { ...gallery.value, ...patch })
 const inGallery = computed(() => tab.value === 'gallery')
 const cardSize = computed(() => gallery.value.size ?? 'medium')
+/** Header row was toggled and columns took new names ([old, new] pairs): cards keep showing the same columns. */
+function onRenamed(pairs) {
+  const renames = new Map(pairs)
+  const to = (name) => (renames.has(name) ? renames.get(name) : name)
+  const g = gallery.value
+  updateGallery({ title: g.title === null ? null : to(g.title), main: g.main === null ? null : to(g.main), fields: g.fields?.map(to) ?? null })
+}
 const cardWidth = computed(() => CARD_SIZES.find((c) => c.id === cardSize.value).width)
 // Customize cards, opened from its toolbar button.
 const customizing = ref(false)
@@ -1414,6 +1421,7 @@ else if (server.connection.value) openDialog.value = true
           :api="table.gallery"
           :tick="galleryTick"
           :settings="cardSettings"
+          @renamed="onRenamed"
           :scale="galleryZoom"
           :width="cardWidth"
         />

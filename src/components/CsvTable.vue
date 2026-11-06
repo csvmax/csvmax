@@ -108,7 +108,7 @@ const props = defineProps({
   saved: { type: Object, default: null },
 })
 // rows: the rows, their cells or how they show changed, for the gallery (see Gallery below); it reads them again.
-const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view', 'suggestions', 'rows'])
+const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view', 'suggestions', 'rows', 'renamed'])
 
 const host = ref(null)
 let table = null
@@ -999,6 +999,53 @@ function retitle(from, to) {
 /** Rename a file column (from the Field settings dialog): formulas that use it follow, and its settings. */
 function renameColumn(field, name) {
   const col = table.getColumn(field)
+/**
+ * Header row was toggled: the file's columns, called from, are now called to, position by position.
+ * Their field types, hidden, sized and summarized columns, dismissed suggestions, the freeze, the sort,
+ * formulas' references and the column each formula follows go to the new names in one pass, so names
+ * that trade places (B becomes A) don't collide. Of columns that end up with the same name, the first
+ * keeps its settings. Returns the names that changed, old → new.
+ */
+function renameByPosition(from, to) {
+  const renames = new Map()
+  // Old name → new name for the column that keeps its settings under it.
+  const keeps = new Map()
+  const taken = new Set()
+  from.forEach((a, i) => {
+    const b = to[i]
+    if (b === undefined) return
+    if (!renames.has(a)) renames.set(a, b)
+    if (taken.has(b) || keeps.has(a)) return
+    taken.add(b)
+    keeps.set(a, b)
+  })
+  const old = new Set(from)
+  // Rebuilt in place and in order, so the view keeps its order.
+  const move = (entries) => entries.flatMap(([k, v]) => (!old.has(k) ? [[k, v]] : keeps.has(k) ? [[keeps.get(k), v]] : []))
+  for (const set of [hidden, dismissed]) {
+    const entries = move([...set].map((k) => [k]))
+    set.clear()
+    for (const [k] of entries) set.add(k)
+  }
+  for (const map of [kinds, widths, summaries]) {
+    const entries = move([...map])
+    map.clear()
+    for (const [k, v] of entries) map.set(k, v)
+  }
+  const rename = (name) => (renames.has(name) ? renames.get(name) : name)
+  if (frozenTo !== null) frozenTo = rename(frozenTo)
+  if (sortBy) sortBy = { ...sortBy, title: rename(sortBy.title) }
+  for (const def of formulaDefs) if (def.after !== null) def.after = rename(def.after)
+  const changed = new Map([...renames].filter(([a, b]) => a !== b))
+  if (formulaDefs.length && changed.size) {
+    const refs = () => renameFormulaRefs(changed, from)
+    if (formulaLib) refs()
+    // Before refreshFormulas compiles them: it waits for the same load.
+    else loadFormulaLib().then(refs)
+  }
+  return changed
+}
+
   if (!col || name === titles.get(field)) return
   const names = csvFields().map((f) => titles.get(f))
   renameFormulaRefs(new Map([[titles.get(field), name]]), names)
@@ -3385,9 +3432,12 @@ function toSvg() {
 }
 
 function build() {
-  // Header row turned on or off: the same columns under new names (A, B… or the first row's),
-  // so the ones the user sized keep their widths, by position.
-  const sized = table && ready && props.doc && builtHeader !== null && builtHeader !== props.doc.header ? csvFields().map((f) => [titles.get(f), widths.get(titles.get(f))]) : null
+  // Header row turned on or off: the same columns under new names (A, B… or the first row's).
+  // Their settings follow them by position (see renameByPosition); formula columns keep theirs.
+  const toggled = table && ready && props.doc && builtHeader !== null && builtHeader !== props.doc.header
+  const before = toggled ? csvFields().map((f) => titles.get(f)) : null
+  // The column each formula column follows, as it is now.
+  if (toggled) formulaView()
   table?.destroy()
   table = null
   ready = false
@@ -3427,10 +3477,7 @@ function build() {
 
   const fields = doc.columns.map(addTitle)
   builtHeader = doc.header
-  if (sized) {
-    for (const [title] of sized) widths.delete(title)
-    sized.forEach(([, width], i) => width && i < fields.length && widths.set(titles.get(fields[i]), width))
-  }
+  const renamed = before ? renameByPosition(before, fields.map((f) => titles.get(f))) : null
   const columns = fields.map(column)
   // Formula columns go back where they were: right of the column they followed.
   for (const def of formulaDefs) {
@@ -3575,7 +3622,8 @@ function build() {
     findSuggestions()
     if (fieldsInOrder().some(isMarkdown)) loadMarkdownLib()
     // Extra chip values cells use go (a migrated view's open dictionary keeps only unused values).
-    if (pruneExtras()) emitView()
+    if (pruneExtras() || renamed) emitView()
+    if (renamed?.size) emit('renamed', [...renamed])
   })
   table.on('dataChanged', () => {
     recolorChips()

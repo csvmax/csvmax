@@ -114,10 +114,9 @@ Remove an item when it is fixed; add new ones as they come up.
 - Row ticks reset whenever the table is rebuilt.
 - Undoing a column add and redoing it brings the column back at its automatic
   width, not the width it was dragged to before the undo.
-- Toggling Header row renames every column (A, B… ↔ the first row's names),
-  and per-column settings are kept by name, so field types (with their chips
-  and formula settings), hidden columns, summaries, the freeze and the sort
-  are lost on toggle. Widths alone follow by position.
+- Toggling Header row renames columns and their settings follow, but saved SQL
+  report queries are left as written (a decision): a query naming a column by
+  its old name fails with "No column named …" until edited.
 - Copy as SVG draws multi-select chips on one line, even in Medium / Tall
   rows where the grid wraps them.
 - "Trim and collapse inner spaces" also collapses spaces inside Markdown code
