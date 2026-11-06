@@ -783,8 +783,11 @@ function deselect() {
   const ranges = table?.modules.selectRange
   if (!ready || !ranges?.getActiveCell()) return
   ranges.clearRanges()
-  // Bounds are settled on a timer; until then the range would cover the first cell.
-  ranges.addRange()._updateMinMax()
+  // Bounds are settled on a timer; until then the range would cover the first cell. With a row
+  // header Tabulator starts it in the first column, which kept that column's header highlighted.
+  const none = ranges.addRange()
+  none.start.col = none.end.col = undefined
+  none._updateMinMax()
   ranges.selecting = 'cell'
   ranges.layoutElement(true)
   // The active-cell outline is only moved, never hidden, while there is no active cell.
@@ -796,6 +799,30 @@ function deselect() {
 /** A press outside the grid's rows and headers — and its menus and editors — clears the selection. */
 function clickAway(e) {
   if (!table || e.target.closest?.('.tabulator-popup-container, .picker')) return
+/**
+ * Rows are virtual: one scrolled off keeps its element, classes and all, and is put back as it was.
+ * Tabulator redraws the selection's classes only on the rows on screen, and ticks are drawn on the rows
+ * they change, so a row coming back could still show an old selection's yellow (and its number's
+ * highlight) or a tint it lost. Each row is brought up to date as it comes back into view.
+ */
+function watchRowsShown() {
+  const renderer = table.rowManager.renderer
+  const styleRow = renderer.styleRow
+  renderer.styleRow = function (row, index) {
+    styleRow.call(this, row, index)
+    if (row.type !== 'row' || !row.initialized) return
+    const ranges = table.modules.selectRange
+    if (ranges) {
+      ranges.layoutRow(row)
+      for (const cell of row.cells) ranges.renderCell(cell)
+    }
+    const el = row.getElement()
+    el.classList.toggle('row-checked', checked.has(row))
+    const box = el.querySelector('.row-check')
+    if (box) paintBox(box, checked.has(row))
+  }
+}
+
   if (host.value.contains(e.target)) {
     if (e.target.closest('.tabulator-row, .tabulator-header')) return
     // The empty space under the rows counts as outside; its scrollbars don't.
@@ -3598,6 +3625,7 @@ function build() {
     fitRowHeader()
     report()
     syncChecked()
+    watchRowsShown()
   })
   // The added row's first edit is done (or given up): see addRow.
   const edited = (cell) => cell.getRow().getData() === pinned && unpin()
