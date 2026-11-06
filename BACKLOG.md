@@ -32,11 +32,6 @@ Remove an item when it is fixed; add new ones as they come up.
   (their text is the same).
 - Currency symbols ₼ and ₾ need a font that has them (macOS and Windows do;
   some Linux setups show a box).
-- **Delete the old view-state migration after batch 9**: the block marked
-  `REMOVE AFTER batch 9` in `src/csvy.js` (`migrateColumns`, `OLD_KEYS` and
-  the old keys `fromMeta` passes through) and its calls in `validView`
-  (`src/App.vue`) and `tableOf` (`src/sqlfiles.js`). By then every saved
-  view and server CSVY file has been rewritten in the `types` shape.
 - Chips in open mode: the column's values are worked out from every cell each
   time the settings or the picker open; on very large files that is a pass
   over the column.

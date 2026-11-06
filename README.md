@@ -551,10 +551,7 @@ types:
   Total: {type: formula, formula: Price * Qty, format: null, after: Price}
 ```
 
-Text columns have no entry. Views and CSVY files saved before field types
-were one model (separate `chips`, `chipSettings`, `markdown`, `urls` and
-`formulas` keys) are converted when read, by `migrateColumns` in `csvy.js`;
-a server CSVY file is rewritten in the new shape on its next save.
+Text columns have no entry.
 
 ## Your file server
 

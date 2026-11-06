@@ -54,44 +54,6 @@ export function toMeta({ filter = '', rules = [], columns: c = {}, reports = [],
 
 const KEYS = Object.keys(toMeta({}, { delimiter: ',' }))
 
-// --- REMOVE AFTER batch 9: migration of views saved before one field type per column ----------------
-// Views (csvhaus:view, server CSV files' views) and CSVY files saved before kept a column's chips,
-// chip settings, Markdown, URL and formula columns apart from its type: chips, chipSettings, markdown,
-// urls and formulas next to types. migrateColumns turns such a view's columns into the one types list
-// ([name, entry], types.js columnType), wherever a view is read: App's validView (stored views, server
-// views, opened CSVY files) and SQL on other server CSVY files. A view in the new shape passes through.
-// An open chip dictionary (other values allowed) becomes extras: the table drops the ones cells use as
-// soon as it has the cells, so only unused values stay. Precedence is the old one: a type, then
-// Markdown, chips, URL.
-const OLD_KEYS = ['chips', 'chipSettings', 'markdown', 'urls', 'formulas']
-
-export function migrateColumns(c) {
-  if (!isMap(c) || !OLD_KEYS.some((k) => k in c)) return c
-  const { chips, chipSettings, markdown, urls, formulas, types, ...rest } = c
-  const list = (x) => (Array.isArray(x) ? x : [])
-  const str = (x) => typeof x === 'string'
-  const byName = new Map(list(types).filter((t) => Array.isArray(t) && str(t[0])))
-  const settings = new Map(list(chipSettings).filter((t) => Array.isArray(t) && str(t[0]) && isMap(t[1])))
-  const add = (name, entry) => str(name) && !byName.has(name) && byName.set(name, entry)
-  for (const name of list(markdown)) add(name, { type: 'markdown' })
-  for (const name of list(chips)) {
-    const s = settings.get(name) ?? {}
-    const dictionary = Array.isArray(s.dictionary) ? s.dictionary : null
-    add(
-      name,
-      s.strict === true && dictionary
-        ? { type: 'chips', multi: s.multi === true, open: false, dictionary }
-        : { type: 'chips', multi: s.multi === true, open: true, extra: dictionary ?? [] }
-    )
-  }
-  for (const name of list(urls)) add(name, { type: 'url' })
-  for (const f of list(formulas)) {
-    if (isMap(f) && str(f.name)) byName.set(f.name, { type: 'formula', formula: f.formula, format: f.format ?? null, after: f.after ?? null })
-  }
-  return { ...rest, types: [...byName] }
-}
-// --- end of REMOVE AFTER batch 9 -----------------------------------------------------------------------
-
 /**
  * Back from front matter to { view, settings } in the shapes toMeta takes, unchecked: App checks
  * them as it checks a stored view. null when there is nothing of csvhaus in it.
@@ -111,11 +73,8 @@ export function fromMeta(m) {
       columns: {
         hidden: m.hidden,
         types: entries(m.types),
-        // Older files' keys, for migrateColumns. REMOVE AFTER batch 9 (with the block above).
-        ...Object.fromEntries(OLD_KEYS.filter((k) => k in m).map((k) => [k, k === 'chipSettings' ? entries(m[k]) : m[k]])),
         widths: entries(m.widths),
         frozen: m.frozen,
-        formulas: m.formulas,
         summaries: entries(m.summaries),
         dismissed: m.dismissedSuggestions,
         sort: isMap(m.sort) ? { title: m.sort.column, dir: m.sort.direction } : null,

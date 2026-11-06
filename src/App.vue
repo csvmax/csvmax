@@ -18,7 +18,7 @@ import { samplesOf } from './prompts.js'
 import { theme, toggleTheme } from './theme.js'
 import { columnType, columnTypes } from './types.js'
 import { isSummary } from './summary.js'
-import { splitFrontMatter, toMeta, fromMeta, readYaml, writeCsvy, migrateColumns } from './csvy.js'
+import { splitFrontMatter, toMeta, fromMeta, readYaml, writeCsvy } from './csvy.js'
 import * as server from './server.js'
 import { Icon } from './icons.js'
 import { shiftHeld } from './shift.js'
@@ -149,8 +149,8 @@ function validView(v) {
     columns: {
       hidden: list(v.columns?.hidden).filter(str),
       // [name, { type, ...settings }] (types.js columnType), formula columns among them in table order; Text
-      // columns have none. Only the cells' text goes into the file. Older views are migrated (csvy.js).
-      types: list(migrateColumns(v.columns)?.types)
+      // columns have none. Only the cells' text goes into the file.
+      types: list(v.columns?.types)
         .filter((c) => Array.isArray(c) && str(c[0]))
         .map(([title, c]) => [title, columnType(c)])
         .filter(([, c]) => c),

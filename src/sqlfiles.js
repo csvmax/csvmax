@@ -5,7 +5,7 @@
 // Loaded with sql.js.
 
 import { DELIMITERS, parse } from './csv.js'
-import { splitFrontMatter, fromMeta, readYaml, migrateColumns } from './csvy.js'
+import { splitFrontMatter, fromMeta, readYaml } from './csvy.js'
 import { columnTypes, suggest } from './types.js'
 import { columnNames, records, quote } from './sql.js'
 import * as server from './server.js'
@@ -65,7 +65,7 @@ async function tableOf(key, text) {
   const width = parsed.columns.length
   const rows = parsed.rows.map((r) => Array.from({ length: width }, (_, i) => r[i] ?? ''))
   // A CSVY file's own types, as the open file's are applied; formula columns aren't in the text, so they aren't here.
-  const types = saved ? columnTypes(parsed.columns, migrateColumns(saved.view.columns).types ?? []) : detectTypes(parsed.columns, rows)
+  const types = saved ? columnTypes(parsed.columns, saved.view.columns.types) : detectTypes(parsed.columns, rows)
   const names = columnNames(parsed.columns)
   return { names, rows: records(names, rows, types) }
 }

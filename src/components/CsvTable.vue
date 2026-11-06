@@ -3646,7 +3646,7 @@ function build() {
     refreshFormulas()
     findSuggestions()
     if (fieldsInOrder().some(isMarkdown)) loadMarkdownLib()
-    // Extra chip values cells use go (a migrated view's open dictionary keeps only unused values).
+    // Extra chip values cells use go.
     if (pruneExtras() || renamed) emitView()
     if (renamed?.size) emit('renamed', [...renamed])
   })
