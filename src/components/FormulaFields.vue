@@ -28,9 +28,10 @@ const props = defineProps({
 const emit = defineEmits(['submit'])
 
 const RESULT_TYPES = { number: 'Number', date: 'Date', boolean: 'TRUE / FALSE', text: 'Text' }
-// The formats for each kind of result, every one of its family (types.js FAMILIES); the first shows results as they are.
+// The formats for each kind of result, every one of its family (types.js FAMILIES) but Auto-number, whose
+// cells csvhaus numbers itself; the first shows results as they are.
 const AS_IS = { value: 'text', label: 'As is' }
-const family = (name) => [AS_IS, ...TYPES.filter((t) => t.value !== 'text' && familyOf(t.value) === name)]
+const family = (name) => [AS_IS, ...TYPES.filter((t) => t.value !== 'text' && t.value !== 'autonumber' && familyOf(t.value) === name)]
 const FORMATS = { number: family('number'), date: family('date') }
 // The kind of result a format is for: Number, Currency and Percent show numbers; Date, Date & time and Time dates.
 const RESULT_KIND = { number: 'number', date: 'date', time: 'date' }

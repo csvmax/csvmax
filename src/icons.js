@@ -57,6 +57,8 @@ const PATHS = {
     '<path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
   'type-number': '<path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/>', // hash
   'type-currency': '<circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 18V6"/>', // circle-dollar-sign
+  // Lucide's hash drawn smaller inside the rounded square of its square-* icons: Number's # in a box.
+  'type-autonumber': '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7.5 10h9M7.5 14h9M10.75 7l-1 10M14.25 7l-1 10"/>', // hash in square
   'type-percent': '<path d="M19 5 5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>', // percent
   'type-date': '<path d="M8 2v3"/><path d="M16 2v3"/><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/>', // calendar
   'type-datetime': '<path d="M16 14v2.2l1.6 1"/><path d="M16 2v3"/><path d="M21 7.338V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h2.338"/>' + // calendar-clock

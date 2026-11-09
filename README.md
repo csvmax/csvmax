@@ -205,8 +205,8 @@ diagram.
   them; right-click a cell for Copy, Cut, Paste and Clear cells too. Copy
   takes the cells as shown (sorted, filtered, formula columns as their
   results). A paste starts at the selection's top-left cell and lands on the
-  visible columns, skipping formula columns; one wider than the columns to
-  the right asks "Add N new text columns?", one taller than the rows below
+  visible columns, skipping formula and Auto-number columns; one wider than
+  the columns to the right asks "Add N new text columns?", one taller than the rows below
   asks to add rows (declining leaves the extra cells out). One copied value
   pasted onto several selected cells fills them all. Pasted text is read as
   typed text is: a Number or Date column's in its format (text it can't read
@@ -269,7 +269,7 @@ diagram.
     already has are kept and show as spaces), **Long text** (Shift+Enter for a
     new line; wraps in Medium and Tall rows), **Markdown**, **URL**, **Email**,
     **Chips** and **Server path**.
-  - Number: **Number**, **Currency**, **Percent**.
+  - Number: **Number**, **Currency**, **Percent**, **Auto-number**.
   - Date & time: **Date**, **Date & time**, **Time**.
   - **Duration**.
   - Computed: **Formula**.
@@ -315,6 +315,26 @@ diagram.
   reason under the cell. Sorting goes by the values (amounts as numbers, dates
   and times in time order, cells that can't be read last), and so do greater
   than, less than and the like in the filter.
+- **Auto-number** columns number the rows: whole numbers (`12`, written as
+  plain digits) that csvhaus writes. Every new row gets the column's largest
+  whole number + 1 (1 in an empty column), however it is added: + Add row
+  (and Shift for the top), Insert row above / below, rows a paste adds,
+  + New card (and Shift), Duplicate card; ⌘Z on the add takes the row and its
+  number away. No counter is kept: deleting the row with the largest number,
+  or undoing its add, hands that number out again. Its cells can't be edited:
+  typing, the cell editor, paste (a block skips the column, as with formula
+  columns), cut, Delete, fill and the card popup leave them as they are, and
+  it has no Clean up menu. To change them, make it a Number column again in
+  Field settings. Making a column Auto-number checks it first: every filled
+  cell has to be a whole number (`1,234` becomes `1234`) and no number may
+  repeat; otherwise Field settings says which ("Row 14: ‘abc’ isn’t a whole
+  number", "12 appears in rows 3 and 9", rows counted in file order) and won't
+  save. Empty cells get the next numbers in file order, in the same ⌘Z step.
+  An Auto-number column added with the **+** is numbered 1, 2, 3… down the
+  file. A cell that later stops being a whole number, or repeats another
+  row's (an edit in the Text tab), is shaded red, and new rows go on from the
+  largest whole number. Filters, sorting, summaries, formulas and SQL see the
+  cells as numbers; it is saved as `type: autonumber`.
 - **Chips** show a column's values as coloured tags. Common words get the
   colour you'd expect, whatever
   their case: yes, true, done, approved in green; no, false, failed, blocked in

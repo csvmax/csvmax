@@ -257,10 +257,13 @@ const vNode = {
 }
 
 /** Typed and chips fields edit in the grid's own editor; others (and text with line breaks) in a text box. */
+// Formula and Auto-number fields only show: csvhaus writes them.
+const fixed = (c) => c.kind === 'formula' || c.kind === 'autonumber'
+
 const domEditor = (c) => (c.kind === 'typed' || c.kind === 'chips') && !props.api.text(props.row, c.field).includes('\n')
 
 async function startEdit(c, e) {
-  if (c.kind === 'formula' || editing.value === c.field) return
+  if (fixed(c) || editing.value === c.field) return
   // A link opens itself, and a <details> section's summary opens the section (click or Enter).
   if (e?.target.closest?.('a[href], summary')) return
   if (e?.type === 'keydown') e.preventDefault()
@@ -533,7 +536,7 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
           <div class="fields">
           <MainImage v-if="main && image" class="top-image" :kind="image.kind" :value="imageText" @open="(src) => (full = src)" />
           <dl>
-            <div v-for="c in fields" :key="c.field" class="field" :class="{ editing: editing === c.field, readonly: c.kind === 'formula' }">
+            <div v-for="c in fields" :key="c.field" class="field" :class="{ editing: editing === c.field, readonly: fixed(c) }">
               <dt>
                 <span v-if="c.kind === 'formula'" class="formula-mark" title="Formula column">ƒ</span>{{ c.title || 'Untitled' }}
                 <span v-if="!c.visible" class="hidden-mark" title="Hidden in the table (Columns menu)">hidden in table</span>
@@ -562,8 +565,8 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
                 <div
                   v-else
                   class="value"
-                  :tabindex="c.kind === 'formula' ? -1 : 0"
-                  :title="c.kind === 'formula' ? 'Formula column: worked out, not edited' : 'Click to edit'"
+                  :tabindex="fixed(c) ? -1 : 0"
+                  :title="c.kind === 'formula' ? 'Formula column: worked out, not edited' : c.kind === 'autonumber' ? 'Auto-number: given when the row is added, not edited' : 'Click to edit'"
                   @click="startEdit(c, $event)"
                   @keydown.enter="startEdit(c, $event)"
                 >

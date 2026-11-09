@@ -14,6 +14,8 @@
 //                read as UTC (Date.UTC(y, m - 1, d, h, min, s)): no time zone is
 //                involved; time: seconds since midnight
 //   Duration     duration: seconds
+// Auto-number (autonumber) is a Number whose cells are whole numbers written as plain digits (12, -3),
+// each in one row only; csvhaus writes them (the column's largest + 1 for a new row), never typing.
 // so a sum, average, minimum or maximum is plain arithmetic, and formatValue()
 // writes the result in the column's format. Within a family a value means the
 // same in every format: switching a column from Percent to Number to Currency
@@ -40,6 +42,7 @@ export const TYPES = [
   { value: 'number', label: 'Number' },
   { value: 'currency', label: 'Currency' },
   { value: 'percent', label: 'Percent' },
+  { value: 'autonumber', label: 'Auto-number' },
   { value: 'date', label: 'Date' },
   { value: 'datetime', label: 'Date & time' },
   { value: 'time', label: 'Time' },
@@ -53,7 +56,7 @@ export const typeLabel = (type) => TYPES.find((t) => t.value === type)?.label ??
 // list shows the family's name above its types.
 export const FAMILIES = [
   { value: 'text', label: 'Text', heading: true, types: ['text', 'longtext', 'markdown', 'url', 'email', 'chips', 'serverpath'] },
-  { value: 'number', label: 'Number', heading: true, types: ['number', 'currency', 'percent'] },
+  { value: 'number', label: 'Number', heading: true, types: ['number', 'currency', 'percent', 'autonumber'] },
   { value: 'date', label: 'Date & time', heading: true, types: ['date', 'datetime', 'time'] },
   { value: 'duration', label: 'Duration', heading: false, types: ['duration'] },
   { value: 'formula', label: 'Computed', heading: true, types: ['formula'] },
@@ -94,6 +97,7 @@ const DEFAULTS = {
   number: { decimals: null, thousands: ',', decimal: '.' },
   currency: { symbol: '$', position: 'before', decimals: 2, thousands: ',', decimal: '.' },
   percent: { decimals: null },
+  autonumber: {},
   date: { pattern: 'YYYY-MM-DD' },
   datetime: { pattern: 'YYYY-MM-DD', clock: '24', seconds: false },
   time: { clock: '24', seconds: false },
@@ -177,7 +181,7 @@ export function defaultEntry(type) {
   return DEFAULTS[type] ? defaultsOf(type) : columnType({ type })
 }
 
-const KIND = { number: 'number', currency: 'number', percent: 'number', date: 'date', datetime: 'date', time: 'time', duration: 'duration' }
+const KIND = { number: 'number', currency: 'number', percent: 'number', autonumber: 'number', date: 'date', datetime: 'date', time: 'time', duration: 'duration' }
 /** What a type's values are: 'number' (Number, Currency, Percent), 'date' (Date, Date & time), 'time' or 'duration'. */
 export const kindOf = (field) => (field ? KIND[field.type] : null)
 
@@ -305,6 +309,15 @@ function strictPercent(s, f) {
   return v === null ? null : m[1] ? -v : v
 }
 const loosePercent = (s) => signed(s.trim().replace(/\s*%$/, ''), (t) => looseDigits(t, PERCENT))
+
+// Auto-number: plain digits with a minus in front, no leading zeros, within what a number holds exactly.
+// Other numbers are read as a Number's are (for filters and sorting), but only whole ones can be written.
+const PLAIN = { decimals: null, thousands: '', decimal: '.' }
+function strictWhole(s) {
+  if (!/^-?(0|[1-9]\d*)$/.test(s) || s === '-0') return null
+  const n = Number(s)
+  return Number.isSafeInteger(n) ? n : null
+}
 
 // --- Dates ---------------------------------------------------------------
 
@@ -476,6 +489,7 @@ const FORMATS = {
   number: { format: formatNumber, strict: strictDigitsSigned, loose: (s, f) => signed(s, (t) => looseDigits(t, f)) },
   currency: { format: formatCurrency, strict: strictCurrency, loose: looseCurrency },
   percent: { format: formatPercent, strict: strictPercent, loose: loosePercent },
+  autonumber: { format: (n) => formatNumber(n, PLAIN), strict: strictWhole, loose: (s) => signed(s, (t) => looseDigits(t, PLAIN)) },
   // A date with a time is read too: at midnight (2024-03-05T00:00:00) it is that day, else writing it would drop the time.
   date: { format: (v, f) => formatDate(v, f.pattern), strict: (s, f) => strictDate(s, f.pattern), loose: (s, f) => looseDateTime(s, { ...f, clock: '24', seconds: true }) },
   datetime: { format: formatDateTime, strict: strictDateTime, loose: looseDateTime },
@@ -524,18 +538,20 @@ export function patternOf(field) {
     case 'datetime': return `${field.pattern} ${time(field)}`
     case 'time': return time(field)
     case 'duration': return field.seconds ? 'h:mm:ss' : 'h:mm'
+    case 'autonumber': return 'a whole number'
     default: return `like ${example(field)}`
   }
 }
 
 // 5 March 2024, 14:30:15; 1 h 30 min 15 s. The day is over 12, so day and month can't be mixed up.
-const SAMPLES = { number: 1234.5, currency: 1234.5, percent: 12.5, date: Date.UTC(2024, 2, 25), datetime: Date.UTC(2024, 2, 25, 14, 30, 15), time: 52215, duration: 5415 }
+const SAMPLES = { number: 1234.5, currency: 1234.5, percent: 12.5, autonumber: 42, date: Date.UTC(2024, 2, 25), datetime: Date.UTC(2024, 2, 25, 14, 30, 15), time: 52215, duration: 5415 }
 
 /** A value in the column's format, to show what it looks like. */
 export const example = (field) => formatValue(SAMPLES[field.type], field)
 
 /** What a cell in the column should look like: "Expected date DD.MM.YYYY". */
-export const expected = (field) => `Expected ${typeLabel(field.type).toLowerCase()} ${patternOf(field)}`
+export const expected = (field) =>
+  field.type === 'autonumber' ? 'Expected a whole number' : `Expected ${typeLabel(field.type).toLowerCase()} ${patternOf(field)}`
 
 /** '' when text is empty or in the column's format, else what was expected. */
 export function problem(text, field) {
@@ -767,6 +783,7 @@ export function columnTypes(columns, entries = []) {
 /** A type in a few words, for lists: "Currency · like $1,234.50", "Date · DD.MM.YYYY", "Chips · multi-select". */
 export function describe(field) {
   if (!field) return 'Text'
+  if (field.type === 'autonumber') return 'Auto-number · whole numbers'
   if (DEFAULTS[field.type]) return `${typeLabel(field.type)} · ${patternOf(field)}`
   if (field.type === 'serverpath') return `Server path · ${PATH_PICKS.find((p) => p.value === field.pick).label.toLowerCase()}`
   if (field.type === 'chips') return `Chips · ${field.multi ? 'multi-select' : 'single select'}${field.open === false ? ', fixed list' : ''}`

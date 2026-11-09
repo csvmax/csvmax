@@ -235,6 +235,9 @@ const isUrl = (field) => typeName(field) === 'url'
 const isEmail = (field) => typeName(field) === 'email'
 const isLong = (field) => typeName(field) === 'longtext'
 const isServerPath = (field) => typeName(field) === 'serverpath'
+const isAuto = (field) => typeName(field) === 'autonumber'
+/** Columns whose cells csvhaus writes and nobody edits: formula results and Auto-numbers. */
+const isFixed = (field) => isFormula(field) || isAuto(field)
 /** A chips column's settings, { multi, open, extra } or { multi, open: false, dictionary }. */
 const settingsOf = (field) => (isChips(field) ? kinds.get(titles.get(field)) : CHIP_DEFAULTS)
 
@@ -631,7 +634,7 @@ function cellProblem(field, value) {
   if (isFormula(field)) return formulas.get(field).problems?.get(value) ?? ''
   // A typed column's text has to be in its format: "Expected date DD.MM.YYYY".
   const type = typeOf(field)
-  if (type) return types.problem(value, type)
+  if (type) return types.problem(value, type) || (isAuto(field) ? repeatProblem(field, value) : '')
   // A URL column's text has to be a web address or an email, an Email column's an email address.
   if (value && isUrl(field)) return linkOf(value) ? '' : NOT_A_LINK
   if (value && isEmail(field)) return isEmailText(value) ? '' : NOT_AN_EMAIL
@@ -868,7 +871,7 @@ function typeToEdit(e) {
   if (!table || e.target.closest('input, textarea')) return
   if (table.modules.edit?.currentCell) return
   const cell = table.modules.selectRange?.getActiveCell()
-  if (!cell || !titles.has(cell.column.getField()) || isFormula(cell.column.getField())) return
+  if (!cell || !titles.has(cell.column.getField()) || isFixed(cell.column.getField())) return
   e.preventDefault()
   cell.getComponent().edit()
   const input = cell.getElement().querySelector('.cell-editor')
@@ -1016,6 +1019,8 @@ function column(field) {
               : lineEditor
       return editor(cell, onRendered, success, cancel)
     },
+    // Auto-numbers are written by csvhaus only (see Auto-number).
+    editable: () => !isAuto(field),
     cellClick: (e) => (isUrl(field) || isEmail(field)) && openLink(e),
     cellDblClick: cancelLink,
     // Text columns: Tabulator's, guessed from the cells. See typeChanged.
@@ -1926,6 +1931,94 @@ function loadMarkdownLib() {
 }
 
 
+// --- Auto-number -----------------------------------------------------------
+//
+// An Auto-number column (types.js autonumber) holds whole numbers, one per row, that csvhaus writes: a
+// new row gets the column's largest + 1, or 1 when it has none, whichever way it is added (blankRows).
+// No counter is kept, so deleting the row with the largest or undoing an add hands its number out again.
+// Its cells are never edited (isFixed): to change them, make it a Number column again. Giving a column
+// the type checks every filled cell first (autoConversion) and numbers its empty ones. A cell that is no
+// whole number, or whose number another row has too (an edit in the Text tab), is marked as invalid.
+
+// Field → (cell text → how many rows hold it), for the repeats check: worked out when first needed and
+// dropped whenever the data changes (recheckAuto).
+const autoCounts = new Map()
+// Field → the repeated numbers its cells were last drawn with, so a change redraws a column only when they change.
+const autoRepeats = new Map()
+
+/** How many rows hold each text in a column; null before the table is built. */
+function countsOf(field) {
+  if (!table || !ready) return null
+  let counts = autoCounts.get(field)
+  if (counts) return counts
+  counts = new Map()
+  for (const row of table.rowManager.rows) {
+    const text = String(row.data[field] ?? '')
+    if (text) counts.set(text, (counts.get(text) ?? 0) + 1)
+  }
+  autoCounts.set(field, counts)
+  return counts
+}
+
+/** Why an Auto-number cell is wrong though it is a whole number: another row has it too. */
+function repeatProblem(field, value) {
+  const n = value ? countsOf(field)?.get(value) ?? 0 : 0
+  return n > 1 ? `${value} is in ${n} rows: each row needs a number of its own` : ''
+}
+
+/** After the data changed: forget the counts, and draw an Auto-number column again when its repeats changed. */
+function recheckAuto() {
+  autoCounts.clear()
+  if (!table || !ready) return
+  for (const field of csvFields().filter(isAuto)) {
+    const repeats = [...countsOf(field)].filter(([, n]) => n > 1).map(([text]) => text).sort().join('\n')
+    if (repeats !== (autoRepeats.get(field) ?? '')) relayout(field)
+    autoRepeats.set(field, repeats)
+  }
+}
+
+/** The number a new row gets in an Auto-number column: the largest whole number in it + 1, or 1. */
+function nextNumber(field) {
+  const type = typeOf(field)
+  let top = null
+  for (const row of table.rowManager.rows) {
+    const text = String(row.data[field] ?? '')
+    if (text && !types.problem(text, type)) top = Math.max(top ?? -Infinity, Number(text))
+  }
+  return top === null ? 1 : top + 1
+}
+
+/** "rows 3 and 9", "rows 3, 9 and 12". */
+const rowList = (ns) => `rows ${ns.length > 1 ? `${ns.slice(0, -1).join(', ')} and ${ns.at(-1)}` : ns[0]}`
+
+/**
+ * What making a column Auto-number does: { changes, problems, next (the number a new row gets then) }. problems say, row by row in file order
+ * (rows counted from 1), which filled cells aren't whole numbers and which numbers repeat; with any, the
+ * column can't be one. Else changes write each number as plain digits (1,234 → 1234) and fill the empty
+ * cells, in file order, with the numbers after the largest.
+ */
+function autoConversion(field, to) {
+  const from = typeOf(field)
+  const rows = table.rowManager.rows
+  const changes = []
+  const problems = []
+  const seen = new Map()
+  const empty = []
+  rows.forEach((row, i) => {
+    const text = String(row.data[field] ?? '')
+    if (!text.trim()) return empty.push(row)
+    const next = types.convert(text, to, from)
+    if (next === null) return problems.push(`Row ${i + 1}: ‘${text.length > 40 ? `${text.slice(0, 39)}…` : text}’ isn’t a whole number`)
+    if (next !== text) changes.push({ row, from: text, to: next })
+    seen.set(next, [...(seen.get(next) ?? []), i + 1])
+  })
+  for (const [number, at] of seen) if (at.length > 1) problems.push(`${number} appears in ${rowList(at)}`)
+  if (problems.length) return { changes: [], problems }
+  let next = seen.size ? Math.max(...[...seen.keys()].map(Number)) + 1 : 1
+  for (const row of empty) changes.push({ row, from: String(row.data[field] ?? ''), to: String(next++) })
+  return { changes, problems, next }
+}
+
 // --- Field types ---------------------------------------------------------
 //
 // Every column has one field type (types.js TYPES): Text, Long text, Markdown, URL, Email, Chips, a value
@@ -1977,6 +2070,7 @@ function conversion(field, to) {
   const changes = []
   const bad = []
   if (!to) return { changes, bad }
+  if (to.type === 'autonumber' && from?.type !== 'autonumber') return { ...autoConversion(field, to), bad }
   for (const row of table.rowManager.rows) {
     const text = String(row.data[field] ?? '')
     if (!text) continue
@@ -1991,11 +2085,17 @@ function conversion(field, to) {
 function previewType(to) {
   const field = fieldDialog.value?.field
   if (!table || !titles.has(field) || isFormula(field) || !types.kindOf(to)) return null
-  const { changes, bad } = conversion(field, to)
+  const { changes, bad, problems = [], next = null } = conversion(field, to)
   return {
+    // Auto-number: why the column can't be one (the first few), how many cells it would number, and the next row's.
+    problems: problems.slice(0, 6),
+    next,
+    more: Math.max(0, problems.length - 6),
+    filled: changes.filter((c) => !c.from.trim()).length,
+    first: changes.find((c) => !c.from.trim())?.to ?? null,
     changed: changes.length,
     failed: bad.length,
-    samples: changes.slice(0, 3).map((c) => [c.from, c.to]),
+    samples: changes.filter((c) => c.from.trim()).slice(0, 3).map((c) => [c.from, c.to]),
     bad: [...new Set(bad)].slice(0, 3),
   }
 }
@@ -2009,7 +2109,12 @@ function applyTypes(list) {
   const steps = []
   for (const { field, to, edit = null } of list) {
     const from = kinds.get(titles.get(field)) ?? null
-    const { changes } = edit ? { changes: dictionaryChanges(field, to.multi, edit) } : conversion(field, types.kindOf(to) ? to : null)
+    const { changes, problems = [] } = edit ? { changes: dictionaryChanges(field, to.multi, edit) } : conversion(field, types.kindOf(to) ? to : null)
+    // The dialog refuses these; the cells may have changed since.
+    if (problems.length) {
+      emit('note', `Not an Auto-number column: ${problems[0]}`)
+      continue
+    }
     if (JSON.stringify(from) === JSON.stringify(to) && !changes.length) continue
     setEntry(field, to)
     if (changes.length) writeCells(field, changes, 'to')
@@ -2065,6 +2170,7 @@ function writeCells(field, changes, key) {
   table.recalc()
   if (table.getSorters().some((s) => s.field === field)) resortSoon()
   suggestLater()
+  recheckAuto()
 }
 
 // Type changes with their rewritten cells are one step in the history: undoing
@@ -2755,7 +2861,7 @@ function headerMenu(e, col) {
   return withArrows([
     { label: edit, action: () => openField(col) },
     { label: 'Hide column', action: () => setColumnVisible(field, false) },
-    ...(isFormula(field) ? [] : [{ separator: true }, { label: 'Clean up', menu: cleanupMenu(field) }]),
+    ...(isFixed(field) ? [] : [{ separator: true }, { label: 'Clean up', menu: cleanupMenu(field) }]),
     { separator: true },
     {
       label: checkLabel('Freeze up to here', title === frozenTo),
@@ -2824,7 +2930,13 @@ function rowMenu(e, row) {
   ]
 }
 
-const blankRow = () => Object.fromEntries(csvFields().map((f) => [f, '']))
+/** n empty rows to add, each Auto-number column numbered on from its largest (see Auto-number). */
+function blankRows(n = 1) {
+  const fields = csvFields()
+  const next = new Map(fields.filter(isAuto).map((f) => [f, nextNumber(f)]))
+  return Array.from({ length: n }, (_, i) => Object.fromEntries(fields.map((f) => [f, next.has(f) ? String(next.get(f) + i) : ''])))
+}
+const blankRow = () => blankRows()[0]
 
 async function insertRow(row, above) {
   await table.addRow(blankRow(), above, row)
@@ -2869,7 +2981,7 @@ let clipText = null
 
 const visibleFields = () => table.columnManager.getVisibleColumnsByIndex().map((c) => c.getField()).filter((f) => titles.has(f))
 const displayRows = () => table.rowManager.getDisplayRows().filter((r) => r.type === 'row')
-const writable = (field) => titles.has(field) && !isFormula(field)
+const writable = (field) => titles.has(field) && !isFixed(field)
 const cellsText = (n) => `${n.toLocaleString()} ${n === 1 ? 'cell' : 'cells'}`
 
 /** The selected cells (Tabulator's own), row by row in the order shown; null with nothing selected. */
@@ -2912,7 +3024,8 @@ function copySelection(cut = false) {
   const n = cells.flat().length
   if (!cut) return emit('note', `Copied ${cellsText(n)}`)
   const cleared = clearSelection(true)
-  emit('note', `Cut ${cellsText(cleared)}`)
+  // Formula and Auto-number cells are copied but stay.
+  emit('note', cleared ? `Cut ${cellsText(cleared)}` : `Copied ${cellsText(n)}: these cells can’t be cut`)
 }
 
 /**
@@ -3015,7 +3128,7 @@ async function pasteText(text) {
   const shown = visibleFields()
   const start = (selected ? range.getColumns().map((c) => c.getField()).find((f) => titles.has(f)) : null) ?? shown[0]
   if (!start) return
-  const fields = shown.slice(shown.indexOf(start)).filter((f) => !isFormula(f))
+  const fields = shown.slice(shown.indexOf(start)).filter(writable)
   const below = rows.slice(selected && rows.length ? range.rect.top : 0)
   const width = Math.max(...data.map((r) => r.length))
   const wider = width - fields.length
@@ -3066,7 +3179,8 @@ async function pasteText(text) {
       }
     }
     // At the end of the file, as + Add row adds them.
-    const freshRows = fresh.length ? (await table.addData(fresh.map((cells) => ({ ...blankRow(), ...cells })), false)).map((r) => r._getSelf()) : []
+    const blanks = blankRows(fresh.length)
+    const freshRows = fresh.length ? (await table.addData(fresh.map((cells, i) => ({ ...blanks[i], ...cells })), false)).map((r) => r._getSelf()) : []
     const changes = writeRows(writes)
     // The rows just added are in the history one step each: they go into the paste's.
     const steps = history.history.filter((a) => !before.has(a))
@@ -3237,7 +3351,7 @@ async function addBlank(top = false) {
 async function addRow(top = false) {
   if (!table || !ready) return
   const row = await addBlank(top)
-  const field = row.getCells().map((c) => c.getField()).find((f) => titles.has(f) && !isFormula(f) && table.getColumn(f).isVisible())
+  const field = row.getCells().map((c) => c.getField()).find((f) => writable(f) && table.getColumn(f).isVisible())
   if (!field) return (pinned = null)
   await table.scrollToRow(row, top ? 'top' : 'bottom', false)
   // Looked up now: a wider row number column rebuilds the rows' cells as the row comes in.
@@ -3281,6 +3395,11 @@ async function addColumnEnd({ name, kind }) {
   const field = addTitle(props.doc.header ? name : '')
   const type = types.defaultEntry(kind)
   await addAt(field, type)
+  // Numbered from 1 in file order, as part of the add.
+  if (kind === 'autonumber') {
+    writeCells(field, table.rowManager.rows.map((row, i) => ({ row, to: String(i + 1) })), 'to')
+    emit('change')
+  }
   table.modules.history.action('columnAdd', table.getColumn(field)._column, { field })
   // Its header selected, ready to rename, move or fill.
   const ranges = table.modules.selectRange
@@ -3635,8 +3754,8 @@ function touch() {
   galleryTimer = setTimeout(() => emit('rows'))
 }
 
-/** How a field is edited: 'formula' (never), 'typed', or its type: 'chips', 'markdown', 'url', 'email', 'longtext', 'serverpath' or 'text'. */
-const kindOf = (field) => (typeOf(field) ? 'typed' : typeName(field))
+/** How a field is edited: 'formula' and 'autonumber' (never), 'typed', or its type: 'chips', 'markdown', 'url', 'email', 'longtext', 'serverpath' or 'text'. */
+const kindOf = (field) => (isAuto(field) ? 'autonumber' : typeOf(field) ? 'typed' : typeName(field))
 
 const galleryApi = {
   /**
@@ -3707,7 +3826,7 @@ const galleryApi = {
   },
   /** Write a cell as an edit in the grid would: one step in the history, formulas and sort following. */
   edit(row, field, text) {
-    if (!table || !titles.has(field) || isFormula(field) || !table.rowManager.rows.includes(row)) return
+    if (!table || !writable(field) || !table.rowManager.rows.includes(row)) return
     row.getCell(field)?.getComponent().setValue(text)
   },
   /** Move a row before or after another shown one, as a row drag does; hidden rows keep their places. */
@@ -3719,10 +3838,11 @@ const galleryApi = {
   delete(row) {
     if (table && table.rowManager.rows.includes(row)) table.deleteRow(row.getComponent())
   },
-  /** A copy of a row's cells just below it in the file (one ⌘Z); the copy's row. */
+  /** A copy of a row's cells just below it in the file (one ⌘Z), with the next Auto-numbers; the copy's row. */
   async duplicate(row) {
     if (!table || !ready || !table.rowManager.rows.includes(row)) return null
-    const data = Object.fromEntries(csvFields().map((f) => [f, row.data[f] ?? '']))
+    const blank = blankRow()
+    const data = Object.fromEntries(csvFields().map((f) => [f, isAuto(f) ? blank[f] : (row.data[f] ?? '')]))
     const copy = await table.addRow(data, false, row.getComponent())
     resortSoon()
     return copy._getSelf()
@@ -4047,6 +4167,8 @@ function build() {
   nextField = 0
   fresh.clear()
   chipColorCache.clear()
+  autoCounts.clear()
+  autoRepeats.clear()
   fieldDialog.value = null
   replacing.value = null
   splitting.value = null
@@ -4219,6 +4341,7 @@ function build() {
     syncChecked()
     refreshFormulas()
     findSuggestions()
+    recheckAuto()
     if (fieldsInOrder().some(isMarkdown)) loadMarkdownLib()
     // Extra chip values cells use go.
     if (pruneExtras() || renamed) emitView()
@@ -4226,6 +4349,7 @@ function build() {
   })
   table.on('dataChanged', () => {
     recolorChips()
+    recheckAuto()
     changed()
     suggestLater()
     pruneSoon()

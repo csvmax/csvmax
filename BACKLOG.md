@@ -42,6 +42,17 @@ Remove an item when it is fixed; add new ones as they come up.
 - Type suggestions only count cells written exactly in one format; a column
   mixing `2024-03-05` and `05.03.2024` isn't suggested even though applying
   Date would convert both.
+- Auto-number: "Row 14" in Field settings' refusal counts rows in file
+  order, which is the row number shown only while the table isn't sorted or
+  filtered.
+- Auto-number: Remove duplicate rows compares every column, so with an
+  Auto-number column no two rows are ever duplicates.
+- Auto-number: a Formula column can't turn straight into one (Field settings
+  says to make it a Number first). Converting one back to Number uses
+  Number's default format, so 1234 becomes 1,234 unless Thousands is set to
+  None in the dialog.
+- Auto-number: a repeated number is still a whole number, so the next row
+  goes on from the largest of all of them, repeats included.
 
 ## Formulas
 

@@ -26,7 +26,8 @@ const props = defineProps({
   taken: { type: Array, default: () => [] },
   // How many of the column's cells have text, for the Data → Formula question.
   filled: { type: Number, default: 0 },
-  // A value type → what applying it would do: { changed, failed, samples: [[from, to]], bad }, or null.
+  // A value type → what applying it would do: { changed, failed, samples: [[from, to]], bad }, or null; for
+  // Auto-number also { problems (why it can't be one), more, filled (empty cells it numbers), first, next }.
   preview: { type: Function, required: true },
   // Chips: multi → [[value, cells]] most used first; (values, multi) → cells holding them; whether lists are likely.
   counts: { type: Function, required: true },
@@ -67,6 +68,10 @@ const pathPick = ref((start('serverpath') ?? defaultEntry('serverpath')).pick)
 
 const wasFormula = computed(() => props.current?.type === 'formula' || props.isNew)
 const result = computed(() => (isValue(kind.value) && !wasFormula.value ? props.preview(valueEntry.value) : null))
+// Making a column Auto-number needs every filled cell a whole number, each in one row; a formula column's
+// results go through Number first.
+const toAuto = computed(() => kind.value === 'autonumber' && props.current?.type !== 'autonumber')
+const refused = computed(() => toAuto.value && (wasFormula.value || !!result.value?.problems.length))
 const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`
 
 const nameError = computed(() => {
@@ -83,6 +88,7 @@ const ABOUT = {
   markdown: 'Cells are Markdown, shown rendered: bold, links, lists, headings; tables, code and diagrams as chips. Shift+Enter starts a new line. It can be an opened card’s main content.',
   url: 'Cells show as links that open in a new tab: web addresses (a bare example.com gets https://) and email addresses. Text that isn’t one is marked.',
   email: 'Cells are email addresses, shown as mailto: links. Text that isn’t one address is marked.',
+  autonumber: 'Whole numbers csvhaus writes: each new row gets the column’s largest number + 1 (1 when it has none). Cells can’t be edited; to change them, make the column a Number again.',
   serverpath: 'A path to a file on your server, from its root (personal/books/notes/dune.md), shown as its name. Edited in a file picker or typed. A Markdown file can be an opened card’s main content, an image its main image.',
 }
 
@@ -90,7 +96,7 @@ const ABOUT = {
 const confirming = ref(null)
 
 function save() {
-  if (nameError.value || confirming.value) return
+  if (nameError.value || confirming.value || refused.value) return
   let entry = null
   let edit = null
   let question = null
@@ -207,6 +213,26 @@ onMounted(async () => {
             </label>
             <p class="muted">What the picker offers. Folders are the ones files are in. Cells can still hold any path typed by hand.</p>
           </div>
+          <p v-else-if="toAuto && wasFormula" class="effect bad">
+            <span class="dot" />A formula’s results can’t become Auto-numbers here: make the column a Number first, then Auto-number.
+          </p>
+          <div v-else-if="toAuto && result" class="effect" aria-live="polite">
+            <template v-if="result.problems.length">
+              <p class="bad"><span class="dot" />Can’t make this an Auto-number column: every filled cell has to be a whole number, in one row only.</p>
+              <ul class="problems">
+                <li v-for="p in result.problems" :key="p">{{ p }}</li>
+              </ul>
+              <p v-if="result.more" class="muted">and {{ plural(result.more, 'more problem') }}</p>
+            </template>
+            <template v-else>
+              <p v-if="result.filled">Applying numbers {{ plural(result.filled, 'empty cell') }} in file order, from {{ result.first }}.</p>
+              <p v-else>Every filled cell has a whole number of its own; a new row gets {{ result.next }}.</p>
+              <p v-if="result.samples.length">{{ plural(result.changed - result.filled, 'cell') }} written as plain digits:</p>
+              <ul v-if="result.samples.length" class="samples mono">
+                <li v-for="[from, to] in result.samples" :key="from">{{ from }} <span class="arrow">→</span> {{ to }}</li>
+              </ul>
+            </template>
+          </div>
           <div v-else-if="isValue(kind) && result" class="effect" aria-live="polite">
             <p v-if="result.changed">Applying rewrites {{ plural(result.changed, 'cell') }} in this format.</p>
             <p v-else>Every filled cell is already in this format or can't be read.</p>
@@ -235,7 +261,7 @@ onMounted(async () => {
       </div>
       <div v-else class="actions">
         <button type="button" @click="dialog.close()">Cancel</button>
-        <button type="submit" class="primary" :disabled="!!nameError">{{ isNew ? 'Insert' : 'Save' }}</button>
+        <button type="submit" class="primary" :disabled="!!nameError || refused">{{ isNew ? 'Insert' : 'Save' }}</button>
       </div>
     </form>
   </dialog>
@@ -275,6 +301,7 @@ h2 { flex: none; margin: 0; font-size: 16px; font-weight: 600; }
 .effect p { margin: 0; }
 .samples { margin: 0; padding: 0; list-style: none; color: var(--ink); font-size: 12px; }
 .samples li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.problems { margin: 0; padding-left: 17px; color: var(--ink); font-size: 12.5px; }
 .arrow { color: var(--muted); }
 .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
 .bad { color: color-mix(in srgb, var(--red) 80%, var(--ink)); }
