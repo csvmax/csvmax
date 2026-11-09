@@ -179,6 +179,14 @@ Remove an item when it is fixed; add new ones as they come up.
 - Tab on a chips cell with a value highlighted in its list takes the value and
   stays in the editor; the next Tab moves.
 
+## Filter this value
+
+- With an OR among the filters already there, the new rule's AND binds to
+  the last group only (a OR b, then c: a OR (b AND c)), so it doesn't narrow
+  every row shown.
+- A multi-select Chips cell adds one "contains" per chip, so `high` also
+  keeps rows tagged `highest` (filters have no "has chip" condition).
+
 ## Other
 
 - An edit doesn't re-run filters: a row that stops matching the quick filter

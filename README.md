@@ -482,7 +482,12 @@ diagram.
   compared as numbers, typed columns by their values), each joined to the one above with AND or OR. AND binds
   tighter, so a AND b OR c is (a AND b) OR c. The value box suggests the
   column's values. Works together with the quick filter, and resets when
-  another file is opened.
+  another file is opened. **Filter this value**, in a cell's right-click menu
+  (one cell, not a range), adds "column is the cell's text" with AND to the
+  filters already there: "is empty" for a blank cell, one "contains" per chip
+  for a multi-select Chips cell (rows with all of them), and typed and formula
+  cells by the text they show. A filter that is already there isn't added
+  twice. Like other filter changes it isn't undone with ⌘Z.
 - **SQL reports**: saved queries over the file with
   [AlaSQL](https://alasql.org). The SQL reports dropdown lists them by title;
   clicking one opens the SQL popup with its query and runs it. "New report"

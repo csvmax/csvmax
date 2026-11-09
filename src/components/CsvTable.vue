@@ -115,7 +115,8 @@ const props = defineProps({
 // rows: the rows, their cells or how they show changed, for the gallery (see Gallery below); it reads them again.
 // open: a row (Tabulator's internal one) to open in the card popup: its expand icon, Expand row, or Shift+Space.
 // note: a short line for the status bar after a copy, cut, paste or clear ("Pasted 12 cells").
-const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view', 'suggestions', 'rows', 'renamed', 'open', 'note'])
+// filter: Filter this value's rules for a cell, [{ field, op, value }], to add to the column filters.
+const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view', 'suggestions', 'rows', 'renamed', 'open', 'note', 'filter'])
 
 const host = ref(null)
 let table = null
@@ -2786,10 +2787,27 @@ function targetRows(row) {
   return selected.includes(row) ? [...new Set(selected)] : [row]
 }
 
+/**
+ * The filters that keep rows whose cell reads as this one, as filter.js compares them: its text exactly
+ * ('is' ignores case; typed cells and formula results are compared as the text they show), 'is empty'
+ * for a blank cell, and for a multi-select chips cell one 'contains' per chip (rows that have all of them).
+ */
+function cellFilters(cell) {
+  const field = cell.column.getField()
+  const text = String(cell.getValue() ?? '')
+  if (!text.trim()) return [{ field, op: 'empty', value: '' }]
+  if (isChips(field) && settingsOf(field).multi) return chipParts(text, true).map((value) => ({ field, op: 'contains', value }))
+  return [{ field, op: 'is', value: text }]
+}
+
 function rowMenu(e, row) {
   const n = targetRows(row).length
+  // Only for one cell, the one right-clicked: not a range, nor the gutter.
+  const cells = selectedCells()?.flat() ?? []
+  const cell = cells.length === 1 && cells[0].getElement().contains(e.target) ? cells[0] : null
   return [
     { label: 'Expand row', action: () => emit('open', row._getSelf()) },
+    ...(cell ? [{ label: 'Filter this value', action: () => emit('filter', cellFilters(cell)) }] : []),
     { separator: true },
     ...clipboardItems(),
     { label: 'Insert row above', action: () => insertRow(row, true) },

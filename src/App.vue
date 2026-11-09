@@ -897,6 +897,16 @@ function showGridNote(text) {
   clearTimeout(gridNoteTimer)
   gridNoteTimer = setTimeout(() => (gridNote.value = ''), 4000)
 }
+
+// The cell menu's Filter this value: its rules join the filters with AND, unless the same one is there already.
+// Like the Filter menu's edits, not a step in the table's history.
+let cellRuleId = 0
+function addCellFilters(list) {
+  const same = (a, b) => a.field === b.field && a.op === b.op && a.value.toLowerCase() === b.value.toLowerCase()
+  const fresh = list.filter((r) => !rules.value.some((x) => same(x, r)))
+  if (!fresh.length) return showGridNote('Already filtered by this value')
+  rules.value = [...rules.value, ...fresh.map((r) => ({ ...r, id: `cell-${cellRuleId++}`, join: 'and' }))]
+}
 let saving = null
 
 const openLabel = computed(() => (server.connection.value ? 'Open file…' : 'Open local file…'))
@@ -1651,6 +1661,7 @@ else if (server.connection.value) openDialog.value = true
           @renamed="onRenamed"
           @rows="galleryTick++"
           @note="showGridNote"
+          @filter="addCellFilters"
           @open="(row) => (openRow = row)"
         />
         <CardPopup
