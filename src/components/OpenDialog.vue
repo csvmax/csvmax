@@ -7,8 +7,11 @@ import { NO_FILL } from '../pickers.js'
 defineProps({
   // Why the dialog opened by itself, such as a link to a file that isn't on the server; '' for none.
   note: { type: String, default: '' },
+  // The server file open in this tab, marked in the list; '' for none.
+  openKey: { type: String, default: '' },
 })
-const emit = defineEmits(['open-server', 'new', 'pick-local', 'drop-local', 'paste', 'close'])
+// move (key, 'name' or 'folder') and delete (key) ask App for Rename, Move and Delete of a file; it calls refresh after.
+const emit = defineEmits(['open-server', 'new', 'move', 'delete', 'pick-local', 'drop-local', 'paste', 'close'])
 
 const dialog = ref(null)
 const tab = ref('server')
@@ -87,6 +90,7 @@ onMounted(() => {
   dialog.value.showModal()
   refresh()
 })
+defineExpose({ refresh })
 </script>
 
 <template>
@@ -113,28 +117,42 @@ onMounted(() => {
         <template v-else>
           <section v-if="recent.length && !query.trim()" class="recent" aria-label="Recent">
             <h3>Recent</h3>
-            <button v-for="k in recent" :key="k" class="row file" @click="pick('open-server', k)">
-              <Icon :name="isCsvy(k) ? 'file-csvy' : 'file-csv'" class="kind" /><span class="name">{{ k }}</span>
-              <span class="meta">{{ when(byKey.get(k).uploaded) }}</span>
-            </button>
+            <div v-for="k in recent" :key="k" class="item">
+              <button class="row file" @click="pick('open-server', k)">
+                <Icon :name="isCsvy(k) ? 'file-csvy' : 'file-csv'" class="kind" /><span class="name">{{ k }}</span>
+                <span v-if="k === openKey" class="open-mark">open</span>
+                <span class="meta">{{ when(byKey.get(k).uploaded) }}</span>
+              </button>
+              <span class="acts">
+                <button :aria-label="`Rename ${k}`" @click="emit('move', k, 'name')">Rename</button>
+                <button :aria-label="`Move ${k}`" @click="emit('move', k, 'folder')">Move</button>
+                <button :aria-label="`Delete ${k}`" class="del" @click="emit('delete', k)">Delete</button>
+              </span>
+            </div>
           </section>
           <h3 v-if="recent.length && !query.trim()">All files</h3>
           <div class="tree" role="tree" aria-label="Files on the server">
-            <button
-              v-for="r in rows"
-              :key="r.type + r.path"
-              class="row"
-              :class="r.type"
-              role="treeitem"
-              :aria-expanded="r.type === 'folder' ? r.open : undefined"
-              :style="{ paddingLeft: `${10 + r.depth * 18}px` }"
-              @click="r.type === 'folder' ? toggle(r.path) : pick('open-server', r.path)"
-            >
-              <span class="caret" :class="{ open: r.open, none: r.type !== 'folder' }" />
-              <Icon :name="r.type === 'folder' ? 'folder' : isCsvy(r.path) ? 'file-csvy' : 'file-csv'" class="kind" :class="r.type" />
-              <span class="name">{{ r.name }}</span>
-              <span v-if="r.file" class="meta">{{ size(r.file.size) }} · {{ when(r.file.uploaded) }}</span>
-            </button>
+            <div v-for="r in rows" :key="r.type + r.path" class="item">
+              <button
+                class="row"
+                :class="r.type"
+                role="treeitem"
+                :aria-expanded="r.type === 'folder' ? r.open : undefined"
+                :style="{ paddingLeft: `${10 + r.depth * 18}px` }"
+                @click="r.type === 'folder' ? toggle(r.path) : pick('open-server', r.path)"
+              >
+                <span class="caret" :class="{ open: r.open, none: r.type !== 'folder' }" />
+                <Icon :name="r.type === 'folder' ? 'folder' : isCsvy(r.path) ? 'file-csvy' : 'file-csv'" class="kind" :class="r.type" />
+                <span class="name">{{ r.name }}</span>
+                <span v-if="r.path === openKey" class="open-mark">open</span>
+                <span v-if="r.file" class="meta">{{ size(r.file.size) }} · {{ when(r.file.uploaded) }}</span>
+              </button>
+              <span v-if="r.file" class="acts">
+                <button :aria-label="`Rename ${r.path}`" @click="emit('move', r.path, 'name')">Rename</button>
+                <button :aria-label="`Move ${r.path}`" @click="emit('move', r.path, 'folder')">Move</button>
+                <button :aria-label="`Delete ${r.path}`" class="del" @click="emit('delete', r.path)">Delete</button>
+              </span>
+            </div>
             <p v-if="!rows.length" class="muted">
               {{ query.trim() ? 'No .csv or .csvy file matches.' : 'No .csv or .csvy files on the server yet.' }}
             </p>
@@ -227,6 +245,17 @@ button { border: none; background: transparent; color: var(--ink); font: inherit
 .caret.open { transform: rotate(90deg); }
 .caret.none { visibility: hidden; }
 .recent .row { padding-left: 10px; }
+/* A file's Rename, Move and Delete: at the row's end while it is hovered or focused (always on touch screens). */
+.item { display: flex; align-items: center; }
+.item:hover, .item:focus-within { background: var(--hover); }
+.item .row:hover, .item .row:focus-visible { background: none; }
+.acts { display: none; flex: none; gap: 2px; padding-right: 6px; }
+.item:hover .acts, .item:focus-within .acts { display: flex; }
+.acts button { padding: 2px 8px; font-size: 12.5px; color: var(--muted-2); }
+.acts button:hover, .acts button:focus-visible { background: var(--surface); color: var(--ink); outline: 1px solid var(--edge); outline-offset: -1px; }
+.acts .del:hover, .acts .del:focus-visible { color: var(--red); }
+@media (hover: none) { .acts { display: flex; } }
+.open-mark { flex: none; padding: 0 6px; border: 1px solid var(--line); color: var(--muted-2); font-size: 11px; }
 /* File and folder icons (icons.js), centred on the name's line by the row's align-items. */
 .kind { font-size: 16px; color: var(--muted-2); }
 .kind.folder { color: var(--ink); }

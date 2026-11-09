@@ -56,7 +56,18 @@ Remove an item when it is fixed; add new ones as they come up.
   before a save, not while you look at it.
 - Edits made in the second before closing the page are lost if you leave
   anyway; the page only warns, it can't save while closing.
-- No rename, move or delete of server files: the API has none.
+- Rename, move and delete are for one file at a time: folders can't be
+  renamed or deleted from csvhaus (Highland can, with a trailing `/`), and a
+  move keeps the file's format.
+- Another tab learns where its file went only when it was moved from the same
+  browser (`csvhaus:server-moves`, the last 50); moved from another device,
+  the tab only knows it is gone and offers to save it as a copy. The same
+  goes for views of server CSV files: they follow a move only in the browser
+  that made it.
+- A file opened in two tabs and moved in one: until the other tab saves or
+  gets the focus back, its URL and status still name the old path.
+- In the Open file dialog a file's Rename, Move and Delete show on hover or
+  keyboard focus (always on touch screens); there is no context menu.
 - Recent files and server CSV files' views are kept per browser.
 - The change check trusts the server's `size` and `uploaded`: a save from
   elsewhere with the same size within the same timestamp isn't noticed, and a

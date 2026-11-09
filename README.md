@@ -513,6 +513,22 @@ diagram.
   copy…** (your version goes to a new file, which you go on editing; theirs
   stays). This covers the same file open in two browser tabs as well as on
   two devices.
+- **Rename, move and delete server files**: click the open file's path in the
+  status bar, or use ⋯ More → **Rename / Move…**, for a dialog with its folder
+  and name (like Save to server, without the format: the file keeps it).
+  Moving to a path that is taken asks "Replace it?" first. The open file
+  saves what's waiting, then moves; its URL, the page title, recent files and
+  its view (for a CSV file) follow the new path, and autosave goes on there
+  without a false "changed elsewhere". ⋯ More → **Delete…** asks first,
+  then deletes it and closes it, showing the Open file dialog. In the Open
+  file dialog every CSV and CSVY file has **Rename**, **Move** (the dialog
+  starting in the folder field) and **Delete** at the end of its row (shown
+  on hover or focus; always on touch screens), the open one too, which is
+  marked "open". SQL reports that name a moved file's old path are left as
+  written. Another tab with a moved or deleted file open notices on its next
+  save, or when it gets the focus back: autosave pauses and it offers to save
+  your version as a copy (at the old path or another), close it, or, when the
+  file was moved from this browser, open it at its new path.
 - **Server files have links**: the page URL holds the open server file's
   path, `/f/<path>` with each folder and the name URL-encoded (for example
   `/f/personal/books/books.csvy`), plus `?view=gallery` (or `?view=text`) when
@@ -523,7 +539,7 @@ diagram.
   while not connected shows the Connect form and opens the file once
   connected, on whatever server you connect to; a path that isn't on the
   server says so in the Open file dialog. Opening a file, Save to server…,
-  Open the copy, Save mine as a copy and switching tabs replace the URL rather
+  Open the copy, Save mine as a copy, Rename / Move… and switching tabs replace the URL rather
   than adding history entries. A file opened from the dialog opens on the tab
   it was last viewed in, and the URL says so. The root URL shows the local
   file as before; while connected it also opens the Open file dialog. Settings
@@ -575,6 +591,11 @@ Any server with this API works; the URL is yours, csvhaus never has one built in
   changes from elsewhere by comparing `size` and `uploaded` from `GET /` with
   the ones it last read or got back from its own `POST`, so both must give the
   same values for an unchanged file.
+- `PATCH <url>/<key>` with a JSON body `{"to": "<new key>"}` (a plain path,
+  not percent-encoded) renames or moves a file. When the new key is taken it
+  answers 409 with `{"error", "conflicts": [...]}` and changes nothing, unless
+  the body has `"overwrite": true`. A missing file is a 404.
+- `DELETE <url>/<key>` deletes a file (404 when missing).
 - Every request sends `Authorization: Bearer <token>`.
 - Text only: UTF-8 without null bytes, up to 10 MB (otherwise 415 or 413; an
   empty body is a 400). `mcp` is reserved. Errors are JSON `{"error": "..."}`.
@@ -582,7 +603,7 @@ Any server with this API works; the URL is yours, csvhaus never has one built in
   preflight `OPTIONS` requests and its responses with
   `Access-Control-Allow-Origin` (this site's origin, or `*`),
   `Access-Control-Allow-Headers: Authorization, Content-Type` and
-  `Access-Control-Allow-Methods: GET, POST, OPTIONS`. Without them the
+  `Access-Control-Allow-Methods: GET, POST, PATCH, DELETE, OPTIONS`. Without them the
   connection fails, and csvhaus says it couldn't reach the server or that the
   server doesn't allow CORS (the browser doesn't tell which). From the https
   site, the server must be https too (localhost aside).
@@ -627,7 +648,7 @@ src/
   mdtable.js                a GitHub-style Markdown table, for Copy as Markdown and SQL results
   prompts.js                Copy prompt for AI: the formula and SQL prompts, with columns and samples
   csvy.js                   CSVY: split off YAML front matter, view ⇄ front matter, js-yaml read/write (lazy)
-  server.js                 Connect to your server: connection, list/read/write requests and their errors, recent files, server CSV files' views
+  server.js                 Connect to your server: connection, list/read/write/rename/delete requests and their errors, recent files, server CSV files' views, moves for other tabs
   editor.js                 CodeMirror setup for the Text tab: search panel, theme, line endings
   sql.js                    SQL reports: AlaSQL over the parsed rows, MIN/MAX for dates, column checks, examples, SQL editor (lazy)
   sqlfiles.js               SQL reports: other server CSV/CSVY files named in a query, downloaded, typed and rewritten to tables (lazy)
@@ -650,8 +671,10 @@ src/
     ColumnsMenu.vue         the Hide columns dropdown
     DownloadMenu.vue        the Download and Copy as dropdowns: one item per option (App.vue's DOWNLOADS, COPIES), each with a note
     ServerConnect.vue       the Connect to your server button and form, in the bottom-right corner; Disconnect
-    OpenDialog.vue          the Open file dialog while connected: the server's file tree, search and recent files; local file
-    ServerPathDialog.vue    New file, Save to server… and Save a copy: folder, name, CSV or CSVY, overwrite check
+    OpenDialog.vue          the Open file dialog while connected: the server's file tree, search and recent files, each file's Rename / Move / Delete; local file
+    ServerPathDialog.vue    New file, Save to server…, Save a copy and Rename / Move…: folder, name, CSV or CSVY, overwrite check
+    DeleteDialog.vue        Delete… of a server file: confirm, then delete
+    GoneDialog.vue          the open server file is gone from the server: open where it moved, save mine as a copy, or close it
     ConflictDialog.vue      a server file changed there and here: reload theirs, overwrite with mine, or save mine as a copy
     FilterMenu.vue          the Filter dropdown: column conditions joined by AND / OR
     TextPane.vue            Text tab toolbar around the editor; CSV / YAML sub-tabs for CSVY

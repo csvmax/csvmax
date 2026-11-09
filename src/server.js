@@ -1,5 +1,6 @@
 // Connect to your server: the user's own file server, its requests and what this browser keeps about it.
-// GET <url>/ lists the files, GET <url>/<key> reads one, POST <url>/<key> writes one; every request sends
+// GET <url>/ lists the files, GET <url>/<key> reads one, POST <url>/<key> writes one, PATCH <url>/<key> renames or
+// moves one and DELETE <url>/<key> deletes one; every request sends
 // Authorization: Bearer <token>. See README's Connect to your server section.
 import { ref, computed } from 'vue'
 
@@ -76,13 +77,15 @@ export function keyFromPath(path) {
   }
 }
 
-async function request(conn, key, init = {}) {
+// json: a body to send as JSON.
+async function request(conn, key, { json, ...init } = {}) {
   let res
   try {
     res = await fetch(`${conn.url}/${encodeKey(key)}`, {
       ...init,
+      ...(json ? { body: JSON.stringify(json) } : {}),
       cache: 'no-store',
-      headers: { Authorization: `Bearer ${conn.token}` },
+      headers: { Authorization: `Bearer ${conn.token}`, ...(json ? { 'Content-Type': 'application/json' } : {}) },
     })
   } catch {
     if (!navigator.onLine) throw new ServerError('offline')
@@ -132,6 +135,54 @@ export async function writeFile(key, text) {
   if (text.includes('\0')) throw new ServerError('the file has null characters, which the server doesn’t take')
   if (new Blob([text]).size > MAX_BYTES) throw new ServerError('file over 10 MB', 413)
   return (await request(connection.value, key, { method: 'POST', body: text })).json()
+}
+
+/**
+ * Rename or move a file to key to; with overwrite, over a file already there (without, that is a ServerError with
+ * status 409). Its recent entry and kept view follow it, and other tabs of this browser can find it (movedTo).
+ */
+export async function moveFile(from, to, overwrite = false) {
+  await request(connection.value, from, { method: 'PATCH', json: overwrite ? { to, overwrite } : { to } })
+  follow(from, to)
+}
+
+/** Delete a file; it leaves recent files, and its kept view goes. */
+export async function deleteFile(key) {
+  await request(connection.value, key, { method: 'DELETE' })
+  follow(key, null)
+}
+
+// Files moved (to: the new key) or deleted (to: null) from this browser, per server URL: { [url]: [from, to][] },
+// newest last. A tab whose file is gone from the server looks here for where it went.
+const MOVES_KEY = 'csvhaus:server-moves'
+const MOVES = 50
+/** What this browser keeps about from goes to to (null: away), and the move is logged. */
+function follow(from, to) {
+  const url = connection.value.url
+  const recent = read(RECENT_KEY) ?? {}
+  if (Array.isArray(recent[url]))
+    write(RECENT_KEY, { ...recent, [url]: [...new Set(recent[url].map((k) => (k === from ? to : k)))].filter(Boolean) })
+  const views = read(VIEWS_KEY) ?? {}
+  const view = views[viewId(from)]
+  delete views[viewId(from)]
+  if (to) delete views[viewId(to)]
+  write(VIEWS_KEY, views)
+  if (to && view) saveServerView(to, view)
+  const moves = read(MOVES_KEY) ?? {}
+  write(MOVES_KEY, { ...moves, [url]: [...(Array.isArray(moves[url]) ? moves[url] : []), [from, to]].slice(-MOVES) })
+}
+
+/** Where key went, when this browser moved it (also in steps): the key it has now in files, or null. */
+export function movedTo(key, files) {
+  const moves = read(MOVES_KEY)?.[connection.value.url]
+  if (!Array.isArray(moves)) return null
+  const seen = new Set()
+  while (key && !seen.has(key)) {
+    seen.add(key)
+    key = moves.findLast(([from]) => from === key)?.[1] ?? null
+    if (key && files.some((f) => f.key === key)) return key
+  }
+  return null
 }
 
 /** Test a URL and token with GET /, then keep them. Throws a ServerError saying what went wrong. */

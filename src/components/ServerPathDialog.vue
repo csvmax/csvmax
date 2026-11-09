@@ -7,14 +7,20 @@ import { NO_FILL } from '../pickers.js'
 const props = defineProps({
   // 'new' for New file (an existing key is refused), 'save' for Save to server…, 'copy' for Save a copy to server…
   // and 'fork' for Save mine as a copy, when the server's copy changed too (an existing key is overwritten after
-  // asking; a copy never goes over the open file, current).
+  // asking; a copy never goes over the open file, current). 'gone' is Save mine as a copy when the open file, current,
+  // is gone from the server: the copy may take its old path. 'move' is Rename / Move… of current, in its format; a
+  // file already at the new path is replaced only after asking.
   mode: { type: String, default: 'new' },
   // The name to start from, without its extension, and whether CSVY is picked at first.
   name: { type: String, default: '' },
   csvy: Boolean,
   // Save a copy and fork: the open server file's key. The copy starts in its folder as "<name> copy", in its format.
+  // Move and gone: the file to move, or the one that is gone, which starts as it is.
   current: { type: String, default: '' },
-  // async (key, csvy): creates or uploads the file; what it throws shows in the dialog.
+  // Move: the field to start in, 'name' or 'folder'.
+  focus: { type: String, default: 'name' },
+  // async (key, csvy): creates or uploads the file; what it throws shows in the dialog. Move: async (key, overwrite),
+  // which throws a ServerError with status 409 when the key is taken and overwrite is false.
   action: { type: Function, required: true },
 })
 const emit = defineEmits(['close'])
@@ -22,7 +28,8 @@ const emit = defineEmits(['close'])
 const dialog = ref(null)
 const [, startDir = '', startName = '', startExt = ''] = props.current.match(/^(?:(.*)\/)?(.*?)(?:\.(csvy?))?$/i) ?? []
 const folder = ref(props.current ? startDir : '')
-const base = ref(props.current ? `${startName} copy` : props.name)
+const moving = props.mode === 'move'
+const base = ref(moving || props.mode === 'gone' ? startName : props.current ? `${startName} copy` : props.name)
 const format = ref(props.current ? (startExt.toLowerCase() === 'csvy' ? 'csvy' : 'csv') : props.csvy ? 'csvy' : 'csv')
 const files = ref([])
 const error = ref('')
@@ -37,13 +44,30 @@ const key = computed(() => {
   return file ? `${dir ? `${dir}/` : ''}${file}.${format.value}` : ''
 })
 
+// Move within the same folder: a rename.
+const folderOf = (k) => k.split('/').slice(0, -1).join('/')
+const renaming = computed(() => !key.value || folderOf(key.value) === folderOf(props.current))
+
 async function submit() {
   error.value = ''
   const problem = keyProblem(key.value)
   if (problem) return (error.value = problem)
-  if (props.current && key.value === props.current)
+  if (moving && key.value === props.current) return (error.value = `That is where ${props.current} is now.`)
+  if (props.current && key.value === props.current && props.mode !== 'gone')
     return (error.value = `${key.value} is the file you are editing. Pick another name for the copy.`)
   busy.value = true
+  if (moving) {
+    try {
+      await props.action(key.value, confirming.value === key.value)
+      dialog.value.close()
+    } catch (e) {
+      if (e.status === 409) confirming.value = key.value
+      else error.value = `Couldn’t move ${props.current} on ${host.value}: ${e.message}.`
+    } finally {
+      busy.value = false
+    }
+    return
+  }
   try {
     files.value = await listFiles()
     const exists = files.value.some((f) => f.key === key.value)
@@ -66,6 +90,11 @@ async function submit() {
 
 onMounted(async () => {
   dialog.value.showModal()
+  if (props.focus === 'folder') {
+    const input = document.getElementById('path-folder')
+    input?.focus()
+    input?.select()
+  }
   try {
     files.value = await listFiles()
   } catch {}
@@ -75,7 +104,7 @@ onMounted(async () => {
 <template>
   <dialog ref="dialog" class="path-dialog" aria-labelledby="path-title" @close="emit('close')" @pointerdown.self="dialog.close()">
     <form @submit.prevent="submit">
-      <h2 id="path-title">{{ { new: 'New file on the server', save: 'Save to server', copy: 'Save a copy to server', fork: 'Save mine as a copy' }[mode] }}</h2>
+      <h2 id="path-title">{{ { new: 'New file on the server', save: 'Save to server', copy: 'Save a copy to server', fork: 'Save mine as a copy', gone: 'Save mine as a copy', move: 'Rename or move' }[mode] }}</h2>
       <div class="field">
         <label for="path-folder">Folder</label>
         <ComboBox
@@ -92,7 +121,7 @@ onMounted(async () => {
         <span>Name</span>
         <input id="path-name" v-model="base" name="path-name" required spellcheck="false" autofocus v-bind="NO_FILL" @input="confirming = ''" />
       </label>
-      <fieldset class="formats">
+      <fieldset v-if="!moving" class="formats">
         <legend>Format</legend>
         <label class="format" :class="{ on: format === 'csv' }">
           <input v-model="format" type="radio" value="csv" @change="confirming = ''" />
@@ -104,21 +133,24 @@ onMounted(async () => {
         </label>
       </fieldset>
       <p class="key">
-        <template v-if="key">Saves as <span class="mono">{{ key }}</span> on {{ host }}</template>
+        <template v-if="key && moving">Becomes <span class="mono">{{ key }}</span> on {{ host }}</template>
+        <template v-else-if="key">Saves as <span class="mono">{{ key }}</span> on {{ host }}</template>
         <template v-else>&nbsp;</template>
       </p>
       <p v-if="confirming" class="warn" role="alert">
-        <span class="tri" /><span><span class="mono">{{ confirming }}</span> already exists on the server. Overwrite it with this file?</span>
+        <span class="tri" /><span><span class="mono">{{ confirming }}</span> already exists on the server. {{ moving ? 'Replace it?' : 'Overwrite it with this file?' }}</span>
       </p>
       <p v-if="error" class="error" role="alert"><span class="dot" />{{ error }}</p>
       <p v-if="mode === 'new'" class="note">The file starts empty. It is created on the server with your first edit, and saves there as you edit.</p>
       <p v-else-if="mode === 'copy'" class="note">The copy is uploaded as this file is now. You keep editing {{ current }}.</p>
+      <p v-else-if="moving" class="note">The file keeps its format ({{ format.toUpperCase() }}).</p>
+      <p v-else-if="mode === 'gone'" class="note">Your version is uploaded as the copy, and you go on editing the copy.</p>
       <p v-else-if="mode === 'fork'" class="note">Your version is uploaded as the copy, and you go on editing the copy. {{ current }} stays as it was saved elsewhere.</p>
       <p v-else class="note">From now on this file saves to the server as you edit.</p>
       <div class="actions">
         <button type="button" @click="dialog.close()">Cancel</button>
         <button type="submit" class="primary" :disabled="busy">
-          {{ confirming ? 'Overwrite' : { new: 'Create', save: 'Save to server', copy: 'Save copy', fork: 'Save copy' }[mode] }}
+          {{ confirming ? (moving ? 'Replace' : 'Overwrite') : { new: 'Create', save: 'Save to server', copy: 'Save copy', fork: 'Save copy', gone: 'Save copy', move: renaming ? 'Rename' : 'Move' }[mode] }}
         </button>
       </div>
     </form>

@@ -9,6 +9,8 @@ import TextPane from './components/TextPane.vue'
 import ServerConnect from './components/ServerConnect.vue'
 import OpenDialog from './components/OpenDialog.vue'
 import ServerPathDialog from './components/ServerPathDialog.vue'
+import DeleteDialog from './components/DeleteDialog.vue'
+import GoneDialog from './components/GoneDialog.vue'
 import ConflictDialog from './components/ConflictDialog.vue'
 import MoreMenu from './components/MoreMenu.vue'
 import GalleryView from './components/GalleryView.vue'
@@ -792,6 +794,9 @@ function showTab(next) {
 // Before each save, and when the page gets the focus back, the server's list says whether its copy changed since
 // this tab loaded or saved it (by size and time, nothing downloaded): with unsaved edits here, autosave stops
 // and the user picks which version stays; without, the newer one loads.
+// Rename / Move… and Delete… (here or in the Open file dialog) change the server first; the open file follows a
+// move (URL, name, recent, view) and closes on a delete. A tab whose file is gone from the server finds out the
+// same way, from the list, and asks what next (gone).
 
 const SAVE_DELAY = 1200
 // 'new' (on the server only from its first save), 'saved', 'saving' (a change on its way), 'error' (saveError says why).
@@ -805,11 +810,19 @@ const copyKey = ref('')
 const busy = ref('')
 // The server's { key, size, uploaded } while asking which version stays; autosave waits meanwhile.
 const conflict = shallowRef(null)
-// Which dialog is open: the Open file one (with a note on why it opened, openNote), and 'new', 'save', 'copy' or
-// 'fork' (Save mine as a copy, from the conflict) for the server path one.
+// While the open file is gone from the server (moved or deleted elsewhere): { movedTo, edited } for the dialog
+// asking what next, movedTo being '' when it can't be told; autosave waits meanwhile.
+const gone = shallowRef(null)
+// Which dialog is open: the Open file one (with a note on why it opened, openNote), and 'new', 'save', 'copy',
+// 'fork' (Save mine as a copy, from the conflict) or 'gone' (the same, from gone) for the server path one.
 const openDialog = ref(false)
 const openNote = ref('')
 const pathDialog = ref('')
+const openDialogRef = ref(null)
+// Rename / Move… ({ key, focus: 'name' or 'folder' }) and Delete… (the key) of a server file, the open one or one in
+// the Open file dialog; null and '' while closed.
+const moveDialog = ref(null)
+const deleteDialog = ref('')
 // The Connect to your server button, opened for a link to a server file while not connected.
 const connectButton = ref(null)
 // The server's { size, uploaded } as last loaded or saved (null while the file isn't on it), and the file as
@@ -818,6 +831,8 @@ let remote = null
 let baseline = null
 // While a file loads, the view it brings in isn't a change.
 let settling = false
+// While the open file is moved or deleted from here, its absence isn't news.
+let relocating = false
 let lastMeta = ''
 let saveTimer
 let noteTimer
@@ -884,19 +899,21 @@ watch(meta, (m) => {
 
 /**
  * The server's entry for key when it isn't the one this tab last loaded or saved, else null. Only the list is read:
- * its size and time are compared, never the text, so the check costs the same for any size of file. A file that
- * is gone from the server isn't a change: the next save puts it back.
+ * its size and time are compared, never the text, so the check costs the same for any size of file. A file this tab
+ * had on the server that is gone from it is { gone: where it went, or '' }; one not saved there yet isn't a change.
  */
 async function serverChange(key) {
-  const entry = (await server.listFiles()).find((f) => f.key === key)
-  if (!entry || (remote && entry.size === remote.size && entry.uploaded === remote.uploaded)) return null
+  const files = await server.listFiles()
+  const entry = files.find((f) => f.key === key)
+  if (!entry) return remote ? { gone: server.movedTo(key, files) ?? '' } : null
+  if (remote && entry.size === remote.size && entry.uploaded === remote.uploaded) return null
   return entry
 }
 
 /** Save the open server file if it changed, unless the server's copy changed too: then ask. */
 function saveNow() {
   clearTimeout(saveTimer)
-  if (!serverKey.value || conflict.value) return
+  if (!serverKey.value || conflict.value || gone.value) return
   if (saving) return saving
   const key = serverKey.value
   saving = (async () => {
@@ -905,7 +922,8 @@ function saveNow() {
       if (b === baseline) return void (saveState.value = remote ? 'saved' : 'new')
       saveState.value = 'saving'
       const change = await serverChange(key)
-      if (key !== serverKey.value) return
+      if (key !== serverKey.value || relocating) return
+      if (change?.gone !== undefined) return lose(change.gone, true)
       if (change) return ask(change)
       const info = await server.writeFile(key, b)
       if (key !== serverKey.value) return
@@ -933,6 +951,14 @@ function ask(entry) {
   conflict.value = entry
 }
 
+/** The open file is gone from the server: stop saving and ask what next (GoneDialog). */
+function lose(movedTo, edited) {
+  clearTimeout(saveTimer)
+  saveState.value = 'error'
+  saveError.value = 'gone from the server'
+  gone.value = { movedTo, edited }
+}
+
 /**
  * Show a server file's content as the open file; entry is null for one not on the server yet. keepTab stays on the
  * tab shown, tab opens on that one (see loadText).
@@ -942,7 +968,7 @@ async function applyServer(key, content, entry, { keepTab = false, tab: asked = 
   settling = true
   pendingKey.value = ''
   serverKey.value = key
-  conflict.value = null
+  conflict.value = gone.value = null
   const csvyFile = server.isCsvy(key)
   await loadText(content, key.split('/').at(-1), {
     view: csvyFile ? null : server.serverView(key),
@@ -967,7 +993,7 @@ function detach() {
   serverKey.value = ''
   pendingKey.value = ''
   remote = baseline = null
-  conflict.value = null
+  conflict.value = gone.value = null
   saveState.value = 'saved'
   saveError.value = ''
 }
@@ -1053,7 +1079,8 @@ async function pull() {
 
 /** Back in this tab: has the file changed on the server meanwhile? Then load it, or ask when edits here aren't saved. */
 async function checkServer() {
-  if (!serverKey.value || busy.value || conflict.value || saving || settling || document.visibilityState !== 'visible') return
+  if (!serverKey.value || busy.value || conflict.value || gone.value || saving || settling || relocating || document.visibilityState !== 'visible')
+    return
   const key = serverKey.value
   let change
   try {
@@ -1061,8 +1088,9 @@ async function checkServer() {
   } catch {
     return // Offline or refused: the next save says so.
   }
-  if (!change || key !== serverKey.value || conflict.value) return
-  if ((await body()) !== baseline) ask(change)
+  if (!change || key !== serverKey.value || conflict.value || gone.value || relocating) return
+  if (change.gone !== undefined) lose(change.gone, (await body()) !== baseline)
+  else if ((await body()) !== baseline) ask(change)
   else await pull()
 }
 
@@ -1082,6 +1110,72 @@ function loadTheirs() {
 async function saveFork(key, asCsvy) {
   await saveToServer(key, asCsvy)
   conflict.value = null
+}
+
+// The ways out when the file is gone. Open where it went (dropping unsaved edits); save it as a copy, which then is
+// the file open here (the dialog comes back when that is cancelled); or close it.
+async function openMoved() {
+  const to = gone.value.movedTo
+  detach()
+  await openServerFile(to)
+}
+async function saveGone(key, asCsvy) {
+  await saveToServer(key, asCsvy)
+  gone.value = null
+}
+async function closeServerFile() {
+  detach()
+  await openLocal()
+  openDialog.value = true
+}
+
+/**
+ * Rename / Move…: the server file from goes to to, over a file there only with overwrite (see server.moveFile). The
+ * open file saves what's waiting first, then follows: its URL, name and the size and time its next save checks.
+ * One not on the server yet (New file…) only takes the new key.
+ */
+async function moveServerFile(from, to, overwrite) {
+  if (from !== serverKey.value) {
+    await server.moveFile(from, to, overwrite)
+    return openDialogRef.value?.refresh()
+  }
+  // What's waiting goes to the old path first; a save under way is waited for.
+  await saveNow()
+  relocating = true
+  try {
+    if (remote) {
+      await server.moveFile(from, to, overwrite)
+      remote = (await server.listFiles()).find((f) => f.key === to) ?? remote
+    } else {
+      if (!overwrite && (await server.listFiles()).some((f) => f.key === to)) throw new server.ServerError('already exists', 409)
+      if (overwrite) await server.deleteFile(to).catch((e) => e.status === 404 || Promise.reject(e))
+      addNewFile(to)
+      server.addRecent(to)
+    }
+    serverKey.value = to
+    name.value = to.split('/').at(-1)
+  } finally {
+    relocating = false
+  }
+  openDialogRef.value?.refresh()
+}
+
+/** Delete…: the server file key goes; the open file closes first, dropping what wasn't saved. */
+async function deleteServerFile(key) {
+  if (key !== serverKey.value) {
+    await server.deleteFile(key)
+    return openDialogRef.value?.refresh()
+  }
+  relocating = true
+  try {
+    clearTimeout(saveTimer)
+    await saving
+    if (remote) await server.deleteFile(key)
+    await closeServerFile()
+  } finally {
+    relocating = false
+  }
+  openDialogRef.value?.refresh()
 }
 
 // The format is in the key's extension.
@@ -1150,7 +1244,7 @@ function closeOpenDialog() {
 }
 
 const onFocus = () => checkServer()
-const onOnline = () => saveState.value === 'error' && !conflict.value && saveNow()
+const onOnline = () => saveState.value === 'error' && !conflict.value && !gone.value && saveNow()
 const onBeforeUnload = (e) => {
   if (serverKey.value && (saveState.value === 'saving' || saveState.value === 'error')) e.preventDefault()
 }
@@ -1343,13 +1437,18 @@ else if (server.connection.value) openDialog.value = true
         </template>
         <!-- Last on the left: the Table tab's settings, and whatever doesn't fit. In the Gallery tab it only shows then. -->
         <MoreMenu
-          v-show="!inGallery || movedCount > 0"
+          v-show="!inGallery || movedCount > 0 || serverKey"
           :dot="!inGallery && !!settingsNote"
           :dot-title="settingsNote"
-          :overflowing="!inGallery && movedCount > 0"
+          :overflowing="movedCount > 0 && (!inGallery || !!serverKey)"
         >
           <!-- Menu items: a button with role="menuitemcheckbox" and a .check for an on/off setting, a .more-item label for a select. -->
-          <template v-if="!inGallery" #default>
+          <template #default="{ close }">
+            <div v-if="serverKey" class="file-items" :class="{ some: !inGallery }">
+              <button class="more-item" @click="close(), (moveDialog = { key: serverKey, focus: 'name' })">Rename / Move…</button>
+              <button class="more-item" @click="close(), (deleteDialog = serverKey)">Delete…</button>
+            </div>
+            <template v-if="!inGallery">
             <button
               class="more-item"
               role="menuitemcheckbox"
@@ -1378,6 +1477,7 @@ else if (server.connection.value) openDialog.value = true
               </select>
               <span v-if="delimiter" class="changed dot-mark" title="Set by hand" />
             </label>
+            </template>
           </template>
         </MoreMenu>
         <div class="spacer" />
@@ -1540,7 +1640,13 @@ else if (server.connection.value) openDialog.value = true
         </template>
       </template>
       <template v-if="serverKey">
-        <span class="meta name mono" :title="`${server.connection.value?.url}/${serverKey}`">{{ serverKey }}</span>
+        <button
+          class="meta name mono rename"
+          :title="`${server.connection.value?.url}/${serverKey} — click to rename or move`"
+          @click="moveDialog = { key: serverKey, focus: 'name' }"
+        >
+          {{ serverKey }}
+        </button>
         <span class="save" :class="saveState" role="status" :title="saveState === 'error' ? saveLabel : undefined">
           <span class="mark" />{{ saveLabel }}
         </span>
@@ -1575,8 +1681,12 @@ else if (server.connection.value) openDialog.value = true
 
     <OpenDialog
       v-if="openDialog"
+      ref="openDialogRef"
       :note="openNote"
+      :open-key="serverKey"
       @open-server="openServerFile"
+      @move="(key, focus) => (moveDialog = { key, focus })"
+      @delete="(key) => (deleteDialog = key)"
       @new="pathDialog = 'new'"
       @pick-local="fileInput.click()"
       @drop-local="openFile"
@@ -1588,9 +1698,33 @@ else if (server.connection.value) openDialog.value = true
       :mode="pathDialog"
       :name="pathDialog === 'save' ? name.replace(/\.[^.]*$/, '') || 'data' : ''"
       :csvy="pathDialog === 'save' && csvy"
-      :current="pathDialog === 'copy' || pathDialog === 'fork' ? serverKey : ''"
-      :action="{ save: saveToServer, copy: saveCopy, fork: saveFork, new: createServerFile }[pathDialog]"
+      :current="pathDialog === 'copy' || pathDialog === 'fork' || pathDialog === 'gone' ? serverKey : ''"
+      :action="{ save: saveToServer, copy: saveCopy, fork: saveFork, gone: saveGone, new: createServerFile }[pathDialog]"
       @close="pathDialog = ''"
+    />
+    <ServerPathDialog
+      v-if="moveDialog"
+      mode="move"
+      :current="moveDialog.key"
+      :focus="moveDialog.focus"
+      :action="(to, overwrite) => moveServerFile(moveDialog.key, to, overwrite)"
+      @close="moveDialog = null"
+    />
+    <DeleteDialog
+      v-if="deleteDialog"
+      :name="deleteDialog"
+      :open="deleteDialog === serverKey"
+      :action="() => deleteServerFile(deleteDialog)"
+      @close="deleteDialog = ''"
+    />
+    <GoneDialog
+      v-if="gone && !pathDialog"
+      :name="serverKey"
+      :moved-to="gone.movedTo"
+      :edited="gone.edited"
+      @open="openMoved"
+      @fork="pathDialog = 'gone'"
+      @close-file="closeServerFile"
     />
     <!-- Hidden while Save mine as a copy asks for a name; cancelling that brings it back. -->
     <ConflictDialog
@@ -1718,6 +1852,8 @@ header {
   white-space: nowrap;
 }
 button.more-item:hover { background: var(--hover); }
+.file-items { display: flex; flex-direction: column; }
+.file-items.some { padding-bottom: 4px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
 label.more-item > span:first-child { font-weight: 600; letter-spacing: 0.02em; margin-right: auto; }
 .more-item select {
   padding: 4px 8px;
@@ -1853,6 +1989,8 @@ button.more-item .changed::before { content: ''; display: inline-block; width: 7
 .tick { flex: none; width: 10px; height: 10px; background: var(--blue); border-radius: 50%; }
 .meta { color: var(--muted-2); }
 .name { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
+.rename { padding: 2px 4px; margin: -2px -4px; border: none; background: none; text-align: left; }
+.rename:hover { background: var(--hover); color: var(--ink); text-decoration: underline; }
 .edited { display: flex; align-items: center; gap: 7px; }
 .edited .tri { width: 10px; height: 10px; }
 .hint { color: var(--muted); }
