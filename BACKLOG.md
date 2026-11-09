@@ -101,10 +101,22 @@ Remove an item when it is fixed; add new ones as they come up.
 - Main content: Comark's components syntax (`::name`, `:name[…]{…}`) and
   attributes (`{.class}`) are off, so they show as written.
 
+## Opening a row
+
+- With the Gallery on, a row opened from the table shows only the fields
+  Customize cards picks (a decision: the same as its card); a column left off
+  the cards isn't in the popup, hidden in the table or not.
+- The row gutter is 18 px wider (at 100%) on every row for the expand icon,
+  shown or not.
+- ⌘Z / ⌘Y while the row popup has the keys is handled in App
+  (`onRowUndoKey`), a copy of GalleryView's `onUndoKey`.
+
 ## Other
 
 - An edit doesn't re-run filters: a row that stops matching the quick filter
-  or a column filter stays shown (and counted) until the filters change.
+  or a column filter stays shown (and counted) until the filters change. The
+  same holds for an edit in a row opened in the card popup: ← / → still step
+  through it.
 
 - Row ticks reset whenever the table is rebuilt.
 - Undoing a column add and redoing it brings the column back at its automatic

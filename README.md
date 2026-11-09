@@ -90,6 +90,16 @@ diagram.
   its header and **Delete card** stay in view, and the reader and the sidebar
   scroll each on their own (on a narrow window, as one page). **Delete card**, at the bottom, deletes the row without
   asking (a note offers Undo, and ⌘Z works too) and goes on to the next card.
+- **Open a row** from the table in the same popup: the expand icon after a
+  row's number (it shows on hover; always on a touch screen), **Expand row**
+  at the top of a cell's or a row number's right-click menu, or Shift+Space
+  on the selected cell. With the Gallery on it shows as the row's card does
+  (title, main content and fields from Customize cards); with it off it is
+  titled "Row #N" (the number in the row-number column) and shows every
+  column. ← and → go through the rows as the table shows them (sorted and
+  filtered), columns hidden in the table show marked "hidden in table", and
+  edits are table edits (⌘Z undoes them, here or in the table). Esc closes
+  it and the table scrolls to that row; **Delete row** deletes it.
 - **Last tab**: each file opens on the tab (Table, Gallery or Text) last used
   on it, kept with its view, in CSVY and, for server files, per path. A file
   with none opens on the tab last used on any file; Gallery falls back to
@@ -427,7 +437,7 @@ diagram.
   copies, like Download. **SVG** puts the table on the clipboard as a picture, as it is
   shown: filtered rows in sorted order, visible columns in their order and at
   their widths, in the current zoom and theme. The row gutter has only the
-  row numbers: checkboxes and drag grips are controls, not part of the
+  row numbers: checkboxes, drag grips and expand icons are controls, not part of the
   picture. Freezing doesn't matter to it; the picture is never scrolled. Paste it into a design tool or a document. Up
   to the first 1,000 rows; the button says when there were more. **Markdown**
   copies the current view as a GitHub-style Markdown table: the rows and
@@ -630,7 +640,7 @@ src/
   components/
     CsvTable.vue            the Tabulator table: editors, chips, Markdown, typed and formula columns, invalid cells, menus, rename, move, freeze, filter, zoom, visibility, row ticks and drag; the gallery's way in
     GalleryView.vue         the Gallery tab: cards, card drag, + New card, ⌘Z
-    CardPopup.vue           an opened card: every field, edited with the table's editors; ← / →; the Markdown reader
+    CardPopup.vue           an opened card or table row: every field, edited with the table's editors; ← / →; the Markdown reader
     CustomizeCards.vue      Customize cards (Gallery toolbar): title, fields and their order, main content
     FieldDialog.vue         the Field settings dialog: name, types by group in a sidebar, the type's settings, Data ⇄ Formula confirmation
     ChipFields.vue          Chips settings in it: single/multi-select, Allow new values, column values with counts, extras or dictionary

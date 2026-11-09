@@ -205,8 +205,10 @@
 .row-gutter .row-num { margin-left: auto; }
 /* Grip and box show on hover, the box also on a ticked row, or on every row once any is ticked. */
 .row-gutter .row-grip,
-.row-gutter .row-check { visibility: hidden; }
+.row-gutter .row-check,
+.row-gutter .row-open { visibility: hidden; }
 .rows-movable .tabulator-row:hover .row-grip,
+.tabulator-row:hover .row-open,
 .tabulator-row:hover .row-check,
 .tabulator-row.row-checked .row-check,
 .has-checked .tabulator-row .row-check,
@@ -214,8 +216,22 @@
 /* Touch screens have no hover: grip and box always show. */
 @media (hover: none) {
   .rows-movable .row-gutter .row-grip,
-  .row-gutter .row-check { visibility: visible; }
+  .row-gutter .row-check,
+  .row-gutter .row-open { visibility: visible; }
 }
+/* After the number: opens the row in the card popup. */
+.row-open {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(14px * var(--gs));
+  height: calc(18px * var(--gs));
+  color: var(--muted-2);
+  font-size: calc(12px * var(--gs));
+  cursor: pointer;
+}
+.row-open:hover { color: var(--ink); }
 /* Two columns of three dots. */
 .row-grip {
   flex: none;

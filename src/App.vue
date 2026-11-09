@@ -12,6 +12,7 @@ import ServerPathDialog from './components/ServerPathDialog.vue'
 import ConflictDialog from './components/ConflictDialog.vue'
 import MoreMenu from './components/MoreMenu.vue'
 import GalleryView from './components/GalleryView.vue'
+import CardPopup from './components/CardPopup.vue'
 import CustomizeCards from './components/CustomizeCards.vue'
 import { DELIMITERS, delimiterName, parse, serialize, columnNames, guessHeader } from './csv.js'
 import { samplesOf } from './prompts.js'
@@ -376,6 +377,48 @@ function onRenamed(pairs) {
   updateGallery({ title: g.title === null ? null : to(g.title), main: g.main === null ? null : to(g.main), fields: g.fields?.map(to) ?? null })
 }
 const inGallery = computed(() => tab.value === 'gallery')
+
+// A table row open in the card popup (its expand icon, Expand row, or Shift+Space), or null. With the
+// Gallery on it shows as a card does; without, titled "Row #N" with every column as a field. ← and →
+// step through the rows as the table shows them.
+const openRow = shallowRef(null)
+const NO_CARD = { title: null, fields: [], main: null }
+const shownRows = computed(() => (galleryTick.value, openRow.value && table.value ? table.value.gallery.rows() : []))
+const rowTitle = computed(() => {
+  galleryTick.value
+  if (gallery.value.on || !openRow.value || !table.value) return null
+  const n = table.value.gallery.position(openRow.value)
+  return n ? `Row #${n}` : 'Row'
+})
+function closeRow() {
+  const row = openRow.value
+  openRow.value = null
+  if (row && table.value?.gallery.has(row)) table.value.gallery.reveal(row)
+}
+/** Delete the open row (one ⌘Z): the popup goes on to the next row, or the previous one after the last. */
+function deleteRow(row) {
+  const rows = shownRows.value
+  const i = rows.indexOf(row)
+  openRow.value = rows[i + 1] ?? rows[i - 1] ?? null
+  table.value.gallery.delete(row)
+}
+// The open row is gone (an undo took an added one away, another file opened): close it.
+watch([galleryTick, doc], () => {
+  if (openRow.value && !table.value?.gallery.has(openRow.value)) openRow.value = null
+})
+// ⌘Z and ⌘Y (or ⇧⌘Z) undo and redo while the popup has the keys, outside its text boxes, as in the table.
+function onRowUndoKey(e) {
+  if (!openRow.value || !(e.metaKey || e.ctrlKey) || e.altKey || e.defaultPrevented) return
+  if (e.target.closest?.('input, textarea, select, [contenteditable], .tabulator')) return
+  const k = e.key.toLowerCase()
+  const api = table.value.gallery
+  if (k === 'z') e.shiftKey ? api.redo() : api.undo()
+  else if (k === 'y') api.redo()
+  else return
+  e.preventDefault()
+}
+onMounted(() => document.addEventListener('keydown', onRowUndoKey))
+onUnmounted(() => document.removeEventListener('keydown', onRowUndoKey))
 const cardSize = computed(() => gallery.value.size ?? 'medium')
 const cardWidth = computed(() => CARD_SIZES.find((c) => c.id === cardSize.value).width)
 // Customize cards, opened from its toolbar button.
@@ -1433,6 +1476,20 @@ else if (server.connection.value) openDialog.value = true
           @view="onView"
           @renamed="onRenamed"
           @rows="galleryTick++"
+          @open="(row) => (openRow = row)"
+        />
+        <CardPopup
+          v-if="openRow && table"
+          :api="table.gallery"
+          :row="openRow"
+          :rows="shownRows"
+          :tick="galleryTick"
+          :settings="gallery.on ? cardSettings : NO_CARD"
+          :title="rowTitle"
+          noun="row"
+          @go="(row) => (openRow = row)"
+          @delete="deleteRow"
+          @close="closeRow"
         />
         <GalleryView
           v-if="tab === 'gallery' && doc && table"

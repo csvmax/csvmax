@@ -89,8 +89,8 @@ const CHIP_DEFAULTS = { type: 'chips', multi: false, open: true, extra: [] }
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 // Rows past this are left out of Copy as SVG: a picture of more is too big to paste anywhere.
 const SVG_ROWS = 1000
-// Width the gutter's drag grip and checkbox add to the row numbers, at 100% zoom.
-const GUTTER_CONTROLS = 28
+// Width the gutter's drag grip, checkbox and expand icon add to the row numbers, at 100% zoom.
+const GUTTER_CONTROLS = 46
 
 const props = defineProps({
   // { columns: string[], rows: string[][], header: boolean }, or null for nothing loaded.
@@ -109,7 +109,8 @@ const props = defineProps({
   saved: { type: Object, default: null },
 })
 // rows: the rows, their cells or how they show changed, for the gallery (see Gallery below); it reads them again.
-const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view', 'suggestions', 'rows', 'renamed'])
+// open: a row (Tabulator's internal one) to open in the card popup: its expand icon, Expand row, or Shift+Space.
+const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view', 'suggestions', 'rows', 'renamed', 'open'])
 
 const host = ref(null)
 let table = null
@@ -762,6 +763,15 @@ function overflowTip(e, cell) {
 
 /** Start editing the selected cell with the key that was typed, like a spreadsheet. */
 function typeToEdit(e) {
+  // Shift+Space opens the active cell's row in the card popup instead.
+  if (e.key === ' ' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest('input, textarea')) {
+    const cell = table?.modules.edit?.currentCell ? null : table?.modules.selectRange?.getActiveCell()
+    if (cell) {
+      e.preventDefault()
+      emit('open', cell.row)
+    }
+    return
+  }
   if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return
   if (!table || e.target.closest('input, textarea')) return
   if (table.modules.edit?.currentCell) return
@@ -2639,6 +2649,8 @@ function targetRows(row) {
 function rowMenu(e, row) {
   const n = targetRows(row).length
   return [
+    { label: 'Expand row', action: () => emit('open', row._getSelf()) },
+    { separator: true },
     { label: 'Insert row above', action: () => insertRow(row, true) },
     { label: 'Insert row below', action: () => insertRow(row, false) },
     { label: 'Add row', action: addRow },
@@ -2835,7 +2847,8 @@ function addControls() {
 
 // --- Ticking and dragging rows ------------------------------------------
 //
-// The gutter holds a drag grip, a checkbox and the row number. Neither is
+// The gutter holds a drag grip, a checkbox, the row number and an icon that
+// opens the row in the card popup (shown on hover). Neither is
 // Tabulator's: selectableRows fights selectableRange, and movableRows makes the
 // whole gutter cell the handle. Ticks are kept here, by Tabulator's internal
 // row, and a drag reorders its rows directly; the CSV follows through toRows.
@@ -2864,8 +2877,12 @@ function gutterNode(cell) {
   const num = document.createElement('span')
   num.className = 'row-num'
   row.watchPosition((position) => (num.textContent = position))
+  const open = document.createElement('span')
+  open.className = 'row-open'
+  open.title = 'Expand row (⇧Space)'
+  open.innerHTML = icon('expand')
   const frag = document.createDocumentFragment()
-  frag.append(grip, box, num)
+  frag.append(grip, box, num, open)
   return frag
 }
 
@@ -2923,7 +2940,7 @@ function toggleAll() {
 
 /** The gutter's grip and boxes are ours: a press on them never starts a range selection or a column drag. */
 function onGutterPress(e) {
-  const control = e.target.closest?.('.row-check, .row-grip')
+  const control = e.target.closest?.('.row-check, .row-grip, .row-open')
   if (!control || !table) return
   e.stopPropagation()
   // The drag starts from the pointer event, so a finger on the grip drags too (it has touch-action: none).
@@ -2935,6 +2952,13 @@ function onGutterPress(e) {
 }
 
 function onGutterClick(e) {
+  const opener = e.target.closest?.('.row-open')
+  if (opener && table) {
+    e.stopPropagation()
+    const row = rowOfElement.get(opener.closest('.tabulator-row'))
+    if (row) emit('open', row)
+    return
+  }
   const box = e.target.closest?.('.row-check')
   if (!box || !table) return
   e.stopPropagation()
@@ -3126,6 +3150,14 @@ const galleryApi = {
   /** Whether a row is still in the table (an undo can take an added one away). */
   has: (row) => !!table && table.rowManager.rows.includes(row),
   text: (row, field) => String(row.data[field] ?? ''),
+  /** The number a row shows in the row-number column. */
+  position: (row) => row.position,
+  /** Scroll a row into view in the table and give the table the keys back (the card popup closed on it). */
+  reveal(row) {
+    if (!table || !ready || !row.isDisplayed()) return
+    table.rowManager.scrollToRow(row, 'nearest', false).catch(() => {})
+    table.rowManager.element.focus({ preventScroll: true })
+  },
   /** Whether the shown rows are sorted: cards can't be dragged then. */
   sorted: () => sorted,
   /**

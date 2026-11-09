@@ -27,6 +27,8 @@ const PATHS = {
   grip: '<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/>' +
     '<circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
+  // Two diagonal arrows; opens a table row in the card popup.
+  expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
   folder: '<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
   // The app icon (public/favicon/favicon.svg): a 3×3 grid with the top-left
   // cell filled yellow. The fill is drawn first so the outline stays on top.

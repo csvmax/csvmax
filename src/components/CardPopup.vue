@@ -19,7 +19,8 @@ const ComarkReader = shallowRef(Reader)
 // window: header and footer stay, the reader and the fields scroll each on
 // their own. Other text boxes grow to fit their whole text.
 // Delete card, at the bottom, deletes the row (one ⌘Z); GalleryView then
-// shows the next card.
+// shows the next card. App opens a table row in it too (noun 'row'): the same
+// popup, stepping through the table's rows, titled "Row #N" without a Gallery.
 const props = defineProps({
   api: { type: Object, required: true },
   // The row open (Tabulator's internal one), and the rows the gallery shows, in order.
@@ -28,6 +29,10 @@ const props = defineProps({
   tick: { type: Number, default: 0 },
   // { title, fields, main } as columns' fields; see GalleryView.
   settings: { type: Object, required: true },
+  // What the rows are called in the header and footer: 'card' in the Gallery, 'row' from the table.
+  noun: { type: String, default: 'card' },
+  // A title instead of the title column's text ("Row #N"), or null.
+  title: { type: String, default: null },
 })
 const emit = defineEmits(['go', 'delete', 'close'])
 
@@ -62,7 +67,12 @@ const mainText = computed(() => (props.tick, main.value ? props.api.text(props.r
 let mainPlace = null
 const reader = ref(null)
 let readerTop = 0
-const heading = computed(() => (props.tick, props.settings.title ? props.api.text(props.row, props.settings.title).split('\n')[0] : ''))
+const heading = computed(() => {
+  props.tick
+  if (props.title !== null) return props.title
+  return props.settings.title ? props.api.text(props.row, props.settings.title).split('\n')[0] : ''
+})
+const Noun = computed(() => props.noun[0].toUpperCase() + props.noun.slice(1))
 const index = computed(() => props.rows.indexOf(props.row))
 
 // A node from the API in its place.
@@ -222,14 +232,14 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
         :class="{ reader: !!main }"
         role="dialog"
         aria-modal="true"
-        :aria-label="heading || 'Card'"
+        :aria-label="heading || Noun"
         tabindex="-1"
       >
         <header>
           <h2 :class="{ untitled: !heading }">{{ heading || 'Untitled' }}</h2>
           <span class="pos">{{ index >= 0 ? `${(index + 1).toLocaleString()} of ${rows.length.toLocaleString()}` : 'Not shown by the filters' }}</span>
-          <button class="nav" title="Previous card (←)" aria-label="Previous card" :disabled="index <= 0" @click="go(-1)"><Icon name="chevron-left" /></button>
-          <button class="nav" title="Next card (→)" aria-label="Next card" :disabled="index < 0 || index >= rows.length - 1" @click="go(1)"><Icon name="chevron-right" /></button>
+          <button class="nav" :title="`Previous ${noun} (←)`" :aria-label="`Previous ${noun}`" :disabled="index <= 0" @click="go(-1)"><Icon name="chevron-left" /></button>
+          <button class="nav" :title="`Next ${noun} (→)`" :aria-label="`Next ${noun}`" :disabled="index < 0 || index >= rows.length - 1" @click="go(1)"><Icon name="chevron-right" /></button>
           <button class="close" title="Close (Esc)" aria-label="Close" @click="emit('close')"><span class="x" /></button>
         </header>
         <div class="content">
@@ -273,7 +283,7 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
             <div v-for="c in fields" :key="c.field" class="field" :class="{ editing: editing === c.field, readonly: c.kind === 'formula' }">
               <dt>
                 <span v-if="c.kind === 'formula'" class="formula-mark" title="Formula column">ƒ</span>{{ c.title || 'Untitled' }}
-                <span v-if="!c.visible" class="hidden-mark">hidden</span>
+                <span v-if="!c.visible" class="hidden-mark" title="Hidden in the table (Columns menu)">hidden in table</span>
               </dt>
               <dd>
                 <template v-if="editing === c.field">
@@ -316,7 +326,7 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
           </div>
         </div>
         <footer>
-          <button class="delete" title="Delete this card's row (⌘Z to undo)" @click="emit('delete', row)">Delete card</button>
+          <button class="delete" :title="noun === 'card' ? `Delete this card's row (⌘Z to undo)` : 'Delete this row (⌘Z to undo)'" @click="emit('delete', row)">Delete {{ noun }}</button>
         </footer>
       </div>
     </div>
