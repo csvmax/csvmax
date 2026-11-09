@@ -122,6 +122,19 @@ Remove an item when it is fixed; add new ones as they come up.
 - ⌘Z / ⌘Y while the row popup has the keys is handled in App
   (`onRowUndoKey`), a copy of GalleryView's `onUndoKey`.
 
+## Clipboard and keys
+
+- Copy puts only plain text on the clipboard (no HTML table), so a paste into
+  Docs or Word gives tab-separated text, not a table.
+- Paste from the cell menu needs the browser's clipboard permission; where it
+  is refused the status bar says to press ⌘V.
+- Rows a paste adds go at the end of the file; with a filter on, they show only
+  if they pass it (edits don't re-run filters).
+- A paste of one value fills a multi-cell selection, but a block isn't repeated
+  to fill a bigger selection, as Excel does.
+- Tab on a chips cell with a value highlighted in its list takes the value and
+  stays in the editor; the next Tab moves.
+
 ## Other
 
 - An edit doesn't re-run filters: a row that stops matching the quick filter
@@ -130,8 +143,6 @@ Remove an item when it is fixed; add new ones as they come up.
   through it.
 
 - Row ticks reset whenever the table is rebuilt.
-- Undoing a column add and redoing it brings the column back at its automatic
-  width, not the width it was dragged to before the undo.
 - Toggling Header row renames columns and their settings follow, but saved SQL
   report queries are left as written (a decision): a query naming a column by
   its old name fails with "No column named …" until edited.

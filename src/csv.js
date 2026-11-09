@@ -80,3 +80,25 @@ export function serialize(rows, { delimiter = ',', newline = '\n', trailingNewli
   if (!rows.length) return ''
   return Papa.unparse(rows, { delimiter, newline }) + (trailingNewline ? newline : '')
 }
+
+/** A cell for a tab-separated clipboard, as Excel and Sheets write one: quoted when it has a tab, a line break or a quote. */
+export const tsvField = (v) => {
+  const s = String(v ?? '')
+  return /[\t\n\r"]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+}
+
+/**
+ * Clipboard text as rows of cells: tab-separated, as Excel, Sheets and the grid copy it, with a cell in
+ * quotes keeping its tabs and line breaks. Text whose quotes don't read that way is split as it is. One
+ * line break at the end is no row. Null for no text.
+ */
+export function parseTsv(text) {
+  if (!text) return null
+  let s = text.replace(/\r\n?/g, '\n')
+  if (s.endsWith('\n')) s = s.slice(0, -1)
+  if (s.includes('"')) {
+    const result = Papa.parse(s, { delimiter: '\t', newline: '\n', quoteChar: '"' })
+    if (!result.errors.length) return result.data
+  }
+  return s.split('\n').map((line) => line.split('\t'))
+}

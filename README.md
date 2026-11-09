@@ -118,15 +118,35 @@ diagram.
   the table's scales the grid, the Gallery's the cards (not the card popup);
   the rest of the page stays as it is. Both are remembered and saved in CSVY.
 - **Editing** like a spreadsheet: click to select, then type, press Enter or
-  double-click to edit. Enter saves, Shift+Enter adds a line break (in Long
-  text, Markdown and URL columns; Text and Email cells are one line), Escape
-  cancels. Delete clears the selection; copy and paste work on ranges; ⌘Z / ⌘Y
-  undo and redo.
+  double-click to edit. While editing, Enter saves and moves down a row
+  (on the last row it stays), Shift+Enter saves and moves up, Tab and
+  Shift+Tab save and move right and left; Escape cancels. In Long text and
+  Markdown cells Shift+Enter (or Alt+Enter) adds a line break instead; other
+  cells are one line. In a chips picker with its list open, Enter takes the
+  highlighted value and the next Enter saves. When the edit sorts the row
+  elsewhere, the selection goes to the row that was below it. ⌘Z / ⌘Y undo
+  and redo.
+- **Copy, cut and paste** work on the selected cells as tab-separated text,
+  the way Excel and Google Sheets copy, so blocks go back and forth with
+  them; right-click a cell for Copy, Cut, Paste and Clear cells too. Copy
+  takes the cells as shown (sorted, filtered, formula columns as their
+  results). A paste starts at the selection's top-left cell and lands on the
+  visible columns, skipping formula columns; one wider than the columns to
+  the right asks "Add N new text columns?", one taller than the rows below
+  asks to add rows (declining leaves the extra cells out). One copied value
+  pasted onto several selected cells fills them all. Pasted text is read as
+  typed text is: a Number or Date column's in its format (text it can't read
+  is kept and flagged), a chips dictionary's in its spelling, and a value
+  outside a closed dictionary is skipped. ⌘X cuts (copy, then clear) and
+  Delete clears. Each paste, fill, cut or clear is one ⌘Z, with the rows and
+  columns it added, and the status bar says what happened ("Pasted 12 cells").
 - **Rows and columns**: right-click a row to insert, add (at the end) or delete rows (or every
   selected or ticked row at once; one ⌘Z brings them all back). A header's
   right-click menu has Edit field…, Hide, Clean up, Freeze, Insert ▸ (Column
-  left, Column right, Formula column…) and Delete; inserting is one step ⌘Z
-  undoes. Double-click a header to open its Field settings with the name
+  left, Column right, Formula column…) and Delete; inserting and deleting are
+  each one step ⌘Z undoes. Undoing a delete puts the column back in its place
+  with its cells, name, field type and settings, width, summary, hidden and
+  frozen state, and formulas that used it as they were; ⌘Y deletes it again. Double-click a header to open its Field settings with the name
   selected, so renaming is double-click, type, Enter. Adding, deleting,
   moving or renaming a column keeps the widths you dragged. The **+** right of the last header adds a column at the end: give it a
   name ("Column 5" to start with) and a field type from a grid with each
@@ -659,7 +679,7 @@ src/
   style.css                 CSS-variable palette for both themes
   table.css                 Tabulator restyled with that palette
   components/
-    CsvTable.vue            the Tabulator table: editors, chips, Markdown, typed and formula columns, invalid cells, menus, rename, move, freeze, filter, zoom, visibility, row ticks and drag; the gallery's way in
+    CsvTable.vue            the Tabulator table: editors, chips, Markdown, typed and formula columns, invalid cells, menus, copy/cut/paste, Enter and Tab moves, rename, move, freeze, filter, zoom, visibility, row ticks and drag; the gallery's way in
     GalleryView.vue         the Gallery tab: cards, card drag, + New card, ⌘Z
     CardPopup.vue           an opened card or table row: every field, edited with the table's editors; ← / →; the Markdown reader
     CustomizeCards.vue      Customize cards (Gallery toolbar): title, fields and their order, main content
@@ -676,6 +696,7 @@ src/
     DeleteDialog.vue        Delete… of a server file: confirm, then delete
     GoneDialog.vue          the open server file is gone from the server: open where it moved, save mine as a copy, or close it
     ConflictDialog.vue      a server file changed there and here: reload theirs, overwrite with mine, or save mine as a copy
+    PasteDialog.vue         a paste bigger than the table: add the columns or rows it needs, or skip the extra cells
     FilterMenu.vue          the Filter dropdown: column conditions joined by AND / OR
     TextPane.vue            Text tab toolbar around the editor; CSV / YAML sub-tabs for CSVY
     SqlDialog.vue           the SQL report popup: title and save status, examples, editor and results with a divider, results filter, Download CSV, Copy as Markdown

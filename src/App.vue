@@ -836,6 +836,14 @@ let relocating = false
 let lastMeta = ''
 let saveTimer
 let noteTimer
+// For a moment after a copy, cut, paste or clear in the grid: "Pasted 12 cells".
+const gridNote = ref('')
+let gridNoteTimer
+function showGridNote(text) {
+  gridNote.value = text
+  clearTimeout(gridNoteTimer)
+  gridNoteTimer = setTimeout(() => (gridNote.value = ''), 4000)
+}
 let saving = null
 
 const openLabel = computed(() => (server.connection.value ? 'Open file…' : 'Open local file…'))
@@ -1286,6 +1294,7 @@ onUnmounted(() => {
   clearTimeout(textTimer)
   clearTimeout(tableTimer)
   clearTimeout(copiedTimer)
+  clearTimeout(gridNoteTimer)
   clearTimeout(saveTimer)
   clearTimeout(noteTimer)
   barObserver.disconnect()
@@ -1576,6 +1585,7 @@ else if (server.connection.value) openDialog.value = true
           @view="onView"
           @renamed="onRenamed"
           @rows="galleryTick++"
+          @note="showGridNote"
           @open="(row) => (openRow = row)"
         />
         <CardPopup
@@ -1658,6 +1668,7 @@ else if (server.connection.value) openDialog.value = true
       <span v-if="serverNote" class="server-note" role="status">
         <span class="tick" />{{ serverNote }}<button v-if="copyKey" class="note-action" @click="openCopy">Open the copy</button>
       </span>
+      <span v-if="gridNote && tab === 'table'" class="grid-note" role="status"><span class="tick" />{{ gridNote }}</span>
       <div class="spacer" />
       <span v-if="doc && tab === 'table'" class="hint">Double-click or Enter to edit · Right-click for rows and columns</span>
       <span v-else-if="doc && tab === 'gallery'" class="hint">Click a card to open it · {{ sort ? 'Clear the sort to drag cards' : 'Drag to reorder' }}</span>
@@ -1999,6 +2010,7 @@ button.more-item .changed::before { content: ''; display: inline-block; width: 7
 .save.new .mark, .save.saving .mark { background: none; border: 1.5px solid var(--muted); }
 .save.error { color: var(--red); font-weight: 600; }
 .save.error .mark { border-radius: 0; background: var(--red); }
+.grid-note { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--blue); }
 .server-note { display: flex; align-items: center; gap: 8px; color: var(--blue); }
 .note-action { padding: 0; margin-left: 4px; border: none; background: none; color: var(--link); font: inherit; font-weight: 600; text-decoration: underline; }
 .empty .lead .mono { font-size: 16px; }

@@ -3,7 +3,6 @@ import { ref, watch, onMounted, onUnmounted } from 'vue'
 import {
   Tabulator,
   AccessorModule,
-  ClipboardModule,
   ColumnCalcsModule,
   EditModule,
   ExportModule,
@@ -23,7 +22,7 @@ import {
   SortModule,
   TooltipModule,
 } from 'tabulator-tables'
-import { letters, typed, cellValue } from '../csv.js'
+import { letters, typed, cellValue, parseTsv, tsvField } from '../csv.js'
 import { markdownTable } from '../mdtable.js'
 import { formulaPrompt, samplesOf } from '../prompts.js'
 import * as summary from '../summary.js'
@@ -44,10 +43,10 @@ import FindReplaceDialog from './FindReplaceDialog.vue'
 import SplitColumnDialog from './SplitColumnDialog.vue'
 import DedupeDialog from './DedupeDialog.vue'
 import AddColumnPopover from './AddColumnPopover.vue'
+import PasteDialog from './PasteDialog.vue'
 
 Tabulator.registerModule([
   AccessorModule,
-  ClipboardModule,
   ColumnCalcsModule,
   EditModule,
   ExportModule,
@@ -110,7 +109,8 @@ const props = defineProps({
 })
 // rows: the rows, their cells or how they show changed, for the gallery (see Gallery below); it reads them again.
 // open: a row (Tabulator's internal one) to open in the card popup: its expand icon, Expand row, or Shift+Space.
-const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view', 'suggestions', 'rows', 'renamed', 'open'])
+// note: a short line for the status bar after a copy, cut, paste or clear ("Pasted 12 cells").
+const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view', 'suggestions', 'rows', 'renamed', 'open', 'note'])
 
 const host = ref(null)
 let table = null
@@ -233,8 +233,9 @@ const settingsOf = (field) => (isChips(field) ? kinds.get(titles.get(field)) : C
 /**
  * A textarea editor. Enter saves, Shift+Enter or Alt+Enter adds a line break,
  * Escape cancels. Arrow keys move the caret rather than the selection. Single
- * line (a Text or Email column): Enter saves whatever the modifiers, and line
- * breaks the cell already has are kept.
+ * line (every column but Long text and Markdown): Enter saves whatever the
+ * modifiers, and line breaks the cell already has are kept. Where the
+ * selection goes after Enter or Tab is editKeys'.
  */
 const lineEditor = (cell, onRendered, success, cancel) => textEditor(cell, onRendered, success, cancel, false)
 function textEditor(cell, onRendered, success, cancel, multiline = true) {
@@ -297,9 +298,10 @@ function textEditor(cell, onRendered, success, cancel, multiline = true) {
  * typed text must match one (case aside); Enter on anything else is refused.
  * Like pickers.js's typedField it is plain DOM: chipField is the box, with its
  * list on <body> under anchor; the grid's cell editor (chipEditor) and a
- * gallery card's field both mount it. save(text) when the text changed, else cancel().
+ * gallery card's field both mount it. save(text) when the text changed, else cancel(). With keepOnPick
+ * (the grid's), Enter on a value in a single-select list puts it in the box and the next Enter saves it.
  */
-function chipField(field, { value, anchor, bounds = null, save, cancel }) {
+function chipField(field, { value, anchor, bounds = null, save, cancel, keepOnPick = false }) {
   const start = String(value ?? '')
   const { multi, open } = settingsOf(field)
   const strict = !open
@@ -376,7 +378,11 @@ function chipField(field, { value, anchor, bounds = null, save, cancel }) {
     items[active]?.scrollIntoView({ block: 'nearest' })
   }
 
-  const pick = (value) => {
+  const pick = (value, enter = false) => {
+    if (!multi && enter && keepOnPick) {
+      input.value = value
+      return hide()
+    }
     if (!multi) return finish(true, value)
     input.value = `${joinParts([...chipParts(split().before, true), value])}, `
     render()
@@ -426,7 +432,7 @@ function chipField(field, { value, anchor, bounds = null, save, cancel }) {
       // Kept from the table, or the range module would reopen the editor.
       e.stopPropagation()
       e.preventDefault()
-      if (shown[active] && open) pick(shown[active][0])
+      if (shown[active] && open) pick(shown[active][0], true)
       else finish(true, input.value, true)
     } else if (e.key === 'Escape') {
       e.stopPropagation()
@@ -451,13 +457,14 @@ function chipField(field, { value, anchor, bounds = null, save, cancel }) {
 function chipEditor(cell, onRendered, success, cancel) {
   const start = String(cell.getValue() ?? '')
   // A one-line input would drop the line breaks.
-  if (start.includes('\n')) return textEditor(cell, onRendered, success, cancel)
+  if (start.includes('\n')) return lineEditor(cell, onRendered, success, cancel)
   const editor = chipField(cell.getField(), {
     value: start,
     anchor: cell.getElement(),
     bounds: table.rowManager.element,
     save: success,
     cancel,
+    keepOnPick: true,
   })
   editor.input.className = 'cell-editor'
   onRendered(editor.focus)
@@ -472,7 +479,7 @@ function chipEditor(cell, onRendered, success, cancel) {
 function typedEditor(cell, onRendered, success, cancel) {
   const start = String(cell.getValue() ?? '')
   // A one-line input would drop the line breaks.
-  if (start.includes('\n')) return textEditor(cell, onRendered, success, cancel)
+  if (start.includes('\n')) return lineEditor(cell, onRendered, success, cancel)
   const editor = typedField({
     value: start,
     type: typeOf(cell.getField()),
@@ -911,7 +918,7 @@ function column(field) {
       // Double-click or Enter on a link edits its text rather than open it.
       cancelLink()
       const type = typeName(field)
-      const editor = typeOf(field) ? typedEditor : type === 'chips' ? chipEditor : type === 'text' || type === 'email' ? lineEditor : textEditor
+      const editor = typeOf(field) ? typedEditor : type === 'chips' ? chipEditor : type === 'longtext' || type === 'markdown' ? textEditor : lineEditor
       return editor(cell, onRendered, success, cancel)
     },
     cellClick: (e) => (isUrl(field) || isEmail(field)) && openLink(e),
@@ -1079,14 +1086,25 @@ async function insertColumn(col, before) {
   const field = addTitle('')
   const at = col.getField()
   await addAt(field, null, at, before)
-  table.modules.history.action('columnAdd', table.getColumn(field)._column, { field, name: titles.get(field), type: null, at, before })
+  table.modules.history.action('columnAdd', table.getColumn(field)._column, { field })
   // Named in the Field settings dialog; a rename there is part of the same step (see columnAdd).
   if (props.doc.header) openField(table.getColumn(field))
 }
 
-/** Delete a column; keepRefs (a conversion, whose new column takes the name) leaves formulas that use it as they are. */
+/**
+ * Delete a column, as one step ⌘Z undoes: it comes back in its place with its cells and settings, and
+ * formulas that used it (now #REF!) as they were. keepRefs (a conversion, whose new column takes the
+ * name) leaves formulas that use it as they are.
+ */
 async function deleteColumn(col, record = true, keepRefs = false) {
   const field = col.getField()
+  if (!isFormula(field)) {
+    const texts = formulaDefs.map((d) => [d, d.formula])
+    const out = await removeColumn(field)
+    if (record) table.modules.history.action('columnDelete', col._column, { out, texts })
+    if (record) focusGrid()
+    return
+  }
   const fields = fieldsInOrder()
   // Taken before the column goes, for formulas that use it and for an undo.
   const names = refNames()
@@ -1098,44 +1116,33 @@ async function deleteColumn(col, record = true, keepRefs = false) {
   await col.delete()
   const title = titles.get(field)
   titles.delete(field)
-  if (isFormula(field)) {
-    // Only the view changes; the file never had it. Formulas that used it say so, as for a file column;
-    // an undo puts the column back where it was, and their formulas as they were.
-    const { def } = formulas.get(field)
-    const step = {
-      field,
-      def,
-      index: fields.indexOf(field),
-      width: widths.get(title),
-      summary: summaries.get(title),
-      hidden: hidden.has(title),
-      texts: formulaDefs.map((d) => [d, d.formula]),
-    }
-    widths.delete(title)
-    summaries.delete(title)
-    hidden.delete(title)
-    formulaDefs = formulaDefs.filter((d) => d !== def)
-    formulas.delete(field)
-    if (!keepRefs) renameFormulaRefs(new Map([[title, '#REF!']]), names)
-    if (record) table.modules.history.action('formulaDelete', col._column, step)
-    report()
-    emitColumns()
-    emitView()
-    refreshFormulas()
-    return step
+  // Only the view changes; the file never had it. Formulas that used it say so, as for a file column;
+  // an undo puts the column back where it was, and their formulas as they were.
+  const { def } = formulas.get(field)
+  const step = {
+    field,
+    def,
+    index: fields.indexOf(field),
+    width: widths.get(title),
+    summary: summaries.get(title),
+    hidden: hidden.has(title),
+    texts: formulaDefs.map((d) => [d, d.formula]),
   }
-  if (props.doc.header) {
-    dismissed.delete(title)
-    kinds.delete(title)
-    widths.delete(title)
-    summaries.delete(title)
+  widths.delete(title)
+  summaries.delete(title)
+  hidden.delete(title)
+  formulaDefs = formulaDefs.filter((d) => d !== def)
+  formulas.delete(field)
+  if (!keepRefs) renameFormulaRefs(new Map([[title, '#REF!']]), names)
+  if (record) {
+    table.modules.history.action('formulaDelete', col._column, step)
+    focusGrid()
   }
-  relabel([title])
   report()
   emitColumns()
   emitView()
-  emit('change')
   refreshFormulas()
+  return step
 }
 
 /** Put a deleted formula column back, for an undo: in its place, with its width, summary and formulas that used it. */
@@ -1431,7 +1438,10 @@ async function updateFormula(field, { name, entry }) {
 // in its place; Formula → data writes the results as the cells show them into a new file column in its
 // place, of the type picked, and takes the formula column away.
 
-/** Take a file column out, for a conversion: its cells, width, summary and hidden mark are kept in the step. */
+/**
+ * Take a file column out, for a delete, an undone add or a conversion: its place, name, cells, type,
+ * width, summary, hidden and frozen marks and dismissed suggestion are kept in what it returns, for putColumn.
+ */
 async function takeOutColumn(field) {
   const fields = fieldsInOrder()
   const title = titles.get(field)
@@ -1444,6 +1454,7 @@ async function takeOutColumn(field) {
     width: widths.get(title),
     summary: summaries.get(title),
     hidden: hidden.has(title),
+    dismissed: dismissed.has(title),
     frozen: frozenTo === title,
   }
   if (out.frozen) frozenTo = fields[out.index - 1] ? titles.get(fields[out.index - 1]) : null
@@ -1455,22 +1466,52 @@ async function takeOutColumn(field) {
   return out
 }
 
-/** Put a file column taken out back, or a new one, at index with its cells: for an undo, or a Formula → data. */
-async function putColumn({ field, title, index, entry, cells, width, summary, hidden: wasHidden, frozen }) {
-  titles.set(field, title)
+/** Put a file column taken out back, or a new one, at index with its cells: for an undo or redo, or a Formula → data. */
+async function putColumn({ field, title, index, entry, cells, width, summary, hidden: wasHidden, dismissed: wasDismissed, frozen }) {
+  // Without a header row names are places: the columns from here on are a letter further along once it is
+  // in, so its settings wait under a name of its own until relabel (columnsChanged) gives it its letter.
+  const name = props.doc.header ? title : `\u0000${field}`
+  titles.set(field, name)
   for (const [row, text] of cells) row.data[field] = text
-  if (entry) kinds.set(title, entry)
-  if (width) widths.set(title, width)
-  if (summary) summaries.set(title, summary)
-  if (wasHidden) hidden.add(title)
+  if (entry) kinds.set(name, entry)
+  if (width) widths.set(name, width)
+  if (summary) summaries.set(name, summary)
+  if (wasHidden) hidden.add(name)
+  if (wasDismissed) dismissed.add(name)
   const fields = fieldsInOrder()
   const at = fields[index]
   await table.addColumn(column(field), !!at, at ?? fields.at(-1))
-  if (frozen) frozenTo = title
+  if (frozen) frozenTo = name
   if (width) table.getColumn(field)?.setWidth(width * props.scale)
   else refit(table.getColumn(field))
   if (entry && typeOf(field)) typeChanged(field)
+  if (entry?.type === 'markdown') loadMarkdownLib()
   columnsChanged()
+}
+
+/** Take a file column out (see takeOutColumn) and let everything follow; formulas that use it get #REF!. putColumn undoes it. */
+async function removeColumn(field) {
+  const names = refNames()
+  const out = await takeOutColumn(field)
+  // Without a header row relabel does this, and moves the letters after it along.
+  if (props.doc.header) renameFormulaRefs(new Map([[out.title, '#REF!']]), names)
+  columnsChanged([out.title])
+  return out
+}
+
+// A deleted file column comes back in its place with its cells and settings, and formulas that used it as they were.
+HistoryModule.undoers.columnDelete = async ({ data }) => {
+  if (titles.has(data.out.field)) return
+  await putColumn(data.out)
+  // After putColumn: without a header row it renames references as it gives out letters.
+  for (const [d, text] of data.texts) d.formula = text
+  emitView()
+  refreshFormulas()
+}
+HistoryModule.redoers.columnDelete = async ({ data }) => {
+  if (!titles.has(data.out.field)) return
+  data.texts = formulaDefs.map((d) => [d, d.formula])
+  data.out = await removeColumn(data.out.field)
 }
 
 /** A file column becomes a formula column of the same name, in its place. */
@@ -1936,7 +1977,7 @@ function writeCells(field, changes, key) {
 // it puts the old text and the old types back.
 function replayType(data, key) {
   for (const step of key === 'from' ? [...data.steps].reverse() : data.steps) {
-    // Deleting a column isn't undoable, so the type change can't be either.
+    // Its column may be out meanwhile (a conversion to Formula).
     if (!table || !titles.has(step.field)) continue
     setEntry(step.field, step[key])
     writeCells(step.field, step.changes, key)
@@ -1945,20 +1986,22 @@ function replayType(data, key) {
 HistoryModule.undoers.fieldType = (action) => replayType(action.data, 'from')
 HistoryModule.redoers.fieldType = (action) => replayType(action.data, 'to')
 // Adding a column rebuilds every row's cells, and Tabulator drops the edit history of the cells it
-// deletes, so earlier edits could no longer be undone. Only a deleted row's or column's cells lose
-// theirs now; an edit is replayed on its row's cell for that column as it is now.
+// deletes, so earlier edits could no longer be undone. Only a deleted row's cells lose theirs now: a
+// column taken out (deleted, an add undone) comes back with an undo or redo before its edits replay.
+// An edit is replayed on its row's cell for that column, by field, as it is now.
 const goneRows = new WeakSet()
-const goneColumns = new WeakSet()
 const clearHistory = HistoryModule.prototype.clearComponentHistory
 HistoryModule.prototype.clearComponentHistory = function (component) {
-  if (component.row && component.column && !goneRows.has(component.row) && !goneColumns.has(component.column)) return
+  if (component.row && component.column && !goneRows.has(component.row)) return
   clearHistory.call(this, component)
 }
 for (const replays of [HistoryModule.undoers, HistoryModule.redoers]) {
   const cellEdit = replays.cellEdit
   replays.cellEdit = function (action) {
     const cell = action.component
-    if (!cell.row.cells.includes(cell)) action.component = cell.row.getCell(cell.column) || cell
+    const col = this.table.columnManager.getColumnByField(cell.column.getField())
+    if (!col) return
+    if (!cell.row.cells.includes(cell) || cell.column !== col) action.component = cell.row.getCell(col) || cell
     cellEdit.call(this, action)
   }
 }
@@ -1967,7 +2010,7 @@ const rebindRow = HistoryModule.prototype._rebindRow
 HistoryModule.prototype._rebindRow = function (oldRow, newRow) {
   rebindRow.call(this, oldRow, newRow)
   for (const action of this.history) {
-    if (action.type === 'rowsDelete') {
+    if (action.type === 'rowsDelete' || action.type === 'paste') {
       for (const step of action.data.steps) if (step.component === oldRow) step.component = newRow
     }
     const lists =
@@ -2266,7 +2309,7 @@ function fillDown(field) {
 }
 
 function replayCleanup(data, key) {
-  // Deleting a column isn't undoable, so its cleanups can't be either.
+  // Its column may be out meanwhile (a conversion to Formula).
   if (!table || !titles.has(data.field)) return
   writeCells(data.field, data.changes, key)
   cleaned(data.field)
@@ -2533,17 +2576,18 @@ function moveTo(col, index) {
   else if (others.length) table.columnManager.moveColumn(col, others.at(-1), true)
 }
 
-// A move is undone like an edit: by moving the column back to where it was.
+// A move is undone like an edit: by moving the column back to where it was. By field: a column deleted
+// and put back since is a new one.
 let replaying = false
-function replayMove(col, index) {
-  // Deleting a column isn't undoable, so its moves can't be either.
-  if (!titles.has(col.getField())) return
+function replayMove(field, index) {
+  const col = table.columnManager.getColumnByField(field)
+  if (!col || !titles.has(field)) return
   replaying = true
   moveTo(col, index)
   replaying = false
 }
-HistoryModule.undoers.columnMove = (action) => replayMove(action.component, action.data.from)
-HistoryModule.redoers.columnMove = (action) => replayMove(action.component, action.data.to)
+HistoryModule.undoers.columnMove = (action) => replayMove(action.component.getField(), action.data.from)
+HistoryModule.redoers.columnMove = (action) => replayMove(action.component.getField(), action.data.to)
 
 /** After a column was dragged, or its move undone or redone. The CSV follows the new order. */
 function columnMoved(col) {
@@ -2651,6 +2695,7 @@ function rowMenu(e, row) {
   return [
     { label: 'Expand row', action: () => emit('open', row._getSelf()) },
     { separator: true },
+    ...clipboardItems(),
     { label: 'Insert row above', action: () => insertRow(row, true) },
     { label: 'Insert row below', action: () => insertRow(row, false) },
     { label: 'Add row', action: addRow },
@@ -2686,6 +2731,356 @@ HistoryModule.undoers.rowsDelete = function (action) {
 }
 HistoryModule.redoers.rowsDelete = function (action) {
   for (const step of action.data.steps) HistoryModule.redoers.rowDelete.call(this, step)
+}
+
+// --- Clipboard -----------------------------------------------------------
+//
+// Copy, cut and paste work on the selected range as a tab-separated block, the way Excel and Sheets
+// write and read the clipboard (csv.js tsvField, parseTsv); Tabulator's own clipboard is off. A paste
+// bigger than the table asks to add the columns and rows it needs (PasteDialog), and leaves the rest
+// out when told not to; one value pasted onto several selected cells fills them all. Pasted text is
+// read as typing it would be (pastedText). Formula and hidden columns are skipped: a block lands on
+// the visible file columns. Each paste, fill, cut or clear is one 'paste' step ⌘Z undoes, the rows and
+// columns it added with it.
+
+// The open "Wider paste" or "Taller paste" question: { kind, count, resolve }, or null.
+const pasteAsk = ref(null)
+let pasting = false
+// The text the copy event being raised puts on the clipboard (see writeClipboard), else null.
+let clipText = null
+
+const visibleFields = () => table.columnManager.getVisibleColumnsByIndex().map((c) => c.getField()).filter((f) => titles.has(f))
+const displayRows = () => table.rowManager.getDisplayRows().filter((r) => r.type === 'row')
+const writable = (field) => titles.has(field) && !isFormula(field)
+const cellsText = (n) => `${n.toLocaleString()} ${n === 1 ? 'cell' : 'cells'}`
+
+/** The selected cells (Tabulator's own), row by row in the order shown; null with nothing selected. */
+function selectedCells() {
+  const ranges = table?.modules.selectRange
+  if (!ready || !ranges?.getActiveCell()) return null
+  return ranges.activeRange.getCells(true).map((cells) => cells.filter((c) => titles.has(c.column.getField())))
+}
+
+/** Put text on the clipboard. In a key press or menu click; execCommand raises a copy event, which onCopyEvent fills. */
+function writeClipboard(text) {
+  clipText = text
+  // Chrome raises no copy event with nothing selected.
+  const sel = window.getSelection()
+  const range = document.createRange()
+  range.selectNodeContents(table.rowManager.element)
+  sel.removeAllRanges()
+  sel.addRange(range)
+  try {
+    document.execCommand('copy')
+  } catch {}
+  sel.removeAllRanges()
+  // No copy event came.
+  if (clipText !== null) navigator.clipboard?.writeText(text).catch(() => {})
+  clipText = null
+}
+
+function onCopyEvent(e) {
+  if (clipText === null) return
+  e.preventDefault()
+  e.clipboardData.setData('text/plain', clipText)
+  clipText = null
+}
+
+/** Copy the selection as a tab-separated block; with cut, then clear it (one ⌘Z). */
+function copySelection(cut = false) {
+  const cells = selectedCells()
+  if (!cells?.length) return
+  writeClipboard(cells.map((row) => row.map((c) => tsvField(c.getValue())).join('\t')).join('\n'))
+  const n = cells.flat().length
+  if (!cut) return emit('note', `Copied ${cellsText(n)}`)
+  const cleared = clearSelection(true)
+  emit('note', `Cut ${cellsText(cleared)}`)
+}
+
+/**
+ * Write texts into cells, [{ row, field, text }], quietly (no history of their own); formulas, sorting
+ * and summaries follow. Returns the rows changed as [{ row, from, to }], each a field → text map.
+ */
+function writeRows(writes) {
+  const byRow = new Map()
+  for (const { row, field, text } of writes) {
+    const was = String(row.data[field] ?? '')
+    if (was === text) continue
+    if (!byRow.has(row)) byRow.set(row, { row, from: {}, to: {} })
+    byRow.get(row).from[field] = was
+    byRow.get(row).to[field] = text
+  }
+  const changes = [...byRow.values()]
+  for (const c of changes) c.row.updateData(c.to)
+  if (changes.length && props.lines > 1) table.rowManager.normalizeHeight(true)
+  return changes
+}
+
+/** Keep cell changes, rows added (their rowAdd steps) and columns added as one 'paste' step. */
+function recordPaste(component, changes, steps = [], columns = []) {
+  if (changes.length || steps.length || columns.length) table.modules.history.action('paste', component, { changes, steps, columns })
+}
+
+/** Empty the selected file cells (Delete, Clear cells, a cut), one ⌘Z; how many were in the selection. */
+function clearSelection(quiet = false) {
+  const cells = (selectedCells() ?? []).flat().filter((c) => writable(c.column.getField()))
+  const changes = writeRows(cells.map((c) => ({ row: c.row, field: c.column.getField(), text: '' })))
+  if (cells.length) recordPaste(cells[0].column, changes)
+  const n = changes.reduce((sum, c) => sum + Object.keys(c.to).length, 0)
+  if (!quiet && n > 1) emit('note', `Cleared ${cellsText(n)}`)
+  return cells.length
+}
+
+/**
+ * Pasted text as typing it into the column would leave it: a typed column's in its format (text it
+ * can't read is kept, and flagged), a chips column's values tidied, a dictionary's in its spelling.
+ * Null when the column refuses it, as its editor does: a value outside the dictionary.
+ */
+function pastedText(field, text) {
+  const type = typeOf(field)
+  if (type) {
+    const r = types.normalize(text, type)
+    return r.error ? text : r.text
+  }
+  if (!isChips(field)) return text
+  const { multi, open, dictionary } = settingsOf(field)
+  const parts = chipParts(text, multi)
+  if (open) return multi ? joinParts(parts) : text
+  const known = new Map(dictionary.map((v) => [chipKey(v), v]))
+  const resolved = parts.map((p) => known.get(chipKey(p)))
+  if (resolved.includes(undefined)) return null
+  return multi ? joinParts(resolved) : (resolved[0] ?? '')
+}
+
+/** Ask about a paste bigger than the table: 'add', 'skip', or null (Escape: no paste). */
+const askPaste = (kind, count) => new Promise((resolve) => (pasteAsk.value = { kind, count, resolve }))
+function answerPaste(answer) {
+  const ask = pasteAsk.value
+  pasteAsk.value = null
+  ask?.resolve(answer)
+}
+
+/** A paste with the grid focused, not into an editor. */
+function onPaste(e) {
+  if (!table || !ready || e.target.closest?.('input, textarea, [contenteditable="true"]')) return
+  const text = e.clipboardData?.getData('text/plain')
+  if (!text) return
+  e.preventDefault()
+  pasteText(text)
+}
+
+async function pasteFromMenu() {
+  let text
+  try {
+    text = await navigator.clipboard.readText()
+  } catch {
+    return emit('note', 'Can’t read the clipboard from the menu here: press ⌘V instead')
+  }
+  if (text) pasteText(text)
+}
+
+/** Paste a tab-separated block at the selection's top-left cell; see Clipboard. */
+async function pasteText(text) {
+  if (!table || !ready || pasting) return
+  const data = parseTsv(text)
+  if (!data?.length) return
+  const ranges = table.modules.selectRange
+  const rows = displayRows()
+  const range = ranges?.activeRange
+  // The "nothing selected" range has no column. An empty table takes a paste at its first column.
+  const selected = !!range && range.start.col !== undefined && (!rows.length || !!ranges.getActiveCell())
+  if (!selected && rows.length) return
+  if (selected && data.length === 1 && data[0].length === 1) {
+    const cells = selectedCells()?.flat() ?? []
+    if (cells.length > 1) return fill(cells, data[0][0])
+  }
+  const shown = visibleFields()
+  const start = (selected ? range.getColumns().map((c) => c.getField()).find((f) => titles.has(f)) : null) ?? shown[0]
+  if (!start) return
+  const fields = shown.slice(shown.indexOf(start)).filter((f) => !isFormula(f))
+  const below = rows.slice(selected && rows.length ? range.rect.top : 0)
+  const width = Math.max(...data.map((r) => r.length))
+  const wider = width - fields.length
+  const taller = data.length - below.length
+  pasting = true
+  try {
+    const addColumns = wider > 0 ? await askPaste('columns', wider) : 'skip'
+    if (!addColumns) return
+    const addRows = taller > 0 ? await askPaste('rows', taller) : 'skip'
+    if (!addRows || !table) return
+    const history = table.modules.history
+    const before = new Set(history.history)
+    // New Text columns at the right end, named as "+" names them; their cells come in with them.
+    const added = []
+    if (addColumns === 'add') {
+      for (let i = 0; i < wider; i++) added.push(addTitle(props.doc.header ? nextColumnName() : ''))
+      for (const row of table.rowManager.rows) for (const f of added) row.data[f] = ''
+    }
+    const targets = [...fields, ...added]
+    let count = 0
+    let refused = 0
+    const writes = []
+    const fresh = []
+    data.forEach((line, i) => {
+      const row = below[i]
+      if (!row && addRows !== 'add') return
+      const cells = {}
+      line.slice(0, targets.length).forEach((raw, j) => {
+        const text = pastedText(targets[j], raw)
+        if (text === null) return refused++
+        count++
+        if (row && added.includes(targets[j])) row.data[targets[j]] = text
+        else if (row) writes.push({ row, field: targets[j], text })
+        else cells[targets[j]] = text
+      })
+      if (!row) fresh.push(cells)
+    })
+    let last = fieldsInOrder().at(-1)
+    for (const f of added) {
+      await table.addColumn(column(f), false, last)
+      last = f
+    }
+    if (added.length) {
+      columnsChanged()
+      for (const f of added) refit(table.getColumn(f))
+    }
+    // At the end of the file, as + Add row adds them.
+    const freshRows = fresh.length ? (await table.addData(fresh.map((cells) => ({ ...blankRow(), ...cells })), false)).map((r) => r._getSelf()) : []
+    const changes = writeRows(writes)
+    // The rows just added are in the history one step each: they go into the paste's.
+    const steps = history.history.filter((a) => !before.has(a))
+    history.history = history.history.filter((a) => before.has(a))
+    history.index = history.history.length - 1
+    recordPaste(table.getColumn(start)._column, changes, steps, added.map((field) => ({ field, out: null })))
+    if (fresh.length) {
+      fitRowHeader()
+      resortSoon()
+    }
+    // The block selected, where it landed (adding columns resets the selection).
+    const used = [...below.slice(0, data.length), ...freshRows]
+    const end = targets[Math.min(width, targets.length) - 1]
+    if (used.length) selectCells(used[0].getCell(targets[0]), used.at(-1).getCell(end))
+    emit('note', `Pasted ${cellsText(count)}${refusedNote(refused)}`)
+  } finally {
+    pasting = false
+    focusGrid()
+  }
+}
+
+/** One value into every selected file cell, one ⌘Z. */
+function fill(cells, raw) {
+  const writes = []
+  let refused = 0
+  for (const c of cells) {
+    const field = c.column.getField()
+    if (!writable(field)) continue
+    const text = pastedText(field, raw)
+    if (text === null) refused++
+    else writes.push({ row: c.row, field, text })
+  }
+  recordPaste(cells[0].column, writeRows(writes))
+  emit('note', `Filled ${cellsText(writes.length)}${refusedNote(refused)}`)
+}
+
+// Cells a dictionary refused keep their text, as when typing.
+const refusedNote = (n) => (n ? ` · ${n.toLocaleString()} not in dictionary, skipped` : '')
+
+// Undone in reverse: the cells' text, then the rows it added, then its columns (kept for a redo).
+HistoryModule.undoers.paste = async function ({ data }) {
+  for (const c of data.changes) c.row.updateData(c.from)
+  for (const step of [...data.steps].reverse()) HistoryModule.undoers.rowAdd.call(this, step)
+  for (const col of [...data.columns].reverse()) if (titles.has(col.field)) col.out = await removeColumn(col.field)
+}
+HistoryModule.redoers.paste = async function ({ data }) {
+  for (const col of data.columns) if (col.out && !titles.has(col.field)) await putColumn(col.out)
+  for (const step of data.steps) HistoryModule.redoers.rowAdd.call(this, step)
+  for (const c of data.changes) c.row.updateData(c.to)
+}
+
+/** ⌘C and ⌘X with the grid focused, not in an editor. Pastes come as paste events (onPaste). */
+function clipKeys(e) {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || !table || !ready) return
+  const key = e.key.toLowerCase()
+  if ((key !== 'c' && key !== 'x') || table.modules.edit?.currentCell) return
+  if (e.target.closest?.('input, textarea, [contenteditable="true"]') || !selectedCells()) return
+  e.preventDefault()
+  e.stopPropagation()
+  copySelection(key === 'x')
+}
+
+/** A menu label with its shortcut on the right. */
+function keyLabel(text, keys) {
+  const label = document.createElement('span')
+  label.className = 'menu-note'
+  const note = document.createElement('span')
+  note.className = 'note'
+  note.textContent = keys
+  label.append(text, note)
+  return label
+}
+
+/** Copy, Cut, Paste and Clear cells, for the selection, at the top of the cell menu. */
+function clipboardItems() {
+  const cells = selectedCells()?.flat() ?? []
+  if (!cells.length) return []
+  const files = cells.filter((c) => writable(c.column.getField()))
+  return [
+    { label: keyLabel('Copy', '⌘C'), action: () => copySelection() },
+    { label: keyLabel('Cut', '⌘X'), disabled: !files.length, action: () => copySelection(true) },
+    { label: keyLabel('Paste', '⌘V'), disabled: !navigator.clipboard?.readText, action: pasteFromMenu },
+    {
+      label: keyLabel('Clear cells', 'Delete'),
+      disabled: !files.some((c) => String(c.getValue() ?? '') !== ''),
+      action: () => clearSelection(),
+    },
+    { separator: true },
+  ]
+}
+
+// --- Moving on from an edit ------------------------------------------------
+//
+// Enter saves the cell being edited and selects the one below, Shift+Enter the one above (in Long text
+// and Markdown cells Shift+Enter and Alt+Enter add a line break instead), Tab and Shift+Tab the ones
+// right and left. The editors save as before; this moves the selection once they have. When an editor
+// keeps the edit open (text it refuses, a chip picked from the list) nothing moves. The cell below is
+// the row that was below when the key was pressed, wherever an edit to a sorted column sends the row.
+
+function editKeys(e) {
+  const cell = table?.modules.edit?.currentCell
+  // Not the Enter a Tab sends the editor (below).
+  if (!cell || !e.isTrusted || (e.key !== 'Enter' && e.key !== 'Tab') || e.isComposing) return
+  if (!e.target.closest?.('.cell-editor')) return
+  const field = cell.column.getField()
+  const tab = e.key === 'Tab'
+  if (!tab && (e.shiftKey || e.altKey) && (isLong(field) || isMarkdown(field))) return
+  const rows = displayRows()
+  const fields = visibleFields()
+  const dRow = tab ? 0 : e.shiftKey ? -1 : 1
+  const dCol = tab ? (e.shiftKey ? -1 : 1) : 0
+  const row = rows[rows.indexOf(cell.row) + dRow] ?? cell.row
+  const to = fields[fields.indexOf(field) + dCol] ?? field
+  if (tab) {
+    // Kept from Tabulator, which would edit the next cell; the editor saves it as on Enter, so typed text is checked the same way.
+    e.preventDefault()
+    e.stopPropagation()
+    e.target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+  }
+  // After the editor has handled the key.
+  setTimeout(() => {
+    if (!table || table.modules.edit.currentCell || !table.rowManager.rows.includes(row)) return
+    selectCells(row.getCell(to))
+  })
+}
+
+/** Select one cell (Tabulator's own), or the cells from it to end, and scroll it into view. */
+function selectCells(cell, end = undefined) {
+  const ranges = table.modules.selectRange
+  if (!cell || !ranges) return
+  ranges.selecting = 'cell'
+  ranges.resetRanges().setBounds(cell, end, true)
+  table.rowManager.scrollToRow(cell.row, 'nearest', false).then(() => {
+    if (table && cell.row.getElement().isConnected) ranges.autoScroll(ranges.activeRange, cell.row.getElement(), cell.column.getElement())
+  })
 }
 
 // --- Adding at the end ----------------------------------------------------
@@ -2738,17 +3133,19 @@ function unpin() {
   resortSoon()
 }
 
+/** The name a new column at the end gets: "Column 5" (the first free one from the column count up), or its letter without a header row. */
+function nextColumnName() {
+  const n = csvFields().length
+  if (!props.doc.header) return letters(n)
+  const taken = new Set(titles.values())
+  let k = n + 1
+  while (taken.has(`Column ${k}`)) k++
+  return `Column ${k}`
+}
+
 function openAddColumn(e) {
   if (!table || !ready || adding.value) return (adding.value = null)
-  const n = csvFields().length
-  let name = letters(n)
-  if (props.doc.header) {
-    const taken = new Set(titles.values())
-    let k = n + 1
-    while (taken.has(`Column ${k}`)) k++
-    name = `Column ${k}`
-  }
-  adding.value = { anchor: e.currentTarget, name }
+  adding.value = { anchor: e.currentTarget, name: nextColumnName() }
 }
 
 /** From the popover: a column of a type at the end with its default settings, or the Field settings dialog for a formula one. */
@@ -2759,7 +3156,7 @@ async function addColumnEnd({ name, kind }) {
   const field = addTitle(props.doc.header ? name : '')
   const type = types.defaultEntry(kind)
   await addAt(field, type)
-  table.modules.history.action('columnAdd', table.getColumn(field)._column, { field, name: titles.get(field), type })
+  table.modules.history.action('columnAdd', table.getColumn(field)._column, { field })
   // Its header selected, ready to rename, move or fill.
   const ranges = table.modules.selectRange
   if (ranges) {
@@ -2779,32 +3176,14 @@ async function addAt(field, type, at = null, before = false) {
   refit(table.getColumn(field))
 }
 
-/** Take an added column out again, for an undo. */
-async function removeAdded(field) {
-  const fields = fieldsInOrder()
-  const title = titles.get(field)
-  if (title === frozenTo) frozenTo = titles.get(fields[fields.indexOf(field) - 1]) ?? null
-  await table.getColumn(field)?.delete()
-  titles.delete(field)
-  for (const row of table.rowManager.rows) delete row.data[field]
-  if (props.doc.header) {
-    for (const set of [hidden, dismissed]) set.delete(title)
-    for (const map of [kinds, widths, summaries]) map.delete(title)
-  }
-  columnsChanged([title])
-}
-// An added column ("+", Insert column left or right) goes out on undo and comes back in its place,
-// under the name it had (a header rename after Insert column is part of the same step).
-HistoryModule.undoers.columnAdd = ({ data }) => {
-  if (!titles.has(data.field)) return
-  data.name = titles.get(data.field)
-  data.type = kinds.get(data.name) ?? null
-  removeAdded(data.field)
+// An added column ("+", Insert column left or right) goes out on undo and comes back in its place on
+// redo, as it was then: its name (a header rename after Insert column is part of the same step), type,
+// width and cells.
+HistoryModule.undoers.columnAdd = async ({ data }) => {
+  if (titles.has(data.field)) data.out = await removeColumn(data.field)
 }
 HistoryModule.redoers.columnAdd = ({ data }) => {
-  if (titles.has(data.field)) return
-  titles.set(data.field, data.name)
-  addAt(data.field, data.type, data.at, data.before)
+  if (data.out && !titles.has(data.field)) putColumn(data.out)
 }
 
 /** The "+" right of the headers and the "+ Add row" bar, once the table is built. */
@@ -3520,6 +3899,7 @@ function build() {
   sorted = false
   pinned = null
   adding.value = null
+  answerPaste(null)
   host.value.classList.remove('has-checked')
   host.value.classList.add('rows-movable')
   const doc = props.doc
@@ -3596,12 +3976,7 @@ function build() {
     selectableRangeClearCells: true,
     selectableRangeClearCellsValue: '',
     editTriggerEvent: 'dblclick',
-    clipboard: true,
-    clipboardCopyStyled: false,
-    clipboardCopyConfig: { rowHeaders: false, columnHeaders: false },
-    clipboardCopyRowRange: 'range',
-    clipboardPasteParser: 'range',
-    clipboardPasteAction: 'range',
+    // Copy, cut and paste are ours; see Clipboard.
     history: true,
     // Select a column by its header, then drag it.
     movableColumns: true,
@@ -3609,7 +3984,6 @@ function build() {
 
   // Rows and columns being deleted: their cells' edits leave the history (see clearComponentHistory).
   table.eventBus.subscribe('row-deleting', (row) => goneRows.add(row))
-  table.eventBus.subscribe('column-delete', (col) => goneColumns.add(col))
 
   // Adding a column makes Tabulator re-measure every column (a forced fitData redraw) from its
   // definition, which never has the width the user dragged: every add (the "+" column, Insert
@@ -3660,7 +4034,6 @@ function build() {
     watchRowsShown()
     addControls()
     guardClear()
-    recordPaste()
     restoreWidths()
     // Columns were sized before their summaries were in.
     for (const field of fieldsInOrder()) {
@@ -3756,52 +4129,16 @@ function build() {
 }
 
 /**
- * Delete clears the selected cells. Tabulator clears every one, editable or
- * not; formula cells can't be edited, so they keep their results. Its ranges'
- * class isn't exported, so this reaches it through the first range.
+ * Delete clears the selected cells, as one step (see clearSelection): formula cells keep their results.
+ * Tabulator's ranges' class isn't exported, so this reaches it through the first range.
  */
 function guardClear() {
   const range = table.modules.selectRange?.activeRange
   const proto = range && Object.getPrototypeOf(range)
-  if (!proto || proto.clearValues.formulaSafe) return
-  proto.clearValues = function () {
-    const value = this.table.options.selectableRangeClearCellsValue
-    this.table.blockRedraw()
-    for (const cell of this.getCells()) if (this.table.modules.edit.allowEdit(cell)) cell.setValue(value)
-    this.table.restoreRedraw()
-  }
-  proto.clearValues.formulaSafe = true
+  if (!proto || proto.clearValues.ours) return
+  proto.clearValues = () => clearSelection()
+  proto.clearValues.ours = true
 }
-
-/**
- * Tabulator's range paste writes rows without history. Each row's text from
- * just before the paste is kept here, and the whole paste becomes one step
- * that ⌘Z puts back (a sorted view sorts again, as after any undo).
- */
-function recordPaste() {
-  const clip = table.modules.clipboard
-  const paste = clip.pasteAction
-  clip.pasteAction = function (data) {
-    const was = new Map()
-    const keep = (row) => void (was.has(row) || was.set(row, { ...row.data }))
-    table.eventBus.subscribe('row-data-save-before', keep)
-    try {
-      return paste.call(this, data)
-    } finally {
-      table.eventBus.unsubscribe('row-data-save-before', keep)
-      const changes = []
-      for (const [row, before] of was) {
-        const from = {}
-        const to = {}
-        for (const f of csvFields()) if (row.data[f] !== before[f]) [from[f], to[f]] = [before[f], row.data[f]]
-        if (Object.keys(to).length) changes.push({ row, from, to })
-      }
-      if (changes.length) table.modules.history.action('paste', changes[0].row, { changes })
-    }
-  }
-}
-HistoryModule.undoers.paste = ({ data }) => data.changes.forEach((c) => c.row.updateData(c.from))
-HistoryModule.redoers.paste = ({ data }) => data.changes.forEach((c) => c.row.updateData(c.to))
 
 function rebuild() {
   if (props.active) build()
@@ -3820,7 +4157,11 @@ watch(
 
 onMounted(() => {
   host.value.addEventListener('keydown', reselect, true)
+  host.value.addEventListener('keydown', editKeys, true)
+  host.value.addEventListener('keydown', clipKeys)
   host.value.addEventListener('keydown', typeToEdit)
+  host.value.addEventListener('paste', onPaste)
+  document.addEventListener('copy', onCopyEvent, true)
   for (const type of ['pointerdown', 'mousedown', 'touchstart']) host.value.addEventListener(type, onGutterPress, true)
   host.value.addEventListener('click', onGutterClick, true)
   document.addEventListener('pointerdown', clickAway)
@@ -3833,6 +4174,7 @@ onUnmounted(() => {
   clearTimeout(suggestTimer)
   clearTimeout(pruneTimer)
   document.removeEventListener('pointerdown', clickAway)
+  document.removeEventListener('copy', onCopyEvent, true)
   endDrag()
   stopShift?.()
   table?.destroy()
@@ -3964,6 +4306,7 @@ defineExpose({
     @add="addColumnEnd"
     @close="adding = null"
   />
+  <PasteDialog v-if="pasteAsk" :kind="pasteAsk.kind" :count="pasteAsk.count" @answer="answerPaste" />
   <DedupeDialog
     v-if="deduping"
     :count="deduping.count"
