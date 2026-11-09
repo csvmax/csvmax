@@ -129,6 +129,8 @@ function show({ columns, rows }) {
     data: rows.map((r) => Object.fromEntries(r.map((v, i) => [`c${i}`, v]))),
     columns: columns.map((title, i) => ({
       title,
+      // As text: Tabulator would read a title as HTML, and a column can be named anything in a file.
+      titleFormatter: () => document.createTextNode(title),
       field: `c${i}`,
       maxInitialWidth: MAX_WIDTH,
       hozAlign: numeric[i] ? 'right' : 'left',

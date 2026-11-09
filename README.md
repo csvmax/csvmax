@@ -457,6 +457,17 @@ diagram.
   and says "12 of 340 rows", **Download CSV** (the rows shown, in result
   order, in the file's delimiter, named after the report: `Sales by
   region.csv`) and **Copy as Markdown** (the same rows). Read-only: only SELECT runs, so a query never changes the file.
+  A report can come with someone else's file, so a query may only read
+  `data`, the bracketed server files and its own WITH tables, with SQL's
+  operators and AlaSQL's built-in functions; anything that reaches outside
+  the query is refused with a message before anything runs: JavaScript
+  (` ``…`` `), JSON values (`@{…}`, `@[…]`), variables and parameters (`@x`,
+  `$x`, `?`), `->`, `!` and `#`, `NEW`, FROM or JOIN sources that read
+  addresses, files or the page (`CSV('https://…')`, `JSON(…)`, `FILE(…)`,
+  `HTML(…)`, `RANGE(…)`…), statements other than SELECT (`REQUIRE`, `SOURCE`,
+  `ATTACH`, `CREATE FUNCTION`, `SELECT … INTO`…), names holding a backslash or
+  a line break, and functions AlaSQL doesn't have. Result column names show
+  as text.
   About 120 KB gzipped, loaded the first time the popup opens.
 - **Copy as** from a menu in the toolbar, each option with a note on what it
   copies, like Download. **SVG** puts the table on the clipboard as a picture, as it is

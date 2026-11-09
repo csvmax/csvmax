@@ -119,6 +119,90 @@ const hasInto = (node) =>
 // SELECT (with UNION, WITH, subqueries) only, and never SELECT … INTO, which writes tables or files.
 const readOnly = (s) => (s instanceof alasql.yy.Select || s instanceof alasql.yy.WithSelect) && !hasInto(s)
 
+/*
+ * A saved report comes with a file, so it may be someone else's: what it may do is checked before it runs.
+ * AlaSQL compiles a query to JavaScript, and much of its SQL reaches outside the query: ``…`` is JavaScript,
+ * @{…} / @[…] JSON literals and names with a backslash or line break end up as code, a -> b reads any property
+ * (a->constructor…), FROM CSV('https://…'), JSON(…), FILE(…), HTML(…) and the like fetch addresses or read the
+ * page, @x and ? read variables and parameters. So only these node types, functions and tables may appear;
+ * anything else is refused with a message, nothing of it run.
+ */
+const yy = alasql.yy
+const NODES = [
+  yy.Select, yy.WithSelect, yy.Column, yy.Table, yy.Join, yy.Apply, yy.Op, yy.UniOp, yy.NumValue, yy.StringValue,
+  yy.LogicValue, yy.NullValue, yy.ExistsValue, yy.CaseValue, yy.FuncValue, yy.AggrValue, yy.OrderExpression,
+  yy.GroupExpression, yy.Expression, yy.Convert, yy.Over, yy.ArrayValue, yy.DomainValueValue,
+]
+const AGGREGATES = new Set(['SUM', 'COUNT', 'MIN', 'MAX', 'AVG', 'FIRST', 'LAST', 'AGGR', 'ARRAY', 'TOTAL', 'REDUCE'])
+// AlaSQL's functions, as their own names (never constructor, valueOf… that every object has), less those that
+// read its databases or merge objects.
+const own = (o) => Object.keys(o).map((k) => k.toUpperCase())
+const FUNCTIONS = new Set([...own(alasql.stdlib), ...own(alasql.stdfn), ...own(alasql.fn)].filter((f) => !['OBJECT_ID', 'EXTEND', 'CLONEDEEP'].includes(f)))
+const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
+// What a name may not hold: AlaSQL writes names into the code it compiles without escaping these.
+const BAD_NAME = /[\\\r\n\u2028\u2029]/
+const BAD_TABLE = /[\\\r\n\u2028\u2029"'`]/
+const what = (n) => n?.constructor?.name ?? typeof n
+
+/** Throws, saying what, when the statements use something a report may not (see above). tables: the names FROM may use. */
+function checkSafe(statements, tables) {
+  const all = [...nodes(statements)]
+  const allowed = new Set(tables)
+  for (const n of all) if (n instanceof yy.WithSelect) for (const w of n.withs ?? []) allowed.add(w.name)
+  const tableName = (name, kind = 'table') => {
+    if (typeof name !== 'string') return
+    if (BAD_TABLE.test(name) || name in Object.prototype)
+      throw new Error(`A ${kind} name can't be ${JSON.stringify(name)}: use letters, digits and spaces.`)
+  }
+  const source = (s, where) => {
+    if (s instanceof yy.Select) return tableName(s.as, 'subquery')
+    if (!(s instanceof yy.Table) || s.databaseid || !allowed.has(s.tableid)) {
+      const shown = s instanceof yy.Table ? (s.databaseid ? `${s.databaseid}.` : '') + s.tableid : s instanceof yy.FuncValue ? `${s.funcid}(…)` : 'that'
+      throw new Error(
+        `${where} can only read data, a server file in brackets ([sales/2026.csv]) or a WITH table, not ${shown}.`
+      )
+    }
+    tableName(s.as)
+  }
+  for (const n of all) {
+    const proto = Object.getPrototypeOf(n)
+    if (proto !== Object.prototype && proto !== Array.prototype && proto !== null && !NODES.some((C) => n instanceof C)) {
+      if (n instanceof yy.JavaScript) throw new Error('JavaScript in a query (``…``) can’t run here.')
+      if (n instanceof yy.Json) throw new Error('JSON values (@{…}, @[…]) can’t be used here.')
+      if (n instanceof yy.VarValue || n instanceof yy.ParamValue) throw new Error('Variables and parameters (@x, $x, ?) can’t be used here.')
+      throw new Error(`This query uses something reports can’t run (${what(n)}).`)
+    }
+    for (const [k, v] of Object.entries(n)) {
+      if (typeof v !== 'string' || (n instanceof yy.StringValue && k === 'value')) continue
+      if (BAD_NAME.test(v)) throw new Error('A name in a query can’t hold a backslash or a line break.')
+    }
+    if (n instanceof yy.Select) {
+      for (const s of n.from ?? []) source(s, 'FROM')
+      for (const j of n.joins ?? []) {
+        if (j.select) tableName(j.as, 'subquery')
+        else if (j.table) source(j.table, 'JOIN')
+        else source(j.func ?? j.param ?? j.variable ?? j.json, 'JOIN')
+        tableName(j.as)
+      }
+    }
+    if (n instanceof yy.Apply) tableName(n.as)
+    if (n instanceof yy.Column) tableName(n.tableid)
+    if (n instanceof yy.Table) tableName(n.tableid)
+    if (n instanceof yy.Op && (n.op === '->' || n.op === '!')) throw new Error(`The ${n.op} operator can’t be used here.`)
+    if (n instanceof yy.UniOp && n.op === '#') throw new Error('The # operator can’t be used here.')
+    if (n instanceof yy.FuncValue) {
+      if (n.newid) throw new Error('NEW can’t be used here.')
+      if (typeof n.funcid !== 'string' || !FUNCTIONS.has(n.funcid.toUpperCase()))
+        throw new Error(`There is no function ${String(n.funcid).toUpperCase()}() here.`)
+    }
+    if (n instanceof yy.AggrValue) {
+      const id = n.aggregatorid
+      if (!AGGREGATES.has(id) || (id === 'REDUCE' && !(typeof n.funcid === 'string' && hasOwn(alasql.aggr, n.funcid))))
+        throw new Error(`There is no function ${String(n.funcid ?? id).toUpperCase()}() here.`)
+    }
+  }
+}
+
 const cell = (v) =>
   v == null ? '' : typeof v === 'number' || typeof v === 'string' ? v : v instanceof Date ? v.toISOString() : typeof v === 'object' ? JSON.stringify(v) : String(v)
 
@@ -206,6 +290,7 @@ export function run(query, rows, names = [], tables = []) {
   const last = statements.findLastIndex(Boolean)
   if (last < 0) throw new Error('Type a query, e.g. SELECT * FROM data')
   if (!statements.filter(Boolean).every(readOnly)) throw new Error('Only SELECT queries can run here; the file is read-only.')
+  checkSafe(statements, ['data', ...tables.map((t) => t.table)])
   checkColumns(statements, names, tables.flatMap((t) => t.names))
   useOwnMinMax(statements)
   db.tables.data.data = rows

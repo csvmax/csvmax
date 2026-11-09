@@ -22,7 +22,11 @@ Remove an item when it is fixed; add new ones as they come up.
 - The example JOIN with another server file reads up to three small (≤ 1 MB)
   files each time the popup opens.
 - `alasql` is pinned to 4.10.0: later releases pull in react-native through an
-  optional dependency.
+  optional dependency. The report lockdown (`checkSafe` in `sql.js`) allows
+  AlaSQL's parse node types and built-in functions by name as 4.10.0 has
+  them: an upgrade needs it checked again.
+- A column whose name holds a backslash or a line break can't be used in a
+  query (refused, as AlaSQL would write it into its compiled code unescaped).
 
 ## Field types
 

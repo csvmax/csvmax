@@ -104,6 +104,7 @@ How queries work:
 ${tables}
 - Write column names in square brackets: [Unit price]. Names are case-sensitive.
 - Only SELECT runs (WITH, UNION, subqueries, GROUP BY, ORDER BY, LIMIT are fine); no INSERT, UPDATE, DELETE, CREATE or SELECT … INTO.
+- Use SQL and AlaSQL's built-in functions only: no JavaScript (\`\`…\`\`), JSON values (@{…}, @[…]), variables or parameters (@x, ?), the -> operator, NEW, or FROM sources other than the tables above (no CSV(), JSON(), FILE() or other URLs); such queries are refused.
 - Typed columns are values: Number, Currency and Percent are numbers, a percent as its digits (12.5% is 12.5, not 0.125). Dates are text 'YYYY-MM-DD' (with ' HH:mm:ss' for date & time), times 'HH:mm:ss', so they compare and sort right against literals like '2024-01-01', and MIN and MAX give the earliest and latest. Durations are numbers of seconds. In typed columns, blank cells and cells the type can't read are NULL.
 - Text columns (and Long text, Markdown, URL, Email and Chips, which are text too): number-like text is a number (and 12.5% is 12.5); a leading zero (007) stays text; a blank cell is ''. A multi-select Chips cell is its values joined by commas ('a, b').
 - Formula columns are columns like the rest, as their cells show them (with a format, typed like the columns above); error cells are ''.
