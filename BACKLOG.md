@@ -117,6 +117,12 @@ Remove an item when it is fixed; add new ones as they come up.
   flagged "Not a link" (`https://münchen.de` works), and `x@münchen.de` "Not
   an email address".
 - The time list only offers half-hour slots; other times are typed.
+- Adding a row (+ Add row, Shift for top, Insert above/below) while a sort
+  is active pins the new row only until its first edit is done; moving to
+  the next cell re-sorts it somewhere else, so it's hard to find and finish.
+  Owner's request for the next batch: with a sort active, open the new row
+  in the row popup right after adding it, so all its fields can be filled
+  in one place (the Gallery's + New card already does this).
 
 ## Gallery view
 
