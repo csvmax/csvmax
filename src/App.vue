@@ -795,6 +795,13 @@ watch([serverKey, pendingKey, tab], ([key, pending, t]) => {
   if (url !== location.pathname + location.search) history.replaceState(history.state, '', url)
 })
 
+// The browser tab's title names the open server file (without its folder), whichever way it came to be open.
+watch(
+  [serverKey, server.connection],
+  ([key, connected]) => (document.title = connected && key ? `CSV Haus • ${key.split('/').pop()}` : 'CSV Haus'),
+  { immediate: true }
+)
+
 // Server files this browser tab created with New file… (sessionStorage, see NEW_FILES_KEY).
 function newFiles() {
   try {
