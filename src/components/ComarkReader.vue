@@ -87,7 +87,12 @@ function onClick(e) {
 .comark-reader hr { margin: 1.2em 0; border: none; border-top: 1px solid var(--line); }
 .comark-reader blockquote { padding: 0.1em 0 0.1em 0.9em; border-left: 3px solid var(--line); color: var(--muted-2); }
 .comark-reader blockquote > :last-child { margin-bottom: 0; }
-.comark-reader img { max-width: 100%; height: auto; vertical-align: middle; }
+.comark-reader img { max-width: 100%; height: auto; object-fit: contain; vertical-align: middle; }
+/* <details> from a document's HTML: closed until its summary is clicked. */
+.comark-reader details { margin: 0 0 0.8em; }
+.comark-reader summary { cursor: pointer; font-weight: 600; }
+.comark-reader details[open] > summary { margin-bottom: 0.5em; }
+.comark-reader details > :last-child { margin-bottom: 0; }
 .comark-reader .img-alt { padding: 0 0.3em; border: 1px dashed var(--line); color: var(--muted-2); font-style: italic; }
 .comark-reader code {
   padding: 0.1em 0.3em;

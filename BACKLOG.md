@@ -123,6 +123,13 @@ Remove an item when it is fixed; add new ones as they come up.
   (CsvTable); a Tabulator upgrade may need it looked at again.
 - Main content: a wide table whose cells can wrap wraps instead of scrolling;
   only one too wide even wrapped scrolls sideways.
+- HTML in Markdown (`htmltags.js`): a `<details>` section has to start a block
+  and its `</details>` end a line; one in the middle of a paragraph is text.
+  Its `</details>` is found by counting tags, so one inside a code block in
+  the section ends the section there (the rest shows as it falls, safely).
+  Sections nest 16 deep in the reader; deeper ones are text. An `<img>`
+  height in percent is kept as an attribute but has nothing to be a percent
+  of, so the image keeps its own height.
 - Main content: Comark's components syntax (`::name`, `:name[…]{…}`) and
   attributes (`{.class}`) are off, so they show as written.
 

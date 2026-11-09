@@ -86,8 +86,9 @@ const domEditor = (c) => (c.kind === 'typed' || c.kind === 'chips') && !props.ap
 
 async function startEdit(c, e) {
   if (c.kind === 'formula' || editing.value === c.field) return
-  // A link opens itself.
-  if (e?.target.closest?.('a[href]')) return
+  // A link opens itself, and a <details> section's summary opens the section (click or Enter).
+  if (e?.target.closest?.('a[href], summary')) return
+  if (e?.type === 'keydown') e.preventDefault()
   editing.value = c.field
   editRow = props.row
   cancelled = false
@@ -312,7 +313,7 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
                   :tabindex="c.kind === 'formula' ? -1 : 0"
                   :title="c.kind === 'formula' ? 'Formula column: worked out, not edited' : 'Click to edit'"
                   @click="startEdit(c, $event)"
-                  @keydown.enter.prevent="startEdit(c)"
+                  @keydown.enter="startEdit(c, $event)"
                 >
                   <component :is="ComarkReader" v-if="c.kind === 'markdown' && c.text && ComarkReader" :source="c.text" class="field-md">
                     <div v-node="c.node" />

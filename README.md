@@ -88,7 +88,13 @@ diagram.
   and the line and column of the error), images (scaled to the reader's width;
   one that fails to load shows its alt text) and code highlighted in its
   language, in the light or dark theme; wide tables and diagrams scroll
-  sideways. Raw HTML is text and links only go to http, https and mailto.
+  sideways. Of raw HTML only three things render (the rest is text): `<code>…</code>`
+  as inline code, `<details><summary>…</summary> … </details>` as a section
+  closed until its summary is clicked, with Markdown inside it rendered, and
+  `<img>` with only `src`, `alt`, `width` and `height` (pixels or a
+  percentage; never wider than the reader, keeping its proportions). Other
+  attributes are dropped, other tags and ones not closed where they should be
+  stay text. Links only go to http, https and mailto.
   Images in the popup and the hover preview load from their URLs (http, https
   or data:, sending no referrer). Edit turns the reader into a text box as tall as it, and
   Done goes back to where you were in both. The popup always fits the window:
@@ -287,9 +293,10 @@ diagram.
 - **Markdown** shows a
   column's cells as Markdown: bold, italic, strikethrough, inline code, links,
   lists, headings and line breaks. Tables, diagrams, code blocks, block maths,
-  alerts and images show in cells and on cards as small chips (`[ Table: 3 rows
-  ]`, `[ Diagram ]`, `[ Code: python ]`, `[ Math ]`, `[ Note ]`, `[ Image: alt
-  ]`); inline maths and footnote markers show as written. Rows keep their
+  alerts, images and `<details>` sections show in cells and on cards as small
+  chips (`[ Table: 3 rows ]`, `[ Diagram ]`, `[ Code: python ]`, `[ Math ]`,
+  `[ Note ]`, `[ Image: alt ]`, `[ Details: summary ]`); `<code>…</code>` is
+  inline code (an `<img>` is an image's chip); inline maths and footnote markers show as written. Rows keep their
   height (on one line, a cell's blocks run on with an ellipsis); hover a
   cut-off cell, or one with a chip, to see the whole document rendered as in
   the card popup, in a box that scrolls (the first hover may show the cell's
@@ -297,7 +304,7 @@ diagram.
   (Shift+Enter for a new line), and search, the quick filter, column filters,
   sorting and SQL reports all work on it. Copy as SVG draws the text without the
   syntax, with the same chips' labels. Nothing in a cell can reach the page: raw
-  HTML shows as text, images are never loaded in cells or on cards, and links
+  HTML other than those three shows as text, images are never loaded in cells or on cards, and links
   only go to http, https and mailto addresses, in a new tab. Markdown and Long
   text columns can be a gallery card's main content.
 - **Formula columns**: Insert ▸ Formula column… in a header's right-click
@@ -689,6 +696,7 @@ src/
   sql.js                    SQL reports: AlaSQL over the parsed rows, MIN/MAX for dates, column checks, examples, SQL editor (lazy)
   sqlfiles.js               SQL reports: other server CSV/CSVY files named in a query, downloaded, typed and rewritten to tables (lazy)
   markdown.js               Markdown cells: marked's tokens built into safe DOM nodes, plain text for SVG (lazy)
+  htmltags.js               the HTML Markdown may hold (<code>, <img>, <details>), read for markdown.js and comark.js
   formula.js                formula columns: Jexl + Formula.js, column references, results and their types (lazy)
   theme.js                  light/dark toggle, persisted
   shift.js                  whether Shift is held, for controls that relabel with it

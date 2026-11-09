@@ -1,15 +1,18 @@
 /**
  * Compact Markdown, for table cells and gallery cards (and Copy as SVG), loaded with the first Markdown
  * column. Only marked's lexer is used: the tokens are turned into DOM nodes here, every piece of text set
- * as text, so nothing in a CSV is ever parsed as HTML. Raw HTML shows as the text it is, and links only go
- * to http, https and mailto addresses, in a new tab.
+ * as text, so nothing in a CSV is ever parsed as HTML. Of raw HTML only <code>, <img> and <details> count
+ * (htmltags.js); the rest shows as the text it is. Links only go to http, https and mailto addresses, in a
+ * new tab.
  *
  * Inline formatting, lists and headings render; heavy blocks become small muted chips that say what is
- * there ([ Table: 3 rows ], [ Diagram ], [ Code: python ], [ Math ], [ Note ], [ Image: alt ]), so a
- * row or card keeps its height. Images are never loaded here. Inline maths and footnote markers stay as
- * written. The full document (comark.js, ComarkReader) is for the card popup and the hover preview.
+ * there ([ Table: 3 rows ], [ Diagram ], [ Code: python ], [ Math ], [ Note ], [ Image: alt ],
+ * [ Details: summary ]), so a row or card keeps its height. Images are never loaded here. Inline maths and
+ * footnote markers stay as written. The full document (comark.js, ComarkReader) is for the card popup and
+ * the hover preview.
  */
 import { Marked } from 'marked'
+import { decode, matchCode, matchDetails, matchImage } from './htmltags.js'
 
 const SAFE = new Set(['http:', 'https:', 'mailto:'])
 
@@ -37,9 +40,39 @@ const marked = new Marked({
         if (m) return { type: 'mathInline', raw: m[0] }
       },
     },
+    // The HTML Markdown may hold (htmltags.js): <details> as a chip, <img> as an image's chip, <code> as code.
+    {
+      name: 'htmlDetails',
+      level: 'block',
+      start: (src) => src.match(/^ {0,3}<details[\s>]/im)?.index,
+      tokenizer: (src) => {
+        const lead = /^ {0,3}/.exec(src)[0].length
+        const m = matchDetails(src.slice(lead))
+        if (m) return { type: 'htmlDetails', raw: src.slice(0, lead + m.end), summary: m.summary }
+      },
+    },
+    {
+      name: 'htmlCode',
+      level: 'inline',
+      start: (src) => src.search(/<code[\s>]/i),
+      tokenizer: (src) => {
+        const m = matchCode(src)
+        if (m) return { type: 'htmlCode', raw: src.slice(0, m.end), text: m.text }
+      },
+    },
+    {
+      name: 'htmlImage',
+      level: 'inline',
+      start: (src) => src.search(/<img[\s/>]/i),
+      tokenizer: (src) => {
+        const m = matchImage(src)
+        if (m) return { type: 'htmlImage', raw: src.slice(0, m.end), alt: m.alt }
+      },
+    },
   ],
 })
 const lex = (source) => marked.lexer(source)
+const lexInline = (source) => marked.Lexer.lexInline(source, marked.defaults)
 
 const ALERT = /^\[!(note|tip|important|warning|caution)\]/i
 const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`
@@ -60,9 +93,15 @@ function chipLabel(t) {
       const alert = ALERT.exec(t.text)?.[1]
       return alert ? `[ ${alert[0].toUpperCase()}${alert.slice(1).toLowerCase()} ]` : null
     }
-    case 'image': {
-      const alt = decode(t.text ?? '').trim()
+    case 'image':
+    case 'htmlImage': {
+      const alt = (t.type === 'image' ? decode(t.text ?? '') : t.alt).trim()
       return alt ? `[ Image: ${alt} ]` : '[ Image ]'
+    }
+    case 'htmlDetails': {
+      // The summary's text, its Markdown gone, on one line.
+      const summary = t.summary ? plain(t.summary).replace(/\s+/g, ' ').trim() : ''
+      return summary ? `[ Details: ${summary} ]` : '[ Details ]'
     }
     default:
       return null
@@ -74,15 +113,6 @@ function chip(label) {
   const span = el('span', [label])
   span.className = 'md-chip'
   return span
-}
-
-// Text tokens carry character references (&amp;, &lt;, &#65;…) as written. A
-// textarea reads them as text only: its contents are never parsed as markup.
-const decoder = document.createElement('textarea')
-function decode(text) {
-  if (!text.includes('&')) return text
-  decoder.innerHTML = text
-  return decoder.value
 }
 
 /** An absolute http(s) or mailto address, normalized; null for anything else (javascript:, data:, relative…). */
@@ -129,6 +159,9 @@ function inline(tokens = [], oneLine) {
       case 'codespan':
         out.push(el('code', [t.text]))
         break
+      case 'htmlCode':
+        out.push(el('code', [t.text]))
+        break
       case 'br':
         out.push(oneLine ? ' ' : el('br'))
         break
@@ -136,6 +169,7 @@ function inline(tokens = [], oneLine) {
         out.push(...link(t.href, inline(t.tokens, oneLine), t.title))
         break
       case 'image':
+      case 'htmlImage':
         // Never loaded here.
         out.push(chip(chipLabel(t)))
         break
@@ -205,8 +239,13 @@ function blocks(tokens, oneLine) {
       case 'checkbox':
         out.push(t.checked ? '☑ ' : '☐ ')
         continue
+      case 'html':
+        // A block of raw HTML: its <code> and <img> count (an <img> on a line of its own is such a block), the
+        // rest is text.
+        node = el('p', inline(lexInline(t.raw.trimEnd()), oneLine))
+        break
       default:
-        // Raw HTML and anything else as the text they are.
+        // Anything else as the text it is.
         node = el('p', [t.raw.trimEnd()])
     }
     // On one line, blocks run on with a space between.
@@ -251,7 +290,7 @@ export function plain(source) {
       else if (t.type === 'checkbox') prefix += t.checked ? '☑ ' : '☐ '
       else if (t.type === 'hr') continue
       else {
-        const text = t.tokens ? inlineText(t.tokens) : t.raw.trimEnd()
+        const text = t.tokens ? inlineText(t.tokens) : t.type === 'html' ? inlineText(lexInline(t.raw.trimEnd())) : t.raw.trimEnd()
         lines.push(prefix + text)
         prefix = ''
       }
