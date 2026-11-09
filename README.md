@@ -56,11 +56,11 @@ diagram.
   are drawn, so tens of thousands of rows scroll smoothly. The Gallery tab has
   its own toolbar: Open file, Undo / Redo, **+ New card** (adds a card at
   the end; Shift-click adds it at the top, and while Shift is held the button
-  reads "+ New card at top"), **Customize cards** (the title,
-  which fields cards show and their order, by dragging the grips, one
+  reads "+ New card at top"), **Customize cards** (the title, a column or
+  **Row number**, which fields cards show and their order, by dragging the grips, one
   Markdown, Long text or Server path (to Markdown files) column as an opened
   card's main content, a **Main image** from a URL or Server path (to images)
-  column, and **Show main image on cards**) and Filter on the left;
+  column, **Show main image on cards** and **Show only main image**) and Filter on the left;
   the Sorted by chip, the quick filter, **Card size** (S, M or L: Small,
   Medium or Large card width, per file and in CSVY) and Text size (the
   Gallery's own: card text, height and width follow it; the card popup always
@@ -75,6 +75,23 @@ diagram.
   empty row at the end of the file (or, Shift-clicked in the toolbar, at the top)
   and opens it; with a sort or filter on it shows last (or first) until its
   editing is done. One ⌘Z takes it out.
+  A card whose title is empty shows "Row #N" (greyed) instead.
+- **Image-only gallery**: with a Main image, **Show only main image** in
+  Customize cards makes each card its image alone, whole (no title, fields
+  or cover band; those are greyed in Customize cards, with a note), laid out
+  in justified rows as on Google Photos or Flickr: a card is as wide as its
+  image's proportions make it, and each row is scaled to fill the width, so
+  row heights vary a little around a target height that Card size sets (S,
+  M or L); the last row is never taller than the target. Only cards on
+  screen load their image (Server path images are downloaded once per open
+  file, as covers are). An image not loaded yet is a square, and its card
+  takes the image's proportions once it loads, the rows reflowing; the
+  proportions are kept while the file is open, so scrolling back shows the
+  same layout. Hover a card for its title; click it to open the popup. A
+  card with no image, or a broken one, is a grey square with the title (or
+  the file's name). **+ New card** stays last, a square as tall as its row.
+  Only the rows in view are drawn, so large files scroll as they do with
+  other cards. On or off per file, in CSVY too.
 - **Card popup**: click a card to see every field, larger; ← and → go to the
   previous and next card, Esc closes. Click a value to edit it with the
   table's own editors (date and time pickers, chips with their dictionary,
@@ -126,16 +143,20 @@ diagram.
   on top; only cards on screen load theirs. URL images load as Markdown
   images do (http, https or data:, lazily, sending no referrer); a Server path
   image is downloaded once with the token and reused while the file is open.
-  The table's row popup follows these settings while the Gallery is on, like
-  the title and main content. **Delete card**, at the bottom, deletes the row without
+  **Customize popup**, at the bottom right of the popup (the Gallery's and
+  the table's row popup), picks its **Title** (a column, or **Row number**:
+  "Row #N"), **Main content** and **Main image**; it is the same setting as
+  Customize cards' pickers, the open popup follows a change at once, and one
+  ⌘Z undoes it (here or in the table). The table's row popup uses it whether
+  the Gallery is on or off. With none chosen the title is the first visible
+  column, and an empty title shows "Row #N". **Delete card**, at the bottom, deletes the row without
   asking (a note offers Undo, and ⌘Z works too) and goes on to the next card.
 - **Open a row** from the table in the same popup: the expand icon after a
   row's number (it shows on hover; always on a touch screen), **Expand row**
   at the top of a cell's or a row number's right-click menu, or Shift+Space
-  on the selected cell. With the Gallery on it shows as the row's card does
-  (title, main content and fields from Customize cards); with it off it is
-  titled "Row #N" (the number in the row-number column) and shows every
-  column. ← and → go through the rows as the table shows them (sorted and
+  on the selected cell. It is titled, and shows main content and a main
+  image, as Customize popup (or Customize cards) says, Gallery on or off,
+  and shows every column. ← and → go through the rows as the table shows them (sorted and
   filtered), columns hidden in the table show marked "hidden in table", and
   edits are table edits (⌘Z undoes them, here or in the table). Esc closes
   it and the table scrolls to that row; **Delete row** deletes it.
@@ -560,7 +581,9 @@ diagram.
   their settings: formats, chips' mode and values, formulas with their place
   and format), summaries, dismissed type suggestions, a dismissed Header row hint
   (`headerHintDismissed`), SQL reports, Gallery
-  view settings (with `mainContent`, `mainImage` and `showImageOnCards`) and
+  view settings (with `mainContent`, `mainImage`, `showImageOnCards` and
+  `showOnlyMainImage`; a `title` of `{ rowNumber: true }` is Row number,
+  which older versions read as no title chosen) and
   the last tab used. The YAML has a `version` and readable keys
   (`quickFilter`, `filters`, `sort`, `hidden`, `frozen`, `widths`, `types`,
   `summaries`, `dismissedSuggestions`, `reports`, `gallery`, `tab`…); column
@@ -761,10 +784,10 @@ src/
   table.css                 Tabulator restyled with that palette
   components/
     CsvTable.vue            the Tabulator table: editors, chips, Markdown, typed and formula columns, invalid cells, menus, copy/cut/paste, Enter and Tab moves, rename, move, freeze, filter, zoom, visibility, row ticks and drag; the gallery's way in
-    GalleryView.vue         the Gallery tab: cards, card drag, + New card, ⌘Z
-    CardPopup.vue           an opened card or table row: every field, edited with the table's editors; ← / →; the Markdown reader; a server .md file as main content, edited and saved with a change check; the main image, full size
-    CustomizeCards.vue      Customize cards (Gallery toolbar): title, fields and their order, main content, main image, cover on cards
-    MainImage.vue           a card's main image: in the popup's sidebar or as a card's cover; URL or server image, placeholder
+    GalleryView.vue         the Gallery tab: cards (or image-only cards in justified rows), card drag, + New card, ⌘Z
+    CardPopup.vue           an opened card or table row: every field, edited with the table's editors; ← / →; the Markdown reader; a server .md file as main content, edited and saved with a change check; the main image, full size; Customize popup (title, main content, main image)
+    CustomizeCards.vue      Customize cards (Gallery toolbar): title, fields and their order, main content, main image, cover on cards, image-only cards
+    MainImage.vue           a card's main image: in the popup's sidebar or as a card's cover or an image-only card; URL or server image, placeholder
     PathPicker.vue          the Server path picker: the server's tree filtered to a kind, search, Path box, Connect when not connected
     PathPreview.vue         a Server path field in the card popup: its .md file read, its image, or Missing
     FieldDialog.vue         the Field settings dialog: name, types by group in a sidebar, the type's settings, Data ⇄ Formula confirmation

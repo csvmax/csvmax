@@ -192,7 +192,11 @@ const isText = (bytes) => {
 export function forgetImages() {
   for (const url of images.values()) url.then(URL.revokeObjectURL, () => {})
   images.clear()
+  imageRatios.clear()
 }
+// Images' width / height as image-only cards found them (GalleryView), by the cell's text, until forgetImages: a
+// card scrolled back into view keeps its shape instead of starting square again.
+export const imageRatios = new Map()
 
 // The list of files for showing Server path cells (is it there?), read at most every few seconds; writes,
 // moves and deletes from here read it again.

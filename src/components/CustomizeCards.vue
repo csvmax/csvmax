@@ -1,19 +1,22 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { NO_FILL } from '../pickers.js'
+import { ROW_TITLE, canBeMain, canBeImage } from './CardPopup.vue'
 
 // Customize cards, a panel under its toolbar button (App.vue), which toggles it: the column every card has as its title,
 // which fields a card shows and in what order (drag the grips), a Markdown or Long text column (or a Server path
 // one to Markdown files) to show as the main content of an opened card, a URL or Server path column of images as
-// its main image, and whether cards show that image on top. Changes go up by column name, as App keeps them:
-// { title, fields, main, image, cover }.
+// its main image, whether cards show that image on top, or only that image (image-only cards: the title, the fields
+// and the cover don't show on them, so they are greyed). Changes go up by column name, as App keeps them
+// ('update' with { fields, cover, only }); the title, main content and main image are the card popup's setting too,
+// one ⌘Z each ('card' with fields, as Customize popup's 'customize': see App's setCard).
 const props = defineProps({
   // Every column in table order: { field, title, kind, visible } (CsvTable's gallery API).
   columns: { type: Array, default: () => [] },
-  // { title, fields, main, image, cover } as fields, as the gallery shows them now.
+  // { title, fields, main, image, cover, only } as fields (title may be ROW_TITLE), as the gallery shows them now.
   settings: { type: Object, required: true },
 })
-const emit = defineEmits(['update', 'close'])
+const emit = defineEmits(['update', 'card', 'close'])
 
 const root = ref(null)
 // Fields in the order a drag shows them, before it drops; null otherwise.
@@ -22,10 +25,10 @@ const dragField = ref(null)
 
 const byField = computed(() => new Map(props.columns.map((c) => [c.field, c])))
 const label = (c) => c.title || `Column ${props.columns.indexOf(c) + 1}`
-const markdownColumns = computed(() =>
-  props.columns.filter((c) => c.kind === 'markdown' || c.kind === 'longtext' || (c.kind === 'serverpath' && c.pick === 'markdown'))
-)
-const imageColumns = computed(() => props.columns.filter((c) => c.kind === 'url' || (c.kind === 'serverpath' && c.pick === 'images')))
+const markdownColumns = computed(() => props.columns.filter(canBeMain))
+const imageColumns = computed(() => props.columns.filter(canBeImage))
+// Image-only cards: what doesn't show on them is greyed.
+const only = computed(() => props.settings.only && !!props.settings.image)
 
 // Shown fields first, in their order, then the others in table order; the title column isn't listed.
 const items = computed(() => {
@@ -44,9 +47,6 @@ const setFields = (fields) => emit('update', { fields: names(fields) })
 function toggle(item) {
   const f = props.settings.fields
   setFields(item.on ? f.filter((x) => x !== item.c.field) : [...f, item.c.field])
-}
-function setTitle(field) {
-  emit('update', { title: byField.value.get(field)?.title ?? null, fields: names(props.settings.fields.filter((f) => f !== field)) })
 }
 const showAll = () => setFields(items.value.map((i) => i.c.field))
 const hideAll = () => setFields([])
@@ -113,22 +113,23 @@ function endDrag() {
   <div ref="root" class="customize" @keydown="onKeydown">
     <div class="panel" role="dialog" aria-label="Customize cards">
       <div class="head">Customize cards</div>
-      <label class="pick">
+      <label class="pick" :class="{ dim: only }" :title="only ? 'Cards show it on hover only; the card popup has it as its title' : ''">
         <span>Title</span>
-        <select :value="settings.title ?? ''" v-bind="NO_FILL" @change="setTitle($event.target.value)">
+        <select :value="settings.title ?? ROW_TITLE" v-bind="NO_FILL" @change="emit('card', { title: $event.target.value })">
+          <option :value="ROW_TITLE">Row number</option>
           <option v-for="c in columns" :key="c.field" :value="c.field">{{ label(c) }}</option>
         </select>
       </label>
       <label class="pick" :title="markdownColumns.length ? 'An opened card shows this Markdown or Long text column (or the Markdown file a Server path names) as a document, with the other fields beside it' : 'Make a column Markdown, Long text, or Server path to Markdown files (Edit field…) to use it here'">
         <span>Show as main content</span>
-        <select :value="settings.main ?? ''" v-bind="NO_FILL" :disabled="!markdownColumns.length" @change="emit('update', { main: byField.get($event.target.value)?.title ?? null })">
+        <select :value="settings.main ?? ''" v-bind="NO_FILL" :disabled="!markdownColumns.length" @change="emit('card', { main: $event.target.value || null })">
           <option value="">None</option>
           <option v-for="c in markdownColumns" :key="c.field" :value="c.field">{{ label(c) }}</option>
         </select>
       </label>
       <label class="pick" :title="imageColumns.length ? 'An opened card shows this image above its fields' : 'Make a column URL, or Server path to images (Edit field…), to use it here'">
         <span>Main image</span>
-        <select :value="settings.image ?? ''" v-bind="NO_FILL" :disabled="!imageColumns.length" @change="emit('update', { image: byField.get($event.target.value)?.title ?? null })">
+        <select :value="settings.image ?? ''" v-bind="NO_FILL" :disabled="!imageColumns.length" @change="emit('card', { image: $event.target.value || null })">
           <option value="">None</option>
           <option v-for="c in imageColumns" :key="c.field" :value="c.field">{{ label(c) }}</option>
         </select>
@@ -137,15 +138,26 @@ function endDrag() {
         class="toggle cover"
         role="menuitemcheckbox"
         :aria-checked="settings.cover"
-        :disabled="!settings.image"
+        :disabled="!settings.image || only"
         title="Each card shows its main image on top. Only cards on screen load theirs."
         @click="emit('update', { cover: !settings.cover })"
       >
         <span class="check" :class="{ on: settings.cover && !!settings.image }" />Show main image on cards
       </button>
+      <button
+        class="toggle cover"
+        role="menuitemcheckbox"
+        :aria-checked="only"
+        :disabled="!settings.image"
+        title="Each card is its main image alone, whole, in rows that fill the width. Only cards on screen load theirs."
+        @click="emit('update', { only: !settings.only })"
+      >
+        <span class="check" :class="{ on: only }" />Show only main image
+      </button>
+      <p v-if="only" class="only-note">Cards show only their image: the title (shown on hover), fields and image on top don’t show on cards. The popup still shows them.</p>
       <div class="sep" />
-      <div class="caption">Fields on cards</div>
-      <ul class="list">
+      <div class="caption" :class="{ dim: only }">Fields on cards</div>
+      <ul class="list" :class="{ dim: only }" :inert="only">
         <li
           v-for="i in items"
           :key="i.c.field"
@@ -162,7 +174,7 @@ function endDrag() {
         </li>
       </ul>
       <div class="sep" />
-      <div class="all">
+      <div class="all" :class="{ dim: only }" :inert="only">
         <button @click="showAll">Show all</button>
         <button @click="hideAll">Hide all</button>
       </div>
@@ -235,6 +247,8 @@ function endDrag() {
   touch-action: none;
 }
 .grip:hover { color: var(--ink); }
+.dim { opacity: 0.45; }
+.only-note { margin: 2px 14px 4px; color: var(--muted-2); font-size: 12px; line-height: 1.4; }
 .all { display: flex; gap: 6px; padding: 2px 14px; }
 .all button { flex: 1; padding: 4px 8px; border: 1px solid var(--edge); background: transparent; }
 .all button:hover { background: var(--hover); }

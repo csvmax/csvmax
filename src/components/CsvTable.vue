@@ -2075,6 +2075,10 @@ function replayType(data, key) {
     writeCells(step.field, step.changes, key)
   }
 }
+// A view setting's step (galleryApi.step): no cells change. Its component is a stand-in for the history's events.
+const VIEW_STEP = { getComponent: () => null }
+HistoryModule.undoers.view = ({ data }) => data.undo()
+HistoryModule.redoers.view = ({ data }) => data.redo()
 HistoryModule.undoers.fieldType = (action) => replayType(action.data, 'from')
 HistoryModule.redoers.fieldType = (action) => replayType(action.data, 'to')
 // Adding a column rebuilds every row's cells, and Tabulator drops the edit history of the cells it
@@ -3632,6 +3636,10 @@ const galleryApi = {
   rows: () => (table && ready ? table.rowManager.getRows('active').slice() : []),
   undo: () => table?.undo(),
   redo: () => table?.redo(),
+  /** A change to how the gallery and popup show (App's setCard) as one step in the history: undo() and redo() replay it. */
+  step(undo, redo) {
+    if (table && ready) table.modules.history.action('view', VIEW_STEP, { undo, redo })
+  },
   /** Whether a row is still in the table (an undo can take an added one away). */
   has: (row) => !!table && table.rowManager.rows.includes(row),
   text: (row, field) => String(row.data[field] ?? ''),
@@ -4210,7 +4218,9 @@ function build() {
   table.eventBus.subscribe('cell-value-save-after', touch)
   for (const event of ['dataFiltered', 'dataSorted', 'rowAdded', 'rowDeleted', 'historyUndo', 'historyRedo', 'tableBuilt']) table.on(event, touch)
   // Undoing a delete puts the row back without renumbering the rows.
-  const replayed = () => {
+  const replayed = (type) => {
+    // A view setting's step changes nothing in the file.
+    if (type === 'view') return
     // An undo took the added row away.
     if (pinned && !table.rowManager.rows.some((r) => r.data === pinned)) pinned = null
     table.rowManager.regenerateRowPositions()

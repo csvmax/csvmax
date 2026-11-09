@@ -14,7 +14,7 @@ import GoneDialog from './components/GoneDialog.vue'
 import ConflictDialog from './components/ConflictDialog.vue'
 import MoreMenu from './components/MoreMenu.vue'
 import GalleryView from './components/GalleryView.vue'
-import CardPopup from './components/CardPopup.vue'
+import CardPopup, { ROW_TITLE, canBeMain, canBeImage } from './components/CardPopup.vue'
 import CustomizeCards from './components/CustomizeCards.vue'
 import PathPicker from './components/PathPicker.vue'
 import { DELIMITERS, delimiterName, parse, serialize, columnNames, guessHeader, firstRow } from './csv.js'
@@ -135,17 +135,19 @@ function validView(v) {
     tab: TABS.includes(v.tab) ? v.tab : null,
     // The Header row hint was dismissed for this first row (rowKey of it), or null. Older views have none.
     headerHint: str(v.headerHint) ? v.headerHint : null,
-    // Gallery view: on, the cards' title column, the fields they show in order (null: every visible
+    // Gallery view: on, the cards' title column (or ROW_NUMBER), the fields they show in order (null: every visible
     // column), a Markdown column (or Server path one to Markdown files) as an opened card's main content, a URL
-    // or Server path column of images as its main image, all by name, whether cards show that image as a cover,
-    // and the cards' width (CARD_SIZES). Older views have none.
+    // or Server path column of images as its main image, all by name, whether cards show that image as a cover
+    // or only that image, and the cards' width (CARD_SIZES). Older views have none. The title, main content and
+    // main image are the table's row popup's too.
     gallery: {
       on: v.gallery?.on === true,
-      title: str(v.gallery?.title) ? v.gallery.title : null,
+      title: v.gallery?.title?.rowNumber === true ? ROW_NUMBER : str(v.gallery?.title) ? v.gallery.title : null,
       fields: Array.isArray(v.gallery?.fields) ? v.gallery.fields.filter(str) : null,
       main: str(v.gallery?.main) ? v.gallery.main : null,
       image: str(v.gallery?.image) ? v.gallery.image : null,
       cover: v.gallery?.cover === true,
+      only: v.gallery?.only === true,
       size: CARD_SIZES.some((c) => c.id === v.gallery?.size) ? v.gallery.size : 'medium',
     },
     // [{ title, query }] in the order the SQL reports menu lists them. Older views have none.
@@ -177,6 +179,9 @@ function validView(v) {
     },
   }
 }
+// The gallery's title as the row's number ("Row #N") instead of a column's text: kept as this object, which no
+// column name can be (in CSVY too; older versions read it as no title chosen).
+const ROW_NUMBER = Object.freeze({ rowNumber: true })
 const savedView = urlFile ? validView(null) : loadView()
 if (!urlFile) {
   const legacy = load(LEGACY_SQL_KEY)
@@ -202,7 +207,7 @@ function tabFor(view) {
 // A server file's URL says its tab once it opens; until then, the Table tab's page says what it waits for.
 const tab = ref(urlFile ? 'table' : tabFor(savedView))
 // The open file's Gallery view settings (see validView).
-const NO_GALLERY = { on: false, title: null, fields: null, main: null, image: null, cover: false, size: 'medium' }
+const NO_GALLERY = { on: false, title: null, fields: null, main: null, image: null, cover: false, only: false, size: 'medium' }
 const gallery = ref(savedView.gallery ?? NO_GALLERY)
 // Bumped whenever the table's rows or how they show changed (CsvTable's rows event): the gallery reads them again.
 const galleryTick = ref(0)
@@ -360,41 +365,59 @@ watch(tab, (t) => {
 // --- Gallery -------------------------------------------------------------
 // Every column for the gallery ({ field, title, kind, visible }), read again with the rows.
 const cardColumns = computed(() => (galleryTick.value, table.value?.gallery.columns() ?? []))
-// The gallery settings as fields of the table now: { title, fields, main, image, cover }. Names that are gone, or
-// whose column can't be that any more, are left out; with no title chosen it is the first visible column, with no
-// fields chosen every other visible column.
+// The gallery settings as fields of the table now: { title, fields, main, image, cover, only }, title ROW_TITLE for
+// Row number. Names that are gone, or whose column can't be that any more, are left out; with no title chosen it is
+// the first visible column, with no fields chosen every other visible column.
 const cardSettings = computed(() => {
   const cols = cardColumns.value
   const g = gallery.value
   const byName = (n) => cols.find((c) => c.title === n)
-  const title = (g.title !== null && byName(g.title)) || cols.find((c) => c.visible) || null
+  const rowTitle = g.title === ROW_NUMBER
+  const title = rowTitle ? null : (g.title !== null && byName(g.title)) || cols.find((c) => c.visible) || null
   const fields = g.fields ? g.fields.map(byName).filter(Boolean) : cols.filter((c) => c.visible)
   const main = g.main !== null ? byName(g.main) : null
   const image = g.image !== null ? byName(g.image) : null
   return {
-    title: title?.field ?? null,
+    title: rowTitle ? ROW_TITLE : title?.field ?? null,
     fields: [...new Set(fields.filter((c) => c !== title).map((c) => c.field))],
     main: main && canBeMain(main) ? main.field : null,
     image: image && canBeImage(image) ? image.field : null,
     cover: g.cover,
+    only: g.only,
   }
 })
-// What can be an opened card's main content and main image (CustomizeCards lists the same).
-const canBeMain = (c) => c.kind === 'markdown' || c.kind === 'longtext' || (c.kind === 'serverpath' && c.pick === 'markdown')
-const canBeImage = (c) => c.kind === 'url' || (c.kind === 'serverpath' && c.pick === 'images')
 function setGallery(on) {
   gallery.value = { ...gallery.value, on }
   if (on) showTab('gallery')
   else if (tab.value === 'gallery') showTab('table')
 }
 const updateGallery = (patch) => (gallery.value = { ...gallery.value, ...patch })
+/**
+ * The title, main content or main image, as fields ({ title: a field or ROW_TITLE, main, image: a field or null }),
+ * from Customize cards or the card popup's Customize popup: one step in the table's history, so one ⌘Z puts it
+ * back. A title column leaves the fields shown on cards, as before.
+ */
+function setCard(patch) {
+  const name = (field) => cardColumns.value.find((c) => c.field === field)?.title ?? null
+  const next = {}
+  if ('title' in patch) {
+    next.title = patch.title === ROW_TITLE ? ROW_NUMBER : name(patch.title)
+    if (patch.title !== ROW_TITLE) next.fields = cardSettings.value.fields.filter((f) => f !== patch.title).map(name)
+  }
+  if ('main' in patch) next.main = patch.main && name(patch.main)
+  if ('image' in patch) next.image = patch.image && name(patch.image)
+  const before = Object.fromEntries(Object.keys(next).map((k) => [k, gallery.value[k]]))
+  if (['title', 'main', 'image'].every((k) => !(k in next) || next[k] === before[k])) return
+  updateGallery(next)
+  table.value?.gallery.step(() => updateGallery(before), () => updateGallery(next))
+}
 /** Header row was toggled and columns took new names ([old, new] pairs): cards keep showing the same columns. */
 function onRenamed(pairs) {
   const renames = new Map(pairs)
   const to = (name) => (renames.has(name) ? renames.get(name) : name)
   const g = gallery.value
   updateGallery({
-    title: g.title === null ? null : to(g.title),
+    title: typeof g.title === 'string' ? to(g.title) : g.title,
     main: g.main === null ? null : to(g.main),
     image: g.image === null ? null : to(g.image),
     fields: g.fields?.map(to) ?? null,
@@ -402,18 +425,11 @@ function onRenamed(pairs) {
 }
 const inGallery = computed(() => tab.value === 'gallery')
 
-// A table row open in the card popup (its expand icon, Expand row, or Shift+Space), or null. With the
-// Gallery on it shows as a card does; without, titled "Row #N" with every column as a field. ← and →
-// step through the rows as the table shows them.
+// A table row open in the card popup (its expand icon, Expand row, or Shift+Space), or null: titled, with main
+// content and main image, as a card is (Customize popup or cards), Gallery on or off. ← and → step through the
+// rows as the table shows them.
 const openRow = shallowRef(null)
-const NO_CARD = { title: null, fields: [], main: null, image: null, cover: false }
 const shownRows = computed(() => (galleryTick.value, openRow.value && table.value ? table.value.gallery.rows() : []))
-const rowTitle = computed(() => {
-  galleryTick.value
-  if (gallery.value.on || !openRow.value || !table.value) return null
-  const n = table.value.gallery.position(openRow.value)
-  return n ? `Row #${n}` : 'Row'
-})
 function closeRow() {
   const row = openRow.value
   openRow.value = null
@@ -1446,6 +1462,7 @@ else if (server.connection.value) openDialog.value = true
               :columns="cardColumns"
               :settings="cardSettings"
               @update="updateGallery"
+              @card="setCard"
               @close="customizing = false"
             />
           </div>
@@ -1642,9 +1659,9 @@ else if (server.connection.value) openDialog.value = true
           :row="openRow"
           :rows="shownRows"
           :tick="galleryTick"
-          :settings="gallery.on ? cardSettings : NO_CARD"
-          :title="rowTitle"
+          :settings="cardSettings"
           noun="row"
+          @customize="setCard"
           @go="(row) => (openRow = row)"
           @delete="deleteRow"
           @close="closeRow"
@@ -1657,6 +1674,7 @@ else if (server.connection.value) openDialog.value = true
           :settings="cardSettings"
           :scale="galleryZoom"
           :width="cardWidth"
+          @customize="setCard"
         />
         <div v-if="!doc && serverKey" class="empty">
           <p class="lead"><span class="mono">{{ serverKey }}</span> is empty.</p>

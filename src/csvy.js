@@ -45,8 +45,9 @@ export function toMeta({ filter = '', rules = [], columns: c = {}, reports = [],
     reports: reports.map(({ title, query }) => ({ title, query })),
     // Gallery view: on or off, the cards' title column, the fields they show in order (null: every
     // visible column), the Markdown column (or Server path one) an opened card shows as its main content, the URL
-    // or Server path column of images it shows as its main image, whether cards show that image on top, and
-    // the cards' width: small, medium or large.
+    // or Server path column of images it shows as its main image, whether cards show that image on top or only
+    // that image, and the cards' width: small, medium or large. The title, main content and main image are the
+    // table's row popup's too; a title of { rowNumber: true } is the row's number ("Row #N").
     gallery: {
       enabled: !!g?.on,
       title: g?.title ?? null,
@@ -54,6 +55,7 @@ export function toMeta({ filter = '', rules = [], columns: c = {}, reports = [],
       mainContent: g?.main ?? null,
       mainImage: g?.image ?? null,
       showImageOnCards: !!g?.cover,
+      showOnlyMainImage: !!g?.only,
       cardSize: g?.size ?? 'medium',
     },
     // The tab last used on the file: table, gallery or text.
@@ -85,6 +87,7 @@ export function fromMeta(m) {
             main: m.gallery.mainContent,
             image: m.gallery.mainImage,
             cover: m.gallery.showImageOnCards,
+            only: m.gallery.showOnlyMainImage,
             size: m.gallery.cardSize,
           }
         : null,

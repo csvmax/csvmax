@@ -1,8 +1,9 @@
 <script setup>
 import { ref, shallowRef, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
-import CardPopup from './CardPopup.vue'
+import CardPopup, { ROW_TITLE } from './CardPopup.vue'
 import MainImage from './MainImage.vue'
 import { pointerDrag } from '../drag.js'
+import { imageRatios } from '../server.js'
 
 // The Gallery tab: one card per row the filters pass, in the order shown, with
 // the title column on top and the chosen fields under it, each as the grid
@@ -12,19 +13,28 @@ import { pointerDrag } from '../drag.js'
 // in view are drawn. A card
 // is dragged to move its row in the file (off while sorted; on touch after a
 // long press), clicked to open it in CardPopup, right-clicked for a menu.
+// With Show only main image, each card is its main image alone, whole, in justified rows: a card is as wide as its
+// image's proportions make it at its row's height, and each row is scaled to fill the width (the last one no
+// taller than the target height, Card size's). An image not loaded yet, missing or broken is a square; one that
+// loads reshapes its card and the rows after it, and its proportions are kept while the file is open
+// (server.js imageRatios), so scrolling back shows it as it was. The rows' places are worked out for every card
+// (cheap: a number each), and only the rows in view are drawn.
 const props = defineProps({
   // CsvTable's gallery API.
   api: { type: Object, required: true },
   // Bumped whenever the rows or how they show changed: the cards are read again.
   tick: { type: Number, default: 0 },
-  // { title, fields, main, image, cover } as App works them out: column fields, title the card's title, main a
-  // Markdown column or null, image the main image's column or null, cover whether cards show it on top.
+  // { title, fields, main, image, cover, only } as App works them out: column fields, title the card's title (or
+  // ROW_TITLE: "Row #N"), main a Markdown column or null, image the main image's column or null, cover whether
+  // cards show it on top, only whether cards are that image alone.
   settings: { type: Object, required: true },
   // Text size, shared with the table (1 is 100%): card text, height and width follow it.
   scale: { type: Number, default: 1 },
-  // The narrowest a card gets at 100%, in px (Card size).
+  // The narrowest a card gets at 100%, in px (Card size); image-only rows aim at PHOTO_HEIGHT of it.
   width: { type: Number, default: 240 },
 })
+// Customize popup in the card popup changed the title, main content or main image (App's setCard).
+const emit = defineEmits(['customize'])
 
 // Lines the title has room for; longer values are cut off (fields: see fieldLines).
 const TITLE_LINES = 2
@@ -42,6 +52,10 @@ const COVER = 120
 const PAD = 20
 // Rows of cards drawn above and below the ones in view.
 const OVERSCAN = 2
+// Image-only cards: the rows' target height, as a share of Card size's width.
+const PHOTO_HEIGHT = 0.8
+// A card's title shows on hover after this long (image-only cards).
+const TIP_DELAY = 400
 // A press this long on touch picks a card up.
 const LONG_PRESS = 300
 
@@ -59,12 +73,27 @@ const note = ref('')
 const rows = computed(() => (props.tick, props.api.rows()))
 const sorted = computed(() => (props.tick, props.api.sorted()))
 const titles = computed(() => (props.tick, new Map(props.api.columns().map((c) => [c.field, c.title]))))
-// The main image's column kind ('url' or 'serverpath') when cards show it on top, else null.
-const coverKind = computed(() => {
+// The main image's column ({ field, kind, … }), or null.
+const imageCol = computed(() => {
   props.tick
-  const { image, cover } = props.settings
-  return image && cover ? props.api.columns().find((c) => c.field === image)?.kind ?? null : null
+  const { image } = props.settings
+  return image ? props.api.columns().find((c) => c.field === image) ?? null : null
 })
+// Cards are their main image alone.
+const imageOnly = computed(() => !!(props.settings.only && imageCol.value))
+// The main image's column kind ('url' or 'serverpath') when cards show it on top, else null.
+const coverKind = computed(() => (props.settings.cover && !imageOnly.value ? imageCol.value?.kind ?? null : null))
+
+/** "Row #N", N as in the table's row-number column: the title with Row number, or with an empty title. */
+function rowLabel(row) {
+  const n = props.api.position(row)
+  return n ? `Row #${n}` : 'Row'
+}
+/** A row's title as one line of text: the title column's, or rowLabel. */
+function titleText(row) {
+  const t = props.settings.title
+  return (t && t !== ROW_TITLE && props.api.text(row, t).split('\n')[0].trim()) || rowLabel(row)
+}
 
 // Text columns whose values often run past a line get 3; average characters a line of card text holds.
 const SAMPLE = 200
@@ -126,9 +155,13 @@ function cardOf(row) {
   let card = cache.get(row)
   if (card) return card
   const { title, fields } = props.settings
+  const own = title && title !== ROW_TITLE && props.api.text(row, title).trim()
   card = {
     row,
-    title: title && props.api.text(row, title) ? props.api.value(row, title, TITLE_LINES) : null,
+    // The title column's value; without one, label ("Row #N"), shown as a stand-in unless Row number is the title.
+    title: own ? props.api.value(row, title, TITLE_LINES) : null,
+    label: rowLabel(row),
+    named: title === ROW_TITLE,
     fields: fields.map((field) => {
       const lines = fieldLines.value.get(field) ?? 1
       return {
@@ -145,10 +178,152 @@ function cardOf(row) {
 const cards = computed(() => {
   props.tick
   props.settings
+  if (imageOnly.value) return []
   const { start, end } = layout.value
   return list.value.slice(start, Math.min(end, list.value.length)).map(cardOf)
 })
 const showNew = computed(() => layout.value.end > list.value.length)
+
+// --- Image-only cards ------------------------------------------------------
+
+const target = computed(() => Math.round(props.width * PHOTO_HEIGHT * props.scale))
+// Its own computed, so scrolling (which replaces viewport) doesn't lay the rows out again.
+const innerWidth = computed(() => Math.max(0, viewport.value.width - 2 * PAD))
+// Bumped when an image's proportions became known.
+const ratioTick = ref(0)
+const ratioKey = (text) => `${imageCol.value.kind}\n${text.trim()}`
+const imageText = (row) => props.api.text(row, props.settings.image)
+let ratioFrame = 0
+/** An image loaded: its card takes its proportions, and the rows reflow (once a frame for a burst of loads). */
+function setRatio(text, ratio) {
+  const key = ratioKey(text)
+  if ((imageRatios.get(key) ?? 1) === ratio) return
+  imageRatios.set(key, ratio)
+  cancelAnimationFrame(ratioFrame)
+  ratioFrame = requestAnimationFrame(() => ratioTick.value++)
+}
+
+/**
+ * The justified rows: { lines: [{ start, end, top, height }] for the slots (cards, then + New card, a square) from
+ * start to before end, ratios: each slot's width / height, height: all of them }. A row takes cards while they fit
+ * at the target height, then the next one too if that brings its height nearer the target, and is scaled to fill
+ * the width; the last row isn't made taller than the target.
+ */
+const justified = computed(() => {
+  if (!imageOnly.value) return null
+  ratioTick.value
+  const W = innerWidth.value
+  const H = target.value
+  const g = gap.value
+  const slots = list.value
+  const n = slots.length
+  const ratios = new Float64Array(n + 1).fill(1)
+  for (let i = 0; i < n; i++) {
+    const text = imageText(slots[i])
+    if (text.trim()) ratios[i] = imageRatios.get(ratioKey(text)) ?? 1
+  }
+  const lines = []
+  if (W <= 0) return { lines, ratios, height: 0 }
+  let top = 0
+  for (let i = 0; i <= n; ) {
+    let sum = 0
+    let j = i
+    let full = false
+    for (; j <= n; j++) {
+      const r = ratios[j]
+      if (j > i && (sum + r) * H + (j - i) * g > W) {
+        const withIt = (W - (j - i) * g) / (sum + r)
+        const without = (W - (j - i - 1) * g) / sum
+        if (Math.abs(withIt - H) < Math.abs(without - H)) sum += ratios[j++]
+        full = true
+        break
+      }
+      sum += r
+    }
+    const fill = (W - (j - i - 1) * g) / sum
+    const height = full ? fill : Math.min(H, fill)
+    lines.push({ start: i, end: j, top, height })
+    top += height + g
+    i = j
+  }
+  return { lines, ratios, height: Math.max(0, top - g) }
+})
+
+/** The line holding slot i (binary search over the lines' starts). */
+function lineOf(i) {
+  const { lines } = justified.value
+  let lo = 0
+  let hi = lines.length - 1
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1
+    if (lines[mid].start <= i) lo = mid
+    else hi = mid - 1
+  }
+  return lines[lo]
+}
+
+// The cards (and + New card) in the rows in view, with a screen's height more above and below: { row (null for
+// + New card), text (the image's cell), tip (the title), style }. Their images load once on screen only.
+const tiles = computed(() => {
+  const j = justified.value
+  if (!j || !j.lines.length) return []
+  const { top, height } = viewport.value
+  const from = top - PAD - height
+  const to = top - PAD + 2 * height
+  const { lines, ratios } = j
+  let k = 0
+  let hi = lines.length - 1
+  while (k < hi) {
+    const mid = (k + hi) >> 1
+    if (lines[mid].top + lines[mid].height < from) k = mid + 1
+    else hi = mid
+  }
+  const out = []
+  for (; k < lines.length && lines[k].top <= to; k++) {
+    const line = lines[k]
+    const y = Math.round(line.top)
+    const h = Math.round(line.top + line.height) - y
+    let x = 0
+    for (let i = line.start; i < line.end; i++) {
+      const w = ratios[i] * line.height
+      const left = Math.round(x)
+      const style = { left: `${left}px`, top: `${y}px`, width: `${Math.round(x + w) - left}px`, height: `${h}px` }
+      const row = list.value[i] ?? null
+      out.push(row ? { row, text: imageText(row), tip: titleText(row), style } : { row: null, style })
+      x += w + gap.value
+    }
+  }
+  return out
+})
+
+// The title on hover, after a moment, by the pointer: { text, x, y } or null.
+const tip = ref(null)
+const tipEl = ref(null)
+let tipTimer
+let tipAt = null
+function showTip(e, text) {
+  clearTimeout(tipTimer)
+  tip.value = null
+  if (e.pointerType !== 'mouse' || drag) return
+  tipAt = { x: e.clientX, y: e.clientY }
+  tipTimer = setTimeout(async () => {
+    tip.value = { text, ...tipAt }
+    await nextTick()
+    // Kept in the window.
+    const el = tipEl.value
+    if (!el) return
+    const r = el.getBoundingClientRect()
+    if (r.right > window.innerWidth - 8) el.style.left = `${Math.max(8, tipAt.x - r.width - 8)}px`
+    if (r.bottom > window.innerHeight - 8) el.style.top = `${Math.max(8, tipAt.y - r.height - 8)}px`
+  }, TIP_DELAY)
+}
+function moveTip(e) {
+  if (!tip.value) tipAt = { x: e.clientX, y: e.clientY }
+}
+function hideTip() {
+  clearTimeout(tipTimer)
+  tip.value = null
+}
 
 // A node from the API in its place: <div v-node="node" />.
 const vNode = {
@@ -159,6 +334,7 @@ const vNode = {
 let frame = 0
 function measure() {
   cancelAnimationFrame(frame)
+  hideTip()
   frame = requestAnimationFrame(() => {
     const el = scroller.value
     if (el) viewport.value = { top: el.scrollTop, height: el.clientHeight, width: el.clientWidth }
@@ -169,9 +345,16 @@ function measure() {
 function reveal(i) {
   const el = scroller.value
   if (!el || i < 0) return
-  const y = PAD + Math.floor(i / layout.value.cols) * layout.value.step
+  let y = PAD + Math.floor(i / layout.value.cols) * layout.value.step
+  let h = cardHeight.value
+  if (justified.value) {
+    if (!justified.value.lines.length) return
+    const line = lineOf(i)
+    y = PAD + line.top
+    h = line.height
+  }
   if (y < el.scrollTop + PAD) el.scrollTop = y - PAD
-  else if (y + cardHeight.value > el.scrollTop + el.clientHeight - PAD) el.scrollTop = y + cardHeight.value - el.clientHeight + PAD
+  else if (y + h > el.scrollTop + el.clientHeight - PAD) el.scrollTop = y + h - el.clientHeight + PAD
 }
 
 // ⌘Z and ⌘Y (or ⇧⌘Z) undo and redo here as in the table, outside text boxes.
@@ -197,6 +380,8 @@ onUnmounted(() => {
   document.removeEventListener('keydown', onUndoKey)
   resizer?.disconnect()
   cancelAnimationFrame(frame)
+  cancelAnimationFrame(ratioFrame)
+  clearTimeout(tipTimer)
   clearTimeout(noteTimer)
   endDrag()
   closeMenu()
@@ -304,6 +489,7 @@ function closeMenu() {
 let drag = null
 let lastTouch = 0
 function onPointerDown(e, row) {
+  hideTip()
   const touch = e.pointerType === 'touch'
   if (touch) lastTouch = Date.now()
   if (sorted.value || e.button !== 0 || e.target.closest('a[href]') || drag) return
@@ -323,6 +509,7 @@ function pickUp(d) {
   const el = [...scroller.value.querySelectorAll('.card')].find((c) => c.__row === d.row)
   if (!el) return endDrag()
   closeMenu()
+  hideTip()
   dragging.value = d.row
   dragOrder.value = rows.value.slice()
   const rect = el.getBoundingClientRect()
@@ -384,7 +571,33 @@ const bindRow = (row) => (el) => el && (el.__row = row)
 
 <template>
   <div ref="scroller" class="gallery" :style="{ '--s': scale }" @scroll.passive="measure">
-    <div v-if="rows.length || dragOrder" class="space" :style="{ height: `${layout.height}px` }">
+    <div v-if="imageOnly && (rows.length || dragOrder)" class="space" :style="{ height: `${justified.height}px` }">
+      <template v-for="t in tiles" :key="t.row ? idOf(t.row) : 'new'">
+        <div
+          v-if="t.row"
+          :ref="bindRow(t.row)"
+          class="card photo"
+          :class="{ dragging: dragging === t.row }"
+          :style="t.style"
+          tabindex="0"
+          :aria-label="t.tip"
+          @pointerdown="onPointerDown($event, t.row)"
+          @click="onClick($event, t.row)"
+          @contextmenu="onContextMenu($event, t.row)"
+          @keydown.enter.self="open = t.row"
+          @pointerenter="showTip($event, t.tip)"
+          @pointermove="moveTip"
+          @pointerleave="hideTip"
+        >
+          <MainImage v-if="t.text.trim()" :kind="imageCol.kind" :value="t.text" mode="fit" lazy @ratio="(r) => setRatio(t.text, r)" />
+          <div v-else class="photo-empty">{{ t.tip }}</div>
+        </div>
+        <button v-else class="new-card photo" :style="t.style" title="Add a row at the end of the file and open it" @click="addCard()">
+          + New card
+        </button>
+      </template>
+    </div>
+    <div v-else-if="!imageOnly && (rows.length || dragOrder)" class="space" :style="{ height: `${layout.height}px` }">
       <div
         class="grid"
         :style="{
@@ -415,7 +628,7 @@ const bindRow = (row) => (el) => el && (el.__row = row)
             lazy
           />
           <div v-if="card.title" v-node="card.title" class="card-title" />
-          <div v-else class="card-title untitled">Untitled</div>
+          <div v-else class="card-title" :class="{ untitled: !card.named }">{{ card.label }}</div>
           <div v-for="f in card.fields" :key="f.field" class="card-field">
             <div class="card-label">{{ f.name }}</div>
             <div v-if="f.node" v-node="f.node" class="card-slot" :class="{ 'one-line': f.lines === 1 }" :style="{ '--lines': f.lines }" />
@@ -429,7 +642,14 @@ const bindRow = (row) => (el) => el && (el.__row = row)
     </div>
     <template v-else>
       <p class="none">No rows match the filters.</p>
-      <div class="grid" :style="{ gap: `${gap}px`, gridTemplateColumns: `repeat(${layout.cols}, minmax(0, 1fr))`, gridAutoRows: `${cardHeight}px` }">
+      <div
+        class="grid"
+        :style="
+          imageOnly
+            ? { gridTemplateColumns: `${target}px`, gridAutoRows: `${target}px` }
+            : { gap: `${gap}px`, gridTemplateColumns: `repeat(${layout.cols}, minmax(0, 1fr))`, gridAutoRows: `${cardHeight}px` }
+        "
+      >
         <button class="new-card" title="Add a row at the end of the file and open it" @click="addCard()">+ New card</button>
       </div>
     </template>
@@ -441,6 +661,7 @@ const bindRow = (row) => (el) => el && (el.__row = row)
     :rows="rows"
     :tick="tick"
     :settings="settings"
+    @customize="(patch) => emit('customize', patch)"
     @go="(row) => (open = row)"
     @delete="deleteCard"
     @close="open = null"
@@ -449,6 +670,7 @@ const bindRow = (row) => (el) => el && (el.__row = row)
     <div v-if="note" class="card-note" role="status">
       {{ note }} · <button @click="undoDelete">Undo</button>
     </div>
+    <div v-if="tip" ref="tipEl" class="tabulator-popup-container tabulator-tooltip card-tip" role="tooltip" :style="{ left: `${tip.x + 12}px`, top: `${tip.y + 18}px` }">{{ tip.text }}</div>
   </Teleport>
 </template>
 
@@ -494,6 +716,28 @@ const bindRow = (row) => (el) => el && (el.__row = row)
   cursor: pointer;
 }
 .new-card:hover { border-color: var(--edge); background: var(--hover); color: var(--ink); }
+/* Image-only cards: placed in their justified rows, the image filling each. */
+.card.photo {
+  position: absolute;
+  padding: 0;
+  border: none;
+  background: color-mix(in srgb, var(--muted) 22%, var(--bg));
+}
+.card.photo:hover { box-shadow: 0 0 0 2px var(--edge); }
+.new-card.photo { position: absolute; }
+.photo-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: calc(8px * var(--s));
+  overflow: hidden;
+  color: var(--muted-2);
+  font-size: calc(13px * var(--s));
+  font-weight: 600;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
 .none { margin: 0 0 16px; color: var(--muted-2); font-size: 13px; text-align: center; }
 </style>
 
@@ -572,6 +816,8 @@ const bindRow = (row) => (el) => el && (el.__row = row)
 .card-ghost.lifted { transform: scale(1.03); box-shadow: 0 14px 32px rgb(0 0 0 / 0.26); }
 body.card-dragging, body.card-dragging * { cursor: grabbing !important; user-select: none; }
 .card-menu { position: fixed; }
+/* An image-only card's title on hover. */
+.tabulator-tooltip.card-tip { position: fixed; z-index: 10001; pointer-events: none; font-family: inherit; font-size: 13px; white-space: normal; }
 .card-menu .tabulator-menu-item { cursor: pointer; }
 .card-menu .danger { color: var(--red); }
 .card-note {

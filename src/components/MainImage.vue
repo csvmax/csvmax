@@ -8,7 +8,9 @@ import { linkOf } from '../links.js'
 // data:, lazily, sending no referrer), or a Server path column's image, downloaded with the token once and kept
 // while the file is open (server.js imageUrl). Empty or broken, a grey box; broken, it shows the file's name. In
 // the card popup (mode 'side') it scales to its sidebar, a click opening it full size ('open' with its address);
-// on cards (mode 'cover', with lazy) it fills a band on top and only loads once on screen.
+// on cards (mode 'cover', with lazy) it fills a band on top and only loads once on screen; as an image-only card
+// (mode 'fit', with lazy) it fills the card, which GalleryView shapes to the image's proportions ('ratio' says them
+// once it loads).
 const props = defineProps({
   // The column's kind: 'url' or 'serverpath'.
   kind: { type: String, required: true },
@@ -16,7 +18,7 @@ const props = defineProps({
   mode: { type: String, default: 'side' },
   lazy: Boolean,
 })
-const emit = defineEmits(['open'])
+const emit = defineEmits(['open', 'ratio'])
 
 const root = ref(null)
 const src = ref('')
@@ -69,6 +71,10 @@ onMounted(() => {
 })
 onUnmounted(() => observer?.disconnect())
 
+function onLoad(e) {
+  const { naturalWidth: w, naturalHeight: h } = e.target
+  if (w > 0 && h > 0) emit('ratio', w / h)
+}
 function onError() {
   broken.value = true
   reason.value ||= 'The image can’t be read'
@@ -77,13 +83,17 @@ function onError() {
 
 <template>
   <div ref="root" class="main-image" :class="[mode, { empty: !src || broken }]">
+    <!-- A new element for a new image: the last one doesn't stay on show while it loads. -->
     <img
       v-if="src && !broken"
+      :key="src"
       :src="src"
+      :draggable="mode === 'side' ? undefined : 'false'"
       :alt="name()"
       loading="lazy"
       referrerpolicy="no-referrer"
       :title="mode === 'side' ? 'Open full size' : undefined"
+      @load="onLoad"
       @error="onError"
       @click="mode === 'side' && emit('open', src)"
     />
@@ -126,4 +136,9 @@ function onError() {
 .cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .cover .placeholder { height: 100%; }
 .cover .name { font-size: calc(12px * var(--s, 1)); }
+/* An image-only card: the card has the image's proportions, so it shows whole (cover only hides rounding). */
+.fit { width: 100%; height: 100%; }
+.fit img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.fit .placeholder { height: 100%; }
+.fit .name { font-size: calc(12px * var(--s, 1)); white-space: normal; overflow-wrap: anywhere; }
 </style>

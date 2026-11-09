@@ -1,3 +1,12 @@
+<script>
+// The title that stands for a row's number ("Row #N", as in the table's row-number column) instead of a column, in
+// the settings as fields (App's cardSettings, Customize cards, Customize popup).
+export const ROW_TITLE = '#row'
+// What can be an opened card's main content and main image (Customize cards and Customize popup list these).
+export const canBeMain = (c) => c.kind === 'markdown' || c.kind === 'longtext' || (c.kind === 'serverpath' && c.pick === 'markdown')
+export const canBeImage = (c) => c.kind === 'url' || (c.kind === 'serverpath' && c.pick === 'images')
+</script>
+
 <script setup>
 import { ref, shallowRef, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { Icon } from '../icons.js'
@@ -23,7 +32,10 @@ const ComarkReader = shallowRef(Reader)
 // their own. Other text boxes grow to fit their whole text.
 // Delete card, at the bottom, deletes the row (one ⌘Z); GalleryView then
 // shows the next card. App opens a table row in it too (noun 'row'): the same
-// popup, stepping through the table's rows, titled "Row #N" without a Gallery.
+// popup, stepping through the table's rows. Its title is the title column's text, or "Row #N" (the row-number
+// column's N) with Row number as the title or an empty one. Customize popup, at the bottom right, picks the
+// title, main content and main image: one setting with Customize cards, for the table's row popup too, each
+// change one ⌘Z ('customize' with { title | main | image: a field, ROW_TITLE or null }, App's setCard).
 // A Server path field picks its path in the path picker and shows the file under its chip (PathPreview). A
 // Server path column to Markdown files as the main content shows the file it names: Edit edits that file, and
 // Done writes it to the server once, after checking it wasn't changed there meanwhile (else asking: reload
@@ -35,14 +47,12 @@ const props = defineProps({
   row: { type: Object, required: true },
   rows: { type: Array, required: true },
   tick: { type: Number, default: 0 },
-  // { title, fields, main, image } as columns' fields; see GalleryView.
+  // { title, fields, main, image } as columns' fields (title may be ROW_TITLE); see GalleryView.
   settings: { type: Object, required: true },
   // What the rows are called in the header and footer: 'card' in the Gallery, 'row' from the table.
   noun: { type: String, default: 'card' },
-  // A title instead of the title column's text ("Row #N"), or null.
-  title: { type: String, default: null },
 })
-const emit = defineEmits(['go', 'delete', 'close'])
+const emit = defineEmits(['go', 'delete', 'close', 'customize'])
 
 const dialog = ref(null)
 const textBox = ref(null)
@@ -190,9 +200,36 @@ const reader = ref(null)
 let readerTop = 0
 const heading = computed(() => {
   props.tick
-  if (props.title !== null) return props.title
-  return props.settings.title ? props.api.text(props.row, props.settings.title).split('\n')[0] : ''
+  const t = props.settings.title
+  const text = t && t !== ROW_TITLE ? props.api.text(props.row, t).split('\n')[0].trim() : ''
+  const n = props.api.position(props.row)
+  return text || (n ? `Row #${n}` : Noun.value)
 })
+
+// --- Customize popup ---------------------------------------------------------
+const customizing = ref(false)
+const customizer = ref(null)
+const label = (c) => c.title || `Column ${columns.value.indexOf(c) + 1}`
+const mainColumns = computed(() => columns.value.filter(canBeMain))
+const imageColumns = computed(() => columns.value.filter(canBeImage))
+// Esc closes the menu (not the popup); ⌘Z and ⌘Y undo and redo here too, a pick in a list included.
+function onCustomizeKey(e) {
+  if (e.key === 'Escape') {
+    if (!customizing.value) return
+    e.preventDefault()
+    e.stopPropagation()
+    customizing.value = false
+    customizer.value?.querySelector('.customize-btn')?.focus()
+    return
+  }
+  if (!(e.metaKey || e.ctrlKey) || e.altKey) return
+  const k = e.key.toLowerCase()
+  if (k === 'z') e.shiftKey ? props.api.redo() : props.api.undo()
+  else if (k === 'y') props.api.redo()
+  else return
+  e.preventDefault()
+}
+const customizeOutside = (e) => customizer.value && !customizer.value.contains(e.target) && (customizing.value = false)
 const Noun = computed(() => props.noun[0].toUpperCase() + props.noun.slice(1))
 const index = computed(() => props.rows.indexOf(props.row))
 
@@ -349,11 +386,13 @@ const resized = () => fit()
 onMounted(() => {
   window.addEventListener('keydown', onKey)
   window.addEventListener('resize', resized)
+  document.addEventListener('pointerdown', customizeOutside)
   dialog.value?.focus({ preventScroll: true })
 })
 onUnmounted(() => {
   window.removeEventListener('keydown', onKey)
   window.removeEventListener('resize', resized)
+  document.removeEventListener('pointerdown', customizeOutside)
 })
 
 const setTextBox = (el) => el && (textBox.value = el)
@@ -369,11 +408,11 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
         :class="{ reader: !!main, 'with-image': !main && !!image }"
         role="dialog"
         aria-modal="true"
-        :aria-label="heading || Noun"
+        :aria-label="heading"
         tabindex="-1"
       >
         <header>
-          <h2 :class="{ untitled: !heading }">{{ heading || 'Untitled' }}</h2>
+          <h2>{{ heading }}</h2>
           <span class="pos">{{ index >= 0 ? `${(index + 1).toLocaleString()} of ${rows.length.toLocaleString()}` : 'Not shown by the filters' }}</span>
           <button class="nav" :title="`Previous ${noun} (←)`" :aria-label="`Previous ${noun}`" :disabled="index <= 0" @click="go(-1)"><Icon name="chevron-left" /></button>
           <button class="nav" :title="`Next ${noun} (→)`" :aria-label="`Next ${noun}`" :disabled="index < 0 || index >= rows.length - 1" @click="go(1)"><Icon name="chevron-right" /></button>
@@ -529,6 +568,41 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
         </div>
         <footer>
           <button class="delete" :title="noun === 'card' ? `Delete this card's row (⌘Z to undo)` : 'Delete this row (⌘Z to undo)'" @click="emit('delete', row)">Delete {{ noun }}</button>
+          <div ref="customizer" class="customizer" @keydown="onCustomizeKey">
+            <button
+              class="customize-btn"
+              :class="{ on: customizing }"
+              aria-haspopup="dialog"
+              :aria-expanded="customizing"
+              title="Choose the title, main content and main image, for the Gallery and the table's row popup"
+              @click="customizing = !customizing"
+            >
+              Customize popup<span class="caret" />
+            </button>
+            <div v-if="customizing" class="customize-menu" role="dialog" aria-label="Customize popup">
+              <label class="pick">
+                <span>Title</span>
+                <select :value="settings.title ?? ROW_TITLE" v-bind="NO_FILL" @change="emit('customize', { title: $event.target.value })">
+                  <option :value="ROW_TITLE">Row number</option>
+                  <option v-for="c in columns" :key="c.field" :value="c.field">{{ label(c) }}</option>
+                </select>
+              </label>
+              <label class="pick" :title="mainColumns.length ? '' : 'Make a column Markdown, Long text, or Server path to Markdown files (Edit field…) to use it here'">
+                <span>Main content</span>
+                <select :value="settings.main ?? ''" v-bind="NO_FILL" :disabled="!mainColumns.length" @change="emit('customize', { main: $event.target.value || null })">
+                  <option value="">None</option>
+                  <option v-for="c in mainColumns" :key="c.field" :value="c.field">{{ label(c) }}</option>
+                </select>
+              </label>
+              <label class="pick" :title="imageColumns.length ? '' : 'Make a column URL, or Server path to images (Edit field…), to use it here'">
+                <span>Main image</span>
+                <select :value="settings.image ?? ''" v-bind="NO_FILL" :disabled="!imageColumns.length" @change="emit('customize', { image: $event.target.value || null })">
+                  <option value="">None</option>
+                  <option v-for="c in imageColumns" :key="c.field" :value="c.field">{{ label(c) }}</option>
+                </select>
+              </label>
+            </div>
+          </div>
         </footer>
       </div>
     </div>
@@ -631,7 +705,6 @@ h2 {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-h2.untitled { color: var(--muted); font-style: italic; font-weight: 400; }
 .pos { margin-right: 6px; color: var(--muted-2); font-size: 13px; white-space: nowrap; }
 header button {
   display: flex;
@@ -769,7 +842,29 @@ textarea.field-input { overflow: hidden; }
   resize: none;
   outline: none;
 }
-footer { flex: none; display: flex; padding: 8px 14px; border-top: 1px solid var(--line); }
+footer { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 8px 14px; border-top: 1px solid var(--line); }
+/* Customize popup: its button at the bottom right, the menu opening upwards from it. */
+.customizer { position: relative; }
+.customize-btn { display: flex; align-items: center; gap: 8px; padding: 4px 10px; border: 1px solid var(--line); background: transparent; font-size: 13px; }
+.customize-btn:hover, .customize-btn.on { background: var(--hover); border-color: var(--edge); }
+.caret { width: 9px; height: 7px; background: currentColor; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.customize-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  width: 300px;
+  padding: 8px 0;
+  border: 2px solid var(--edge);
+  background: var(--surface);
+  font-size: 13px;
+}
+.pick { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 14px; }
+.pick > span { font-weight: 600; white-space: nowrap; }
+.pick select { min-width: 0; max-width: 160px; padding: 4px 6px; border: 1px solid var(--edge); border-radius: 0; background: var(--surface); color: var(--ink); font: inherit; }
+.pick select:disabled { opacity: 0.5; }
 .delete { padding: 4px 6px; border: none; background: none; color: var(--red); font-size: 13px; font-weight: 600; }
 .delete:hover { background: color-mix(in srgb, var(--red) 10%, transparent); }
 .reader-empty { margin: 0; color: var(--muted-2); }

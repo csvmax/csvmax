@@ -143,6 +143,17 @@ Remove an item when it is fixed; add new ones as they come up.
 - In the path picker with Folders only, a click on a folder picks it; its
   caret opens it. Esc in the search box first clears it (the browser's way),
   a second Esc closes the picker.
+- Image-only cards: an image's proportions are only known once it loads, so
+  the first time through, a row reflows (and the rows after it move) as its
+  images arrive. Every image load lays out the rows for all cards again (a
+  pass over the rows, once a frame); fine at 5,000 rows, not measured at
+  100,000.
+- Title, main content and main image changes (Customize popup or Customize
+  cards) are steps in the table's history, so a ⌘Z in the table can undo
+  one of them rather than an edit; the other Customize cards settings
+  (fields, covers, image-only, Card size) aren't in the history.
+- Customize popup lists Long text columns as main content too, as Customize
+  cards does.
 - Main content: Comark's components syntax (`::name`, `:name[…]{…}`) and
   attributes (`{.class}`) are off, so they show as written.
 
@@ -151,7 +162,9 @@ Remove an item when it is fixed; add new ones as they come up.
 - The row gutter is 18 px wider (at 100%) on every row for the expand icon,
   shown or not.
 - ⌘Z / ⌘Y while the row popup has the keys is handled in App
-  (`onRowUndoKey`), a copy of GalleryView's `onUndoKey`.
+  (`onRowUndoKey`), a copy of GalleryView's `onUndoKey`; Customize popup's
+  menu has a third (`onCustomizeKey` in CardPopup), so a pick in its lists
+  can be undone without leaving them.
 
 ## Clipboard and keys
 
