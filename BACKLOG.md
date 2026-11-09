@@ -97,10 +97,6 @@ Remove an item when it is fixed; add new ones as they come up.
 - Header row's "looks like names" guess is simple (no blank, repeated or
   numeric cell in the first row), so its dot can show for a file whose names
   are numbers (years).
-- The Header row hint (red dot on ⋯ More and "first row looks like data /
-  names") can't be dismissed. When the guess is wrong and the user's setting
-  is right, there's no way to clear it. Add a way to dismiss it for that
-  file (kept per file, in CSVY too), shown again if the first row changes.
 
 ## Pickers, URL columns and adding at the end
 

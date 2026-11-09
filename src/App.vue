@@ -17,7 +17,7 @@ import GalleryView from './components/GalleryView.vue'
 import CardPopup from './components/CardPopup.vue'
 import CustomizeCards from './components/CustomizeCards.vue'
 import PathPicker from './components/PathPicker.vue'
-import { DELIMITERS, delimiterName, parse, serialize, columnNames, guessHeader } from './csv.js'
+import { DELIMITERS, delimiterName, parse, serialize, columnNames, guessHeader, firstRow } from './csv.js'
 import { samplesOf } from './prompts.js'
 import { theme, toggleTheme } from './theme.js'
 import { columnType, columnTypes } from './types.js'
@@ -43,7 +43,7 @@ const GALLERY_ZOOM_KEY = 'csvhaus:gallery-zoom'
 const LINES_KEY = 'csvhaus:lines'
 // 'true' while the open file came as CSVY: the Text tab then shows its YAML too.
 const CSVY_KEY = 'csvhaus:csvy'
-// How the open file is being looked at: filters, the sort, each column's field type (formula columns too), hidden, sized, frozen and summarized columns, dismissed type suggestions, and its SQL reports.
+// How the open file is being looked at: filters, the sort, each column's field type (formula columns too), hidden, sized, frozen and summarized columns, dismissed type suggestions, a dismissed Header row hint, and its SQL reports.
 // Opening another file starts afresh (a CSVY file brings its own); text sizes and row height carry over.
 const VIEW_KEY = 'csvhaus:view'
 // In sessionStorage (this browser tab only): server files created here with New file… and not saved yet, which
@@ -133,6 +133,8 @@ function validView(v) {
     filter: str(v.filter) ? v.filter : '',
     // The tab last used on this file, or null for none yet. Older views have none.
     tab: TABS.includes(v.tab) ? v.tab : null,
+    // The Header row hint was dismissed for this first row (rowKey of it), or null. Older views have none.
+    headerHint: str(v.headerHint) ? v.headerHint : null,
     // Gallery view: on, the cards' title column, the fields they show in order (null: every visible
     // column), a Markdown column (or Server path one to Markdown files) as an opened card's main content, a URL
     // or Server path column of images as its main image, all by name, whether cards show that image as a cover,
@@ -209,6 +211,8 @@ const filter = ref(savedView.filter ?? '')
 const rules = ref([])
 // The open file's SQL reports, [{ title, query }].
 const reports = ref(savedView.reports ?? [])
+// The Header row hint was dismissed while the first row had this rowKey (null: not dismissed); see headerHintShown.
+const headerHint = ref(savedView.headerHint ?? null)
 const counts = ref(null)
 // { title, dir } of the sorted column, or null in file order.
 const sort = ref(null)
@@ -221,7 +225,7 @@ const suggestionCount = ref(0)
 let savedRules = savedView.rules
 // The table's part of the view ({ hidden, types, widths, frozen, summaries, sort, dismissed }), as it last reported it.
 let columnView = savedView.columns
-// The view as last saved, { filter, rules, columns, reports, gallery, tab }, for the CSVY front matter.
+// The view as last saved, { filter, rules, columns, reports, gallery, tab, headerHint }, for the CSVY front matter.
 const viewState = shallowRef({
   filter: filter.value,
   rules: savedRules ?? [],
@@ -229,6 +233,7 @@ const viewState = shallowRef({
   reports: reports.value,
   gallery: gallery.value,
   tab: tab.value,
+  headerHint: headerHint.value,
 })
 // A query just moved into the reports is kept now, before anything else is saved.
 if (savedView.reports?.length) save(VIEW_KEY, JSON.stringify(viewState.value))
@@ -341,11 +346,12 @@ function saveView() {
     reports: reports.value.map(({ title, query }) => ({ title, query })),
     gallery: { ...gallery.value },
     tab: tab.value,
+    headerHint: headerHint.value,
   }
   if (local.value) save(VIEW_KEY, JSON.stringify(viewState.value))
   else if (serverKey.value && !server.isCsvy(serverKey.value)) server.saveServerView(serverKey.value, viewState.value)
 }
-watch([filter, rules, reports, gallery], saveView, { deep: true })
+watch([filter, rules, reports, gallery, headerHint], saveView, { deep: true })
 watch(tab, (t) => {
   save(TAB_KEY, t)
   saveView()
@@ -482,6 +488,7 @@ async function loadText(content, fileName = '', { view: fallback = null, csvy: a
   rules.value = []
   reports.value = view.reports ?? []
   gallery.value = view.gallery ?? NO_GALLERY
+  headerHint.value = view.headerHint ?? null
   if (asked === 'gallery') gallery.value = { ...gallery.value, on: true }
   if (asked) tab.value = asked
   else if (!keepTab) tab.value = tabFor(view)
@@ -672,6 +679,8 @@ async function copyAs(id) {
 function setHeader(value) {
   flushTable()
   header.value = value
+  // A dismissed hint was for the setting as it was: toggling back to match the guess and away shows it again.
+  headerHint.value = null
   save(HEADER_KEY, String(value))
   applyText()
 }
@@ -684,9 +693,19 @@ function setDelimiter(value) {
 
 // Whether the first row looks like column names, to tell when Header row was changed from it.
 const detectedHeader = computed(() => guessHeader(text.value, delimiter.value))
+// A short hash of the first row's cells: a dismissed Header row hint stays dismissed while it is the same.
+const rowKey = computed(() => {
+  let h = 0x811c9dc5
+  for (const ch of JSON.stringify(firstRow(text.value, delimiter.value))) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193)
+  return (h >>> 0).toString(16).padStart(8, '0')
+})
+// "first row looks like data / names" in the menu, with its part of the dot, unless dismissed for this first row.
+const headerHintShown = computed(
+  () => !!text.value.trim() && header.value !== detectedHeader.value && headerHint.value !== rowKey.value
+)
 // Why the "⋯" menu has a dot: its settings differ from what was detected; '' when they don't.
 const settingsNote = computed(() =>
-  [delimiter.value && 'delimiter set by hand', text.value.trim() && header.value !== detectedHeader.value && `header row ${header.value ? 'on' : 'off'}`]
+  [delimiter.value && 'delimiter set by hand', headerHintShown.value && `header row ${header.value ? 'on' : 'off'}`]
     .filter(Boolean)
     .join(', ')
 )
@@ -1476,16 +1495,27 @@ else if (server.connection.value) openDialog.value = true
               <button class="more-item" @click="close(), (deleteDialog = serverKey)">Delete…</button>
             </div>
             <template v-if="!inGallery">
-            <button
-              class="more-item"
-              role="menuitemcheckbox"
-              :aria-checked="header"
-              title="Use the first row as column names"
-              @click="setHeader(!header)"
-            >
-              <span class="check" :class="{ on: header }" />Header row
-              <span v-if="header !== detectedHeader" class="changed">{{ detectedHeader ? 'first row looks like names' : 'first row looks like data' }}</span>
-            </button>
+            <div class="header-item">
+              <button
+                class="more-item"
+                role="menuitemcheckbox"
+                :aria-checked="header"
+                title="Use the first row as column names"
+                @click="setHeader(!header)"
+              >
+                <span class="check" :class="{ on: header }" />Header row
+                <span v-if="headerHintShown" class="changed">{{ detectedHeader ? 'first row looks like names' : 'first row looks like data' }}</span>
+              </button>
+              <button
+                v-if="headerHintShown"
+                class="hint-dismiss"
+                :title="`Keep Header row ${header ? 'on' : 'off'} and hide this hint for this file`"
+                :aria-label="`Dismiss: keep Header row ${header ? 'on' : 'off'}`"
+                @click="(headerHint = rowKey), $event.currentTarget.previousElementSibling.focus()"
+              >
+                ✕
+              </button>
+            </div>
             <button
               class="more-item"
               role="menuitemcheckbox"
@@ -1899,6 +1929,12 @@ label.more-item > span:first-child { font-weight: 600; letter-spacing: 0.02em; m
 }
 .changed { margin-left: auto; padding-left: 10px; color: var(--muted-2); font-size: 12px; }
 .dot-mark { flex: none; width: 7px; height: 7px; padding: 0; margin: 0; border-radius: 50%; background: var(--red); }
+/* Header row with its hint's dismiss button on the right. */
+.header-item { display: flex; align-items: stretch; }
+.header-item > .more-item { flex: 1; min-width: 0; }
+.header-item:has(.hint-dismiss) > .more-item { padding-right: 6px; }
+.hint-dismiss { flex: none; width: 28px; padding: 0; border: none; background: transparent; color: var(--muted-2); font-size: 12px; }
+.hint-dismiss:hover { background: var(--hover); color: inherit; }
 button.more-item .changed::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--red); }
 .check {
   flex: none;

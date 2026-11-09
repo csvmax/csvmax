@@ -15,10 +15,10 @@ const isMap = (x) => !!x && typeof x === 'object' && !Array.isArray(x)
 const entries = (x) => (isMap(x) ? Object.entries(x) : [])
 
 /**
- * The front matter for a view as App saves it ({ filter, rules, columns, reports, gallery, tab }) and its settings
+ * The front matter for a view as App saves it ({ filter, rules, columns, reports, gallery, tab, headerHint }) and its settings
  * ({ header, delimiter, zoom, galleryZoom, rowHeight }). Key names are part of the format: keep them.
  */
-export function toMeta({ filter = '', rules = [], columns: c = {}, reports = [], gallery: g = null, tab = null }, { header, delimiter, zoom, galleryZoom, rowHeight }) {
+export function toMeta({ filter = '', rules = [], columns: c = {}, reports = [], gallery: g = null, tab = null, headerHint = null }, { header, delimiter, zoom, galleryZoom, rowHeight }) {
   return {
     version: 1,
     header,
@@ -58,6 +58,9 @@ export function toMeta({ filter = '', rules = [], columns: c = {}, reports = [],
     },
     // The tab last used on the file: table, gallery or text.
     tab,
+    // The Header row hint ("first row looks like data / names") was dismissed: a hash of the first row it was
+    // dismissed for (it shows again when the first row changes), or null.
+    headerHintDismissed: headerHint,
   }
 }
 
@@ -86,6 +89,7 @@ export function fromMeta(m) {
           }
         : null,
       tab: m.tab,
+      headerHint: m.headerHintDismissed,
       rules: list(m.filters),
       columns: {
         hidden: m.hidden,

@@ -66,11 +66,16 @@ export function parse(text, { header = true, delimiter = '' } = {}) {
   }
 }
 
+/** The first row's cells, or null for no rows. */
+export function firstRow(text, delimiter = '') {
+  return Papa.parse(text, { delimiter, skipEmptyLines: true, preview: 1 }).data[0] ?? null
+}
+
 /** Whether the first row looks like column names: every cell filled, none repeated, none a number. */
 export function guessHeader(text, delimiter = '') {
-  const rows = Papa.parse(text, { delimiter, skipEmptyLines: true, preview: 1 }).data
-  if (!rows.length) return true
-  const cells = rows[0].map((c) => c.trim())
+  const first = firstRow(text, delimiter)
+  if (!first) return true
+  const cells = first.map((c) => c.trim())
   if (cells.some((c) => !c || NUMBER.test(c) || PERCENT.test(c)) || new Set(cells).size < cells.length) return false
   return true
 }

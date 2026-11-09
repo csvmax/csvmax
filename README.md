@@ -148,7 +148,10 @@ diagram.
   "⋯ More" menu with Header row, Gallery view and Delimiter; on the right the
   Sorted by chip, the quick filter box (it widens while in use), Row height
   and Text size. A dot on "⋯ More" says the delimiter was set by hand or
-  Header row differs from what the first row looks like. In a narrow window,
+  Header row differs from what the first row looks like ("first row looks
+  like data / names" next to it). When your setting is right, ✕ beside that
+  hint hides it and its dot for this file (kept with its view and in CSVY);
+  it shows again when the first row changes or Header row is toggled. In a narrow window,
   items that don't fit move into "⋯ More" instead of wrapping: the left
   side's menus first, the rightmost first, and Row height (Card size) and
   Text size last. In the Gallery tab "⋯ More" only shows then.
@@ -555,7 +558,8 @@ diagram.
   (`zoom`, `galleryZoom`; a file with only `zoom` sets both), row height, the quick filter and column
   filters, the sort, hidden, frozen and sized columns, field types (with
   their settings: formats, chips' mode and values, formulas with their place
-  and format), summaries, dismissed type suggestions, SQL reports, Gallery
+  and format), summaries, dismissed type suggestions, a dismissed Header row hint
+  (`headerHintDismissed`), SQL reports, Gallery
   view settings (with `mainContent`, `mainImage` and `showImageOnCards`) and
   the last tab used. The YAML has a `version` and readable keys
   (`quickFilter`, `filters`, `sort`, `hidden`, `frozen`, `widths`, `types`,
