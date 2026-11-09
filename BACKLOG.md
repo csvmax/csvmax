@@ -124,9 +124,6 @@ Remove an item when it is fixed; add new ones as they come up.
 
 ## Opening a row
 
-- With the Gallery on, a row opened from the table shows only the fields
-  Customize cards picks (a decision: the same as its card); a column left off
-  the cards isn't in the popup, hidden in the table or not.
 - The row gutter is 18 px wider (at 100%) on every row for the expand icon,
   shown or not.
 - ⌘Z / ⌘Y while the row popup has the keys is handled in App
