@@ -87,10 +87,8 @@ Remove an item when it is fixed; add new ones as they come up.
 ## Column widths
 
 - A new column's 160 px start lasts until it is measured again with cells in
-  it. A formula column has results from the start, and every formula column
-  is re-measured after any column is added, deleted or renamed, so a new one
-  narrower than 160 px by its results usually shrinks at the next such change.
-  The same goes for columns a wider paste added, at their next re-measure.
+  it: columns a wider paste added shrink to their cells at their next
+  re-measure.
 - Double-clicking a column's edge fits it to its content exactly, below the
   80 px floor if the content is narrower: it counts as sizing it by hand.
 

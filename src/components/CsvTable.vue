@@ -70,7 +70,8 @@ Tabulator.registerModule([
 // Columns size themselves to their content up to MAX_WIDTH, then truncate with
 // an ellipsis, and never below AUTO_MIN_WIDTH. Both only bound the automatic
 // size: a column can be dragged wider, or narrower down to MIN_WIDTH. A column
-// just added starts at NEW_WIDTH (see startWide). All are at 100% zoom and grow with it.
+// just added starts at NEW_WIDTH (see startWide), but a formula column is sized
+// to its results right away. All are at 100% zoom and grow with it.
 const MAX_WIDTH = 320
 const AUTO_MIN_WIDTH = 80
 const NEW_WIDTH = 160
@@ -1185,9 +1186,6 @@ HistoryModule.redoers.formulaAdd = async ({ data }) => {
   if (!data.step) return
   await restoreFormula(data.step)
   data.field = data.step.field
-  const col = table.getColumn(data.field)
-  if (col && !col._column.widthFixed) refit(col)
-  startWide(col)
 }
 HistoryModule.redoers.formulaDelete = ({ data }) => {
   const col = table.getColumn(data.field)
@@ -1412,10 +1410,8 @@ async function saveNewFormula({ name, entry }) {
   const anchor = fields.indexOf(d.anchor)
   const field = await addFormulaAt({ name, formula: entry.formula, format: entry.format, after: null }, anchor < 0 ? fields.length : anchor + 1)
   table.modules.history.action('formulaAdd', table.getColumn(field)._column, { field })
+  // Its cells have values from the start, so refreshFormulas sizes it to them (and its name), not NEW_WIDTH.
   await refreshFormulas()
-  const col = table.getColumn(field)
-  if (col && !col._column.widthFixed) refit(col)
-  startWide(col)
   emitColumns()
   emitView()
   focusGrid()
@@ -3715,7 +3711,7 @@ function fitFloor(c) {
 }
 
 /**
- * A column just added ("+", Insert column, a formula column, a wider paste, or its redo): NEW_WIDTH to
+ * A column just added empty ("+", Insert column, a wider paste, or its redo): NEW_WIDTH to
  * start with, wider when its name or cells need it, up to the cap. Not a dragged width: the next
  * measuring once it has cells sizes it to them, as does a reload.
  */
