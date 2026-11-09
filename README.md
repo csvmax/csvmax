@@ -27,10 +27,15 @@ diagram.
 
 ## Features
 
-- **Table view** with row numbers. Columns size to their content up to 320 px;
-  longer text is cut off with an ellipsis and shown in full on hover. That cap
-  is only for the automatic size: drag a column's edge to make it as wide as
-  you like. Sort with the header arrow; a third click, or the "Sorted by"
+- **Table view** with row numbers. Columns size to their content, no
+  narrower than 80 px and up to 320 px; longer text is cut off with an
+  ellipsis and shown in full on hover. Both limits are only for the automatic
+  size (on open, showing hidden columns, after a rename or type change): drag
+  a column's edge to make it as wide as you like, or as narrow as 48 px. A
+  new column (the **+**, Insert column, Formula column, a wider paste) starts
+  at 160 px, wider if its name or cells need it; that start isn't kept as a
+  width: once it has cells, or after a reload, it sizes to them. All of these
+  widths grow and shrink with Zoom. Sort with the header arrow; a third click, or the "Sorted by"
   chip in the toolbar, goes back to file order. Edits, pastes, undo and redo
   and clean-ups sort again right away (so does a formula result changing a
   sorted formula column); the selected cell goes with its row and scrolls

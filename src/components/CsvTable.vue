@@ -68,9 +68,12 @@ Tabulator.registerModule([
 ])
 
 // Columns size themselves to their content up to MAX_WIDTH, then truncate with
-// an ellipsis. It only caps the automatic size: a column can be dragged wider.
-// Both widths are at 100% zoom and grow with it.
+// an ellipsis, and never below AUTO_MIN_WIDTH. Both only bound the automatic
+// size: a column can be dragged wider, or narrower down to MIN_WIDTH. A column
+// just added starts at NEW_WIDTH (see startWide). All are at 100% zoom and grow with it.
 const MAX_WIDTH = 320
+const AUTO_MIN_WIDTH = 80
+const NEW_WIDTH = 160
 const MIN_WIDTH = 48
 const TIP_LIMIT = 2000
 // A Markdown cell's hover preview is a document that scrolls inside itself, so it can show more.
@@ -132,6 +135,9 @@ const hidden = new Set()
 const kinds = new Map()
 // Name → width at 100% zoom, for columns the user sized. Kept the same way.
 const widths = new Map()
+// Fields of columns added since the table was built that started at NEW_WIDTH and have stayed empty
+// since: they keep it when measured again (see fitFloor). Never saved.
+const fresh = new Set()
 // Name → summary function (summary.js) shown under the column, kept the same way.
 // None is no entry.
 const summaries = new Map()
@@ -1179,6 +1185,9 @@ HistoryModule.redoers.formulaAdd = async ({ data }) => {
   if (!data.step) return
   await restoreFormula(data.step)
   data.field = data.step.field
+  const col = table.getColumn(data.field)
+  if (col && !col._column.widthFixed) refit(col)
+  startWide(col)
 }
 HistoryModule.redoers.formulaDelete = ({ data }) => {
   const col = table.getColumn(data.field)
@@ -1406,6 +1415,7 @@ async function saveNewFormula({ name, entry }) {
   await refreshFormulas()
   const col = table.getColumn(field)
   if (col && !col._column.widthFixed) refit(col)
+  startWide(col)
   emitColumns()
   emitView()
   focusGrid()
@@ -2942,7 +2952,10 @@ async function pasteText(text) {
     }
     if (added.length) {
       columnsChanged()
-      for (const f of added) refit(table.getColumn(f))
+      for (const f of added) {
+        refit(table.getColumn(f))
+        startWide(table.getColumn(f))
+      }
     }
     // At the end of the file, as + Add row adds them.
     const freshRows = fresh.length ? (await table.addData(fresh.map((cells) => ({ ...blankRow(), ...cells })), false)).map((r) => r._getSelf()) : []
@@ -2992,7 +3005,11 @@ HistoryModule.undoers.paste = async function ({ data }) {
   for (const col of [...data.columns].reverse()) if (titles.has(col.field)) col.out = await removeColumn(col.field)
 }
 HistoryModule.redoers.paste = async function ({ data }) {
-  for (const col of data.columns) if (col.out && !titles.has(col.field)) await putColumn(col.out)
+  for (const col of data.columns) {
+    if (!col.out || titles.has(col.field)) continue
+    await putColumn(col.out)
+    startWide(table.getColumn(col.field))
+  }
   for (const step of data.steps) HistoryModule.redoers.rowAdd.call(this, step)
   for (const c of data.changes) c.row.updateData(c.to)
 }
@@ -3174,6 +3191,7 @@ async function addAt(field, type, at = null, before = false) {
   columnsChanged()
   if (type) setEntry(field, type)
   refit(table.getColumn(field))
+  startWide(table.getColumn(field))
 }
 
 // An added column ("+", Insert column left or right) goes out on undo and comes back in its place on
@@ -3182,8 +3200,10 @@ async function addAt(field, type, at = null, before = false) {
 HistoryModule.undoers.columnAdd = async ({ data }) => {
   if (titles.has(data.field)) data.out = await removeColumn(data.field)
 }
-HistoryModule.redoers.columnAdd = ({ data }) => {
-  if (data.out && !titles.has(data.field)) putColumn(data.out)
+HistoryModule.redoers.columnAdd = async ({ data }) => {
+  if (!data.out || titles.has(data.field)) return
+  await putColumn(data.out)
+  startWide(table.getColumn(data.field))
 }
 
 /** The "+" right of the headers and the "+ Add row" bar, once the table is built. */
@@ -3681,6 +3701,33 @@ function refit(col) {
 }
 
 /**
+ * After every automatic sizing (a build, show, refit or add; Tabulator's column-width-fit-after):
+ * no narrower than AUTO_MIN_WIDTH, or NEW_WIDTH for a fresh column still empty. Not a column the user
+ * sized (a drag or a double-click on the edge), nor one never measured: hidden since the build, its
+ * width stays null so showing it measures it.
+ */
+function fitFloor(c) {
+  const field = c.getField()
+  if (!titles.has(field) || c.widthFixed || c.width == null) return
+  if (fresh.has(field) && table.rowManager.rows.some((r) => (r.data[field] ?? '') !== '')) fresh.delete(field)
+  const floor = Math.round((fresh.has(field) ? NEW_WIDTH : AUTO_MIN_WIDTH) * props.scale)
+  if (c.width < floor) c.setWidthActual(floor)
+}
+
+/**
+ * A column just added ("+", Insert column, a formula column, a wider paste, or its redo): NEW_WIDTH to
+ * start with, wider when its name or cells need it, up to the cap. Not a dragged width: the next
+ * measuring once it has cells sizes it to them, as does a reload.
+ */
+function startWide(col) {
+  const c = col?._column
+  if (!c || c.widthFixed) return
+  fresh.add(c.getField())
+  const start = Math.round(NEW_WIDTH * props.scale)
+  if (c.width < start) c.setWidthActual(start)
+}
+
+/**
  * Re-zoom in place. Text and padding scale linearly, so every column's width is
  * scaled by the same ratio rather than re-measured: Tabulator can only measure
  * the rows on screen, and after a sort or scroll those may not be the widest.
@@ -3882,6 +3929,7 @@ function build() {
   pending = false
   titles = new Map()
   nextField = 0
+  fresh.clear()
   chipColorCache.clear()
   fieldDialog.value = null
   replacing.value = null
@@ -3987,6 +4035,8 @@ function build() {
 
   // Rows and columns being deleted: their cells' edits leave the history (see clearComponentHistory).
   table.eventBus.subscribe('row-deleting', (row) => goneRows.add(row))
+  // The automatic size's floor, whichever way a column was measured.
+  table.eventBus.subscribe('column-width-fit-after', fitFloor)
 
   // Adding a column makes Tabulator re-measure every column (a forced fitData redraw) from its
   // definition, which never has the width the user dragged: every add (the "+" column, Insert
