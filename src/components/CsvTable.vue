@@ -377,7 +377,8 @@ function chipField(field, { value, anchor, bounds = null, save, cancel, keepOnPi
     }
     list.replaceChildren(...items)
     list.style.display = ''
-    list.style.minWidth = `${(anchor ?? input).offsetWidth}px`
+    // As wide as it shows: in a zoomed card popup that is more than its offsetWidth.
+    list.style.minWidth = `${(anchor ?? input).getBoundingClientRect().width}px`
     popup.place()
   }
 

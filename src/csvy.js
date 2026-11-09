@@ -16,9 +16,9 @@ const entries = (x) => (isMap(x) ? Object.entries(x) : [])
 
 /**
  * The front matter for a view as App saves it ({ filter, rules, columns, reports, gallery, tab, headerHint }) and its settings
- * ({ header, delimiter, zoom, galleryZoom, rowHeight }). Key names are part of the format: keep them.
+ * ({ header, delimiter, zoom, galleryZoom, popupSize, popupZoom, rowHeight }). Key names are part of the format: keep them.
  */
-export function toMeta({ filter = '', rules = [], columns: c = {}, reports = [], gallery: g = null, tab = null, headerHint = null }, { header, delimiter, zoom, galleryZoom, rowHeight }) {
+export function toMeta({ filter = '', rules = [], columns: c = {}, reports = [], gallery: g = null, tab = null, headerHint = null }, { header, delimiter, zoom, galleryZoom, popupSize, popupZoom, rowHeight }) {
   return {
     version: 1,
     header,
@@ -27,6 +27,9 @@ export function toMeta({ filter = '', rules = [], columns: c = {}, reports = [],
     // Text size: zoom is the table's, galleryZoom the Gallery's. Files saved before galleryZoom have zoom for both.
     zoom,
     galleryZoom,
+    // The card popup's size (small, medium or large) and zoom. Files saved before them have neither.
+    popupSize,
+    popupZoom,
     rowHeight,
     quickFilter: filter,
     // column: the column's position, counting from 0.
@@ -104,7 +107,7 @@ export function fromMeta(m) {
         sort: isMap(m.sort) ? { title: m.sort.column, dir: m.sort.direction } : null,
       },
     },
-    settings: { header: m.header, delimiter: m.delimiter, zoom: m.zoom, galleryZoom: m.galleryZoom, rowHeight: m.rowHeight },
+    settings: { header: m.header, delimiter: m.delimiter, zoom: m.zoom, galleryZoom: m.galleryZoom, popupSize: m.popupSize, popupZoom: m.popupZoom, rowHeight: m.rowHeight },
   }
 }
 

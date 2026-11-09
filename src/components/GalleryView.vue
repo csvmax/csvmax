@@ -32,9 +32,12 @@ const props = defineProps({
   scale: { type: Number, default: 1 },
   // The narrowest a card gets at 100%, in px (Card size); image-only rows aim at PHOTO_HEIGHT of it.
   width: { type: Number, default: 240 },
+  // The card popup's size and zoom (see CardPopup), not the cards'.
+  display: { type: Object, required: true },
 })
-// Customize popup in the card popup changed the title, main content or main image (App's setCard).
-const emit = defineEmits(['customize'])
+// Customize popup in the card popup changed the title, main content or main image (App's setCard), or its size
+// or zoom (App's setPopupDisplay).
+const emit = defineEmits(['customize', 'display'])
 
 // Lines the title has room for; longer values are cut off (fields: see fieldLines).
 const TITLE_LINES = 2
@@ -661,7 +664,9 @@ const bindRow = (row) => (el) => el && (el.__row = row)
     :rows="rows"
     :tick="tick"
     :settings="settings"
+    :display="display"
     @customize="(patch) => emit('customize', patch)"
+    @display="(patch) => emit('display', patch)"
     @go="(row) => (open = row)"
     @delete="deleteCard"
     @close="open = null"

@@ -41,6 +41,9 @@ const ComarkReader = shallowRef(Reader)
 // Done writes it to the server once, after checking it wasn't changed there meanwhile (else asking: reload
 // theirs, overwrite, or save mine as a copy, which the cell then names). A main image (Customize cards) tops the
 // fields sidebar, or without main content has a sidebar of its own; a click opens it full size.
+// Customize popup's Size and Zoom are the popup's own (not the table's or the Gallery's text size): small is
+// the popup's normal width, medium wider and large nearly the whole window, each shrinking to fit the window;
+// zoom scales everything in it (CSS zoom on the header, content and footer).
 const props = defineProps({
   api: { type: Object, required: true },
   // The row open (Tabulator's internal one), and the rows the gallery shows, in order.
@@ -51,8 +54,11 @@ const props = defineProps({
   settings: { type: Object, required: true },
   // What the rows are called in the header and footer: 'card' in the Gallery, 'row' from the table.
   noun: { type: String, default: 'card' },
+  // { size: 'small' | 'medium' | 'large', zoom, zooms: the zoom steps }, App's for every file: Customize popup's
+  // Size and Zoom ('display' with { size } or { zoom }).
+  display: { type: Object, required: true },
 })
-const emit = defineEmits(['go', 'delete', 'close', 'customize'])
+const emit = defineEmits(['go', 'delete', 'close', 'customize', 'display'])
 
 const dialog = ref(null)
 const textBox = ref(null)
@@ -228,6 +234,17 @@ function onCustomizeKey(e) {
   else if (k === 'y') props.api.redo()
   else return
   e.preventDefault()
+}
+const SIZES = [
+  { id: 'small', label: 'Small' },
+  { id: 'medium', label: 'Medium' },
+  { id: 'large', label: 'Large' },
+]
+/** One zoom step smaller (-1) or larger (1), or back to 100% (0). */
+function setZoom(step) {
+  const zooms = props.display.zooms
+  const i = zooms.indexOf(props.display.zoom)
+  emit('display', { zoom: step === 0 ? 1 : zooms[Math.min(Math.max(i + step, 0), zooms.length - 1)] })
 }
 const customizeOutside = (e) => customizer.value && !customizer.value.contains(e.target) && (customizing.value = false)
 const Noun = computed(() => props.noun[0].toUpperCase() + props.noun.slice(1))
@@ -405,7 +422,8 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
       <div
         ref="dialog"
         class="card-popup"
-        :class="{ reader: !!main, 'with-image': !main && !!image }"
+        :class="[`size-${display.size}`, { reader: !!main, 'with-image': !main && !!image }]"
+        :style="{ '--pz': display.zoom }"
         role="dialog"
         aria-modal="true"
         :aria-label="heading"
@@ -574,7 +592,7 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
               :class="{ on: customizing }"
               aria-haspopup="dialog"
               :aria-expanded="customizing"
-              title="Choose the title, main content and main image, for the Gallery and the table's row popup"
+              title="Choose the title, main content, main image, size and zoom, for the Gallery and the table's row popup"
               @click="customizing = !customizing"
             >
               Customize popup<span class="caret" />
@@ -601,6 +619,31 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
                   <option v-for="c in imageColumns" :key="c.field" :value="c.field">{{ label(c) }}</option>
                 </select>
               </label>
+              <div class="pick">
+                <span>Size</span>
+                <div class="sizes" role="radiogroup" aria-label="Popup size">
+                  <button
+                    v-for="z in SIZES"
+                    :key="z.id"
+                    role="radio"
+                    :aria-checked="display.size === z.id"
+                    :aria-label="`${z.label} popup`"
+                    :title="`${z.label} popup`"
+                    :class="{ on: display.size === z.id }"
+                    @click="emit('display', { size: z.id })"
+                  >
+                    {{ z.label[0] }}
+                  </button>
+                </div>
+              </div>
+              <div class="pick">
+                <span>Zoom</span>
+                <div class="zoom" role="group" aria-label="Popup zoom">
+                  <button title="Smaller" aria-label="Smaller" :disabled="display.zoom === display.zooms[0]" @click="setZoom(-1)"><span class="minus" /></button>
+                  <button class="level" title="Reset to 100%" @click="setZoom(0)">{{ Math.round(display.zoom * 100) }}%</button>
+                  <button title="Larger" aria-label="Larger" :disabled="display.zoom === display.zooms.at(-1)" @click="setZoom(1)"><span class="plus" /></button>
+                </div>
+              </div>
             </div>
           </div>
         </footer>
@@ -638,6 +681,14 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
 }
 .card-popup.reader { width: min(1180px, 100%); height: min(820px, 100%); }
 .card-popup.with-image { width: min(980px, 100%); }
+/* Size: small is the widths above; medium wider; large nearly the whole window. Each fits the window. */
+.card-popup.size-medium { width: min(960px, 100%); max-height: min(960px, 100%); }
+.card-popup.size-medium.with-image { width: min(1180px, 100%); }
+.card-popup.size-medium.reader { width: min(1320px, 100%); height: min(960px, 100%); }
+/* Never smaller than medium, where 92% of the window is less than it. */
+.card-popup.size-large { width: min(max(92vw, 1320px), 100%); height: min(max(92vh, 960px), 100%); max-height: none; }
+/* Zoom: everything in the popup, not its frame (its size is the Size's). */
+.card-popup > :is(header, .content, footer) { zoom: var(--pz, 1); }
 /* Without main content, the main image in a sidebar of its own on the left; with it, on top of the fields. */
 .image-side {
   flex: 0 0 340px;
@@ -865,6 +916,16 @@ footer { flex: none; display: flex; align-items: center; justify-content: space-
 .pick > span { font-weight: 600; white-space: nowrap; }
 .pick select { min-width: 0; max-width: 160px; padding: 4px 6px; border: 1px solid var(--edge); border-radius: 0; background: var(--surface); color: var(--ink); font: inherit; }
 .pick select:disabled { opacity: 0.5; }
+.sizes, .zoom { display: flex; border: 1px solid var(--edge); }
+:is(.sizes, .zoom) button { display: grid; place-items: center; min-width: 30px; height: 26px; padding: 0 7px; border: none; background: transparent; font-size: 12px; font-weight: 600; }
+:is(.sizes, .zoom) button + button { border-left: 1px solid var(--line); }
+:is(.sizes, .zoom) button:hover:not(:disabled) { background: var(--hover); }
+.sizes button.on, .sizes button.on:hover { background: var(--fill); color: var(--fill-ink); }
+.zoom .level { min-width: 52px; font-weight: 400; border-right: 1px solid var(--line); }
+.zoom button:disabled { color: var(--muted); cursor: default; }
+.minus, .plus { position: relative; width: 10px; height: 10px; }
+.minus::before, .plus::before, .plus::after { content: ''; position: absolute; inset: 4px 0; background: currentColor; }
+.plus::after { inset: 0 4px; }
 .delete { padding: 4px 6px; border: none; background: none; color: var(--red); font-size: 13px; font-weight: 600; }
 .delete:hover { background: color-mix(in srgb, var(--red) 10%, transparent); }
 .reader-empty { margin: 0; color: var(--muted-2); }

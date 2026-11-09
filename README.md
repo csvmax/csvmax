@@ -64,8 +64,8 @@ diagram.
   column, **Show main image on cards** and **Show only main image**) and Filter on the left;
   the Sorted by chip, the quick filter, **Card size** (S, M or L: Small,
   Medium or Large card width, per file and in CSVY) and Text size (the
-  Gallery's own: card text, height and width follow it; the card popup always
-  opens at its normal size) on the right. Turn the
+  Gallery's own: card text, height and width follow it; the card popup has
+  its own size and zoom, in Customize popup) on the right. Turn the
   Gallery off by unticking "Gallery view" in the Table tab's "⋯ More" menu.
   Drag a card to move its row in the file (one ⌘Z
   puts it back); on a touch screen, hold a card for a moment to pick it up (a
@@ -148,7 +148,14 @@ diagram.
   the table's row popup), picks its **Title** (a column, or **Row number**:
   "Row #N"), **Main content** and **Main image**; it is the same setting as
   Customize cards' pickers, the open popup follows a change at once, and one
-  ⌘Z undoes it (here or in the table). The table's row popup uses it whether
+  ⌘Z undoes it (here or in the table). It also has the popup's **Size** (S:
+  its usual width; M: wider, about 960 px; L: nearly the whole window, about
+  92% of its width and height; each shrinks to fit a smaller window) and
+  **Zoom** (− / + from 70% to 200%, click the percentage to reset), which
+  scales everything in the popup: text, fields, the Markdown reader and
+  images. Size and zoom are the same for the Gallery's popup and the table's
+  row popup and for every file in this browser (and saved in CSVY); the
+  table's and the Gallery's text sizes don't change them, nor they those. The table's row popup uses it whether
   the Gallery is on or off. With none chosen the title is the first visible
   column, and an empty title shows "Row #N". **Delete card**, at the bottom, deletes the row without
   asking (a note offers Undo, and ⌘Z works too) and goes on to the next card.
@@ -179,8 +186,9 @@ diagram.
   Text size last. In the Gallery tab "⋯ More" only shows then.
 - **Zoom** the text from 70% to 200% with − / + in the toolbar (click the
   percentage to reset). The Table and Gallery tabs each have their own level:
-  the table's scales the grid, the Gallery's the cards (not the card popup);
-  the rest of the page stays as it is. Both are remembered and saved in CSVY.
+  the table's scales the grid, the Gallery's the cards (not the card popup,
+  which has its own zoom in Customize popup); the rest of the page stays as
+  it is. Both are remembered and saved in CSVY.
 - **Editing** like a spreadsheet: click to select, then type, press Enter or
   double-click to edit. While editing, Enter saves and moves down a row
   (on the last row it stays), Shift+Enter saves and moves up, Tab and
@@ -592,7 +600,9 @@ diagram.
 - **CSVY**: CSV with YAML front matter (`---`, the YAML, `---`, then the CSV).
   Opening, dropping or pasting one brings back the whole view: header row,
   delimiter (when set by hand), the table's and the Gallery's text size
-  (`zoom`, `galleryZoom`; a file with only `zoom` sets both), row height, the quick filter and column
+  (`zoom`, `galleryZoom`; a file with only `zoom` sets both), the card
+  popup's size and zoom (`popupSize`: small, medium or large, `popupZoom`;
+  a file without them leaves them as they are), row height, the quick filter and column
   filters, the sort, hidden, frozen and sized columns, field types (with
   their settings: formats, chips' mode and values, formulas with their place
   and format), summaries, dismissed type suggestions, a dismissed Header row hint
@@ -802,7 +812,7 @@ src/
   components/
     CsvTable.vue            the Tabulator table: editors, chips, Markdown, typed and formula columns, invalid cells, menus, copy/cut/paste, Enter and Tab moves, rename, move, freeze, filter, zoom, visibility, row ticks and drag; the gallery's way in
     GalleryView.vue         the Gallery tab: cards (or image-only cards in justified rows), card drag, + New card, ⌘Z
-    CardPopup.vue           an opened card or table row: every field, edited with the table's editors; ← / →; the Markdown reader; a server .md file as main content, edited and saved with a change check; the main image, full size; Customize popup (title, main content, main image)
+    CardPopup.vue           an opened card or table row: every field, edited with the table's editors; ← / →; the Markdown reader; a server .md file as main content, edited and saved with a change check; the main image, full size; Customize popup (title, main content, main image, size, zoom)
     CustomizeCards.vue      Customize cards (Gallery toolbar): title, fields and their order, main content, main image, cover on cards, image-only cards
     MainImage.vue           a card's main image: in the popup's sidebar or as a card's cover or an image-only card; URL or server image, placeholder
     PathPicker.vue          the Server path picker: the server's tree filtered to a kind, search, Path box, Connect when not connected

@@ -152,6 +152,11 @@ Remove an item when it is fixed; add new ones as they come up.
   cards) are steps in the table's history, so a ⌘Z in the table can undo
   one of them rather than an edit; the other Customize cards settings
   (fields, covers, image-only, Card size) aren't in the history.
+- Popup zoom scales the popup (CSS `zoom`), not the pickers and lists its
+  fields open on the page (dates, chips, the path picker): those stay at
+  100%, as they do over a zoomed table, placed against the zoomed field.
+- Popup size L is never smaller than M (1320 px wide with main content), so
+  in a window under about 1430 px wide the two look the same.
 - Gallery view is turned off only from the Table tab's "⋯ More" (the Gallery
   tab's "⋯ More" doesn't have it).
 - Customize popup lists Long text columns as main content too, as Customize
@@ -203,4 +208,4 @@ Remove an item when it is fixed; add new ones as they come up.
 - "Trim and collapse inner spaces" also collapses spaces inside Markdown code
   blocks (indentation is kept).
 - Opening a CSVY file also sets header row, delimiter, both text sizes (Table
-  and Gallery) and row height, which are global settings and carry over to the next plain CSV file.
+  and Gallery), the card popup's size and zoom, and row height, which are global settings and carry over to the next plain CSV file.

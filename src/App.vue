@@ -41,6 +41,9 @@ const DELIMITER_KEY = 'csvhaus:delimiter'
 // Text size, one for the table and one for the Gallery; before the Gallery had its own, the table's was both.
 const ZOOM_KEY = 'csvhaus:zoom'
 const GALLERY_ZOOM_KEY = 'csvhaus:gallery-zoom'
+// The card popup's size (POPUP_SIZES) and zoom (ZOOMS), one for the Gallery's and the table's row popup.
+const POPUP_SIZE_KEY = 'csvhaus:popup-size'
+const POPUP_ZOOM_KEY = 'csvhaus:popup-zoom'
 const LINES_KEY = 'csvhaus:lines'
 // 'true' while the open file came as CSVY: the Text tab then shows its YAML too.
 const CSVY_KEY = 'csvhaus:csvy'
@@ -63,6 +66,8 @@ const ROW_HEIGHTS = [
   { label: 'Medium', lines: 3, title: 'Medium rows — wrap long text, up to 3 lines' },
   { label: 'Tall', lines: 10, title: 'Tall rows — wrap long text, up to 10 lines' },
 ]
+// Card popup sizes: small is the popup's own width, medium wider, large nearly the whole window (CardPopup).
+const POPUP_SIZES = ['small', 'medium', 'large']
 // Gallery card widths: the narrowest a card gets at 100% text size; columns fill the rest.
 const CARD_SIZES = [
   { id: 'small', label: 'Small', width: 190 },
@@ -113,6 +118,10 @@ const storedZoom = (key) => {
 const tableZoom = ref(storedZoom(ZOOM_KEY) ?? 1)
 const galleryZoom = ref(storedZoom(GALLERY_ZOOM_KEY) ?? tableZoom.value)
 save(GALLERY_ZOOM_KEY, String(galleryZoom.value))
+// The card popup's size and zoom: its own, not the table's or the Gallery's text size.
+const storedPopupSize = load(POPUP_SIZE_KEY)
+const popupSize = ref(POPUP_SIZES.includes(storedPopupSize) ? storedPopupSize : 'small')
+const popupZoom = ref(storedZoom(POPUP_ZOOM_KEY) ?? 1)
 const storedLines = Number(load(LINES_KEY))
 const lines = ref(ROW_HEIGHTS.some((r) => r.lines === storedLines) ? storedLines : 1)
 const csvy = ref(!urlFile && load(CSVY_KEY) === 'true')
@@ -250,6 +259,8 @@ const meta = computed(() =>
     delimiter: delimiter.value,
     zoom: tableZoom.value,
     galleryZoom: galleryZoom.value,
+    popupSize: popupSize.value,
+    popupZoom: popupZoom.value,
     rowHeight: ROW_HEIGHTS.find((r) => r.lines === lines.value).label.toLowerCase(),
   })
 )
@@ -462,6 +473,12 @@ onMounted(() => document.addEventListener('keydown', onRowUndoKey))
 onUnmounted(() => document.removeEventListener('keydown', onRowUndoKey))
 const cardSize = computed(() => gallery.value.size ?? 'medium')
 const cardWidth = computed(() => CARD_SIZES.find((c) => c.id === cardSize.value).width)
+// The card popup's size and zoom, as CardPopup takes them; its Customize popup sets them for every file.
+const popupDisplay = computed(() => ({ size: popupSize.value, zoom: popupZoom.value, zooms: ZOOMS }))
+function setPopupDisplay({ size, zoom }) {
+  if (POPUP_SIZES.includes(size)) save(POPUP_SIZE_KEY, (popupSize.value = size))
+  if (ZOOMS.includes(zoom)) save(POPUP_ZOOM_KEY, String((popupZoom.value = zoom)))
+}
 // Customize cards, opened from its toolbar button.
 const customizing = ref(false)
 watch(inGallery, (on) => on || (customizing.value = false))
@@ -520,7 +537,7 @@ async function loadText(content, fileName = '', { view: fallback = null, csvy: a
 }
 
 /**
- * Header row, delimiter, text sizes and row height from CSVY front matter; ones that aren't valid stay as they are.
+ * Header row, delimiter, text sizes, the card popup's size and zoom, and row height from CSVY front matter; ones that aren't valid stay as they are.
  * A file saved before the Gallery had its own text size has one zoom, for both.
  */
 function restoreSettings(s) {
@@ -530,6 +547,7 @@ function restoreSettings(s) {
   if (ZOOMS.includes(s.zoom)) save(ZOOM_KEY, String((tableZoom.value = s.zoom)))
   const g = s.galleryZoom ?? s.zoom
   if (ZOOMS.includes(g)) save(GALLERY_ZOOM_KEY, String((galleryZoom.value = g)))
+  setPopupDisplay({ size: s.popupSize, zoom: s.popupZoom })
   const r = ROW_HEIGHTS.find((r) => r.label.toLowerCase() === s.rowHeight)
   if (r) save(LINES_KEY, String((lines.value = r.lines)))
 }
@@ -1680,8 +1698,10 @@ else if (server.connection.value) openDialog.value = true
           :rows="shownRows"
           :tick="galleryTick"
           :settings="cardSettings"
+          :display="popupDisplay"
           noun="row"
           @customize="setCard"
+          @display="setPopupDisplay"
           @go="(row) => (openRow = row)"
           @delete="deleteRow"
           @close="closeRow"
@@ -1694,7 +1714,9 @@ else if (server.connection.value) openDialog.value = true
           :settings="cardSettings"
           :scale="galleryZoom"
           :width="cardWidth"
+          :display="popupDisplay"
           @customize="setCard"
+          @display="setPopupDisplay"
         />
         <div v-if="!doc && serverKey" class="empty">
           <p class="lead"><span class="mono">{{ serverKey }}</span> is empty.</p>
