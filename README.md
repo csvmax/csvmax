@@ -79,7 +79,9 @@ diagram.
   A card whose title is empty shows "Row #N" (greyed) instead.
 - **Image-only gallery**: with a Main image, **Show only main image** in
   Customize cards makes each card its image alone, whole (no title, fields
-  or cover band; those are greyed in Customize cards, with a note), laid out
+  or cover band; fields and cover are greyed in Customize cards, with a note,
+  and Title stays as it is, marked "shown on hover": it is the card's hover
+  tip and the popup's title), laid out
   in justified rows as on Google Photos or Flickr: a card is as wide as its
   image's proportions make it, and each row is scaled to fill the width, so
   row heights vary a little around a target height that Card size sets (S,

@@ -27,7 +27,8 @@ const byField = computed(() => new Map(props.columns.map((c) => [c.field, c])))
 const label = (c) => c.title || `Column ${props.columns.indexOf(c) + 1}`
 const markdownColumns = computed(() => props.columns.filter(canBeMain))
 const imageColumns = computed(() => props.columns.filter(canBeImage))
-// Image-only cards: what doesn't show on them is greyed.
+// Image-only cards: what doesn't show on them is greyed. The title still works (the card's hover tip and the
+// popup's title), so it stays at full strength, marked "shown on hover".
 const only = computed(() => props.settings.only && !!props.settings.image)
 
 // Shown fields first, in their order, then the others in table order; the title column isn't listed.
@@ -113,8 +114,8 @@ function endDrag() {
   <div ref="root" class="customize" @keydown="onKeydown">
     <div class="panel" role="dialog" aria-label="Customize cards">
       <div class="head">Customize cards</div>
-      <label class="pick" :class="{ dim: only }" :title="only ? 'Cards show it on hover only; the card popup has it as its title' : ''">
-        <span>Title</span>
+      <label class="pick" :title="only ? 'Cards show it on hover only; the card popup has it as its title' : ''">
+        <span>Title<small v-if="only" class="hover-hint">shown on hover</small></span>
         <select :value="settings.title ?? ROW_TITLE" v-bind="NO_FILL" @change="emit('card', { title: $event.target.value })">
           <option :value="ROW_TITLE">Row number</option>
           <option v-for="c in columns" :key="c.field" :value="c.field">{{ label(c) }}</option>
@@ -154,7 +155,7 @@ function endDrag() {
       >
         <span class="check" :class="{ on: only }" />Show only main image
       </button>
-      <p v-if="only" class="only-note">Cards show only their image: the title (shown on hover), fields and image on top don’t show on cards. The popup still shows them.</p>
+      <p v-if="only" class="only-note">Cards show only their image: fields and image on top don’t show on cards, and the title shows on hover. The popup still shows them.</p>
       <div class="sep" />
       <div class="caption" :class="{ dim: only }">Fields on cards</div>
       <ul class="list" :class="{ dim: only }" :inert="only">
@@ -210,6 +211,7 @@ function endDrag() {
   font: inherit;
 }
 .pick select:disabled { opacity: 0.5; }
+.hover-hint { display: block; color: var(--muted-2); font-size: 11px; font-weight: 400; }
 .sep { height: 1px; margin: 6px 0; background: var(--line); }
 .caption { padding: 2px 14px 4px; color: var(--muted-2); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
 .list { margin: 0; padding: 0; list-style: none; max-height: min(360px, 50vh); overflow: auto; }
