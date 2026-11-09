@@ -1,16 +1,18 @@
 <script setup>
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
-import { OPS, opOf, isActive } from '../filter.js'
+import { OPS, opOf, isActive, needsAll, mixed as mixesJoins } from '../filter.js'
 import ComboBox from './ComboBox.vue'
 import { Icon } from '../icons.js'
 
 const props = defineProps({
   // [{ field, title, visible }], in table order.
   columns: { type: Array, default: () => [] },
-  // field → the column's distinct values, for suggestions in the value box.
+  // (field, chips) → the column's distinct values, for suggestions in the value box; with chips, its chips.
   values: { type: Function, default: () => [] },
+  // field → whether it is a multi-select Chips column, which gets the has / doesn't have conditions.
+  chips: { type: Function, default: () => false },
 })
-// [{ id, field, op, value, join }]; see filter.js.
+// [{ id, field, op, value, join }]; see filter.js. A join of 'all' shows as an "All of the above, and…" divider.
 const rules = defineModel('rules', { type: Array, required: true })
 
 // Suggestions offered at once; the rest are reached by typing.
@@ -28,32 +30,43 @@ const named = computed(() =>
   props.columns.map((c, i) => ({ ...c, name: (c.title || `Column ${i + 1}`) + (c.visible ? '' : ' (hidden)') }))
 )
 // Only worth explaining once both kinds of join are in play.
-const mixed = computed(() => {
-  const joins = new Set(rules.value.filter(isActive).slice(1).map((r) => r.join))
-  return joins.size > 1
-})
+const mixed = computed(() => mixesJoins(rules.value))
+// A divider only changes anything when there is an OR above it since the last one.
+const canDivide = computed(() => needsAll(rules.value))
+
+// The conditions for a rule: has / doesn't have only on multi-select Chips columns (or when already picked).
+const opsFor = (r) => OPS.filter((o) => !o.chips || o.value === r.op || props.chips(r.field))
+// Moved to a column without chips, has and doesn't have become contains and does not contain.
+const CHIPLESS = { has: 'contains', 'has-not': 'not-contains' }
 
 // The column values of the value box whose list is open; the list narrows them to what is typed.
 const pool = ref([])
-const suggest = (i) => (pool.value = props.values(rules.value[i].field))
+const suggest = (i) => (pool.value = props.values(rules.value[i].field, opOf(rules.value[i].op).chips === true))
 
 function set(i, patch) {
   rules.value = rules.value.map((r, j) => (j === i ? { ...r, ...patch } : r))
 }
 
-async function add() {
+function setField(i, field) {
+  const op = CHIPLESS[rules.value[i].op]
+  set(i, op && !props.chips(field) ? { field, op } : { field })
+}
+
+/** A new empty rule at the end: with the last one's join, or after a divider with all. */
+async function add(all = false) {
   const last = rules.value.at(-1)
   const first = props.columns.find((c) => c.visible) ?? props.columns[0]
-  rules.value = [
-    ...rules.value,
-    { id: nextId++, field: last?.field ?? first?.field, op: 'contains', value: '', join: last?.join ?? 'and' },
-  ]
+  const join = all ? 'all' : last?.join === 'or' ? 'or' : 'and'
+  rules.value = [...rules.value, { id: nextId++, field: last?.field ?? first?.field, op: 'contains', value: '', join }]
   await nextTick()
   root.value?.querySelector('.rule:last-child select')?.focus()
 }
 
+/** A rule's divider stays with the rule below it, unless that one starts its own. */
 function remove(i) {
-  rules.value = rules.value.filter((_, j) => j !== i)
+  const next = rules.value[i + 1]
+  const keep = rules.value[i].join === 'all' && next && next.join !== 'all'
+  rules.value = rules.value.filter((_, j) => j !== i).map((r) => (keep && r === next ? { ...r, join: 'all' } : r))
 }
 
 const clear = () => (rules.value = [])
@@ -99,52 +112,73 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
     </button>
     <div v-if="open" ref="panel" class="panel" role="dialog" aria-label="Filter rows" :style="{ left: `${shift}px` }">
       <div class="rules">
-        <div v-for="(r, i) in rules" :key="r.id" class="rule" :class="{ idle: !isActive(r) }">
-          <span v-if="i === 0" class="where">Where</span>
-          <div v-else class="join" role="radiogroup" aria-label="Combine with the filter above">
-            <button role="radio" :aria-checked="r.join !== 'or'" :class="{ on: r.join !== 'or' }" @click="set(i, { join: 'and' })">
-              AND
-            </button>
-            <button role="radio" :aria-checked="r.join === 'or'" :class="{ on: r.join === 'or' }" @click="set(i, { join: 'or' })">
-              OR
+        <template v-for="(r, i) in rules" :key="r.id">
+          <div v-if="i > 0 && r.join === 'all'" class="divider">
+            <span>All of the above, and…</span>
+            <button
+              class="remove"
+              title="Remove this divider: the filter below joins the one above with AND"
+              aria-label="Remove this divider"
+              @click="set(i, { join: 'and' })"
+            >
+              <span class="x" />
             </button>
           </div>
-          <span class="pick">
-            <select :value="r.field" aria-label="Column" @change="set(i, { field: $event.target.value })">
-              <option v-for="c in named" :key="c.field" :value="c.field">{{ c.name }}</option>
-            </select>
-            <Icon name="chevron-down" class="arrow" />
-          </span>
-          <span class="pick">
-            <select :value="r.op" aria-label="Condition" @change="set(i, { op: $event.target.value })">
-              <option v-for="o in OPS" :key="o.value" :value="o.value">{{ o.label }}</option>
-            </select>
-            <Icon name="chevron-down" class="arrow" />
-          </span>
-          <ComboBox
-            v-if="!opOf(r.op).unary"
-            :model-value="r.value"
-            :options="pool"
-            :limit="SUGGEST_LIMIT"
-            name="filter-value"
-            placeholder="Value"
-            aria-label="Value"
-            @open="suggest(i)"
-            @update:model-value="set(i, { value: $event })"
-            @pick="set(i, { value: $event })"
-          >
-            <template #arrow><Icon name="chevron-down" /></template>
-          </ComboBox>
-          <span v-else class="no-value" />
-          <button class="remove" title="Remove this filter" aria-label="Remove this filter" @click="remove(i)">
-            <span class="x" />
-          </button>
-        </div>
+          <div class="rule" :class="{ idle: !isActive(r) }">
+            <span v-if="i === 0 || r.join === 'all'" class="where">Where</span>
+            <div v-else class="join" role="radiogroup" aria-label="Combine with the filter above">
+              <button role="radio" :aria-checked="r.join !== 'or'" :class="{ on: r.join !== 'or' }" @click="set(i, { join: 'and' })">
+                AND
+              </button>
+              <button role="radio" :aria-checked="r.join === 'or'" :class="{ on: r.join === 'or' }" @click="set(i, { join: 'or' })">
+                OR
+              </button>
+            </div>
+            <span class="pick">
+              <select :value="r.field" aria-label="Column" @change="setField(i, $event.target.value)">
+                <option v-for="c in named" :key="c.field" :value="c.field">{{ c.name }}</option>
+              </select>
+              <Icon name="chevron-down" class="arrow" />
+            </span>
+            <span class="pick">
+              <select :value="r.op" aria-label="Condition" @change="set(i, { op: $event.target.value })">
+                <option v-for="o in opsFor(r)" :key="o.value" :value="o.value">{{ o.label }}</option>
+              </select>
+              <Icon name="chevron-down" class="arrow" />
+            </span>
+            <ComboBox
+              v-if="!opOf(r.op).unary"
+              :model-value="r.value"
+              :options="pool"
+              :limit="SUGGEST_LIMIT"
+              name="filter-value"
+              placeholder="Value"
+              aria-label="Value"
+              @open="suggest(i)"
+              @update:model-value="set(i, { value: $event })"
+              @pick="set(i, { value: $event })"
+            >
+              <template #arrow><Icon name="chevron-down" /></template>
+            </ComboBox>
+            <span v-else class="no-value" />
+            <button class="remove" title="Remove this filter" aria-label="Remove this filter" @click="remove(i)">
+              <span class="x" />
+            </button>
+          </div>
+        </template>
         <p v-if="!rules.length" class="none">No filters. Add one to show only the rows that match.</p>
       </div>
       <p v-if="mixed" class="hint">AND is applied before OR: a AND b OR c means (a AND b) OR c.</p>
       <div class="foot">
-        <button class="add" @click="add"><span class="plus" />Add filter</button>
+        <button class="add" @click="add()"><span class="plus" />Add filter</button>
+        <button
+          v-if="canDivide"
+          class="add"
+          title="Add a filter that every row shown has to pass, whatever the filters above it combine with OR"
+          @click="add(true)"
+        >
+          <span class="plus" />All of the above, and…
+        </button>
         <div class="spacer" />
         <button :disabled="!rules.length" @click="clear">Clear all</button>
       </div>
@@ -269,6 +303,19 @@ select:focus, .rule :deep(.combo input:focus) { outline: 1px solid var(--blue); 
   transform: rotate(45deg);
 }
 .x::after { transform: rotate(-45deg); }
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0;
+  padding-left: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.divider::after { content: ''; flex: 1; border-top: 1px solid var(--edge); order: 1; }
+.divider .remove { order: 2; width: 28px; height: 22px; color: var(--muted); }
+.divider .remove:hover { color: var(--ink); }
 .none, .hint { margin: 0; color: var(--muted); }
 .none { padding: 4px 2px; }
 .hint { padding: 0 14px 6px; font-size: 12px; }

@@ -2787,16 +2787,19 @@ function targetRows(row) {
   return selected.includes(row) ? [...new Set(selected)] : [row]
 }
 
+const multiChips = (field) => isChips(field) && settingsOf(field).multi
+
 /**
  * The filters that keep rows whose cell reads as this one, as filter.js compares them: its text exactly
- * ('is' ignores case; typed cells and formula results are compared as the text they show), 'is empty'
- * for a blank cell, and for a multi-select chips cell one 'contains' per chip (rows that have all of them).
+ * ('is' ignores case; typed cells and formula results are compared as the text they show, and a single-select
+ * chips cell as its one chip), 'is empty' for a blank cell, and for a multi-select chips cell one 'has' per
+ * chip (rows that have all of them, each as a whole chip).
  */
 function cellFilters(cell) {
   const field = cell.column.getField()
   const text = String(cell.getValue() ?? '')
   if (!text.trim()) return [{ field, op: 'empty', value: '' }]
-  if (isChips(field) && settingsOf(field).multi) return chipParts(text, true).map((value) => ({ field, op: 'contains', value }))
+  if (multiChips(field)) return chipParts(text, true).map((value) => ({ field, op: 'has', value }))
   return [{ field, op: 'is', value: text }]
 }
 
@@ -4387,8 +4390,10 @@ defineExpose({
   clearSort: () => table?.clearSort(),
   setColumnVisible,
   showAllColumns,
-  /** A column's distinct non-empty values in natural order, for filter suggestions. */
-  columnValues: (field) => (table && ready ? columnValues(table, field).map(([value]) => value) : []),
+  /** A column's distinct non-empty values in natural order, for filter suggestions; with chips, a multi-select column's chips. */
+  columnValues: (field, chips = false) => (table && ready ? columnValues(table, field, chips && multiChips(field)).map(([value]) => value) : []),
+  /** Whether a column is a multi-select Chips column, whose filters can test for one chip. */
+  multiChips: (field) => multiChips(field),
   /**
    * Forget field types (formula columns too), hidden, sized, frozen and summarized columns and the sort,
    * for a newly opened file, or take on the view it came with. Takes effect on the next build.

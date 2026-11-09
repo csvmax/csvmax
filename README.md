@@ -480,14 +480,24 @@ diagram.
 - **Filter** by column: add as many conditions as you like (contains, is,
   starts with, greater than, is empty and so on; case-insensitive, numbers
   compared as numbers, typed columns by their values), each joined to the one above with AND or OR. AND binds
-  tighter, so a AND b OR c is (a AND b) OR c. The value box suggests the
-  column's values. Works together with the quick filter, and resets when
+  tighter, so a AND b OR c is (a AND b) OR c. Multi-select Chips columns also
+  have **has** and **doesn't have**, which match one whole chip of the cell's
+  list (any case): "has high" keeps `high, ux` but not `highest`; their value
+  box suggests the column's chips, the other conditions' the column's values.
+  With an OR among the filters, **All of the above, and…** (at the bottom of
+  the menu) adds a filter under a divider of that name: every row shown has to
+  pass it as well as the filters above, so "Status is Open OR Status is
+  Blocked", then the divider and "Owner is Ann", is (Open OR Blocked) AND Ann.
+  The divider's × turns it back into a plain AND; removing the filter under it
+  moves the divider to the next one. Works together with the quick filter, and resets when
   another file is opened. **Filter this value**, in a cell's right-click menu
-  (one cell, not a range), adds "column is the cell's text" with AND to the
-  filters already there: "is empty" for a blank cell, one "contains" per chip
-  for a multi-select Chips cell (rows with all of them), and typed and formula
-  cells by the text they show. A filter that is already there isn't added
-  twice. Like other filter changes it isn't undone with ⌘Z.
+  (one cell, not a range), adds "column is the cell's text" with AND to every
+  filter already there (after an All of the above, and… divider when there is
+  an OR since the last one): "is empty" for a blank cell, one "has" per chip
+  for a multi-select Chips cell (rows with all of them; a single-select one
+  uses "is", its one chip), and typed and formula cells by the text they show.
+  A filter that already applies to every row shown isn't added twice. Like
+  other filter changes it isn't undone with ⌘Z.
 - **SQL reports**: saved queries over the file with
   [AlaSQL](https://alasql.org). The SQL reports dropdown lists them by title;
   clicking one opens the SQL popup with its query and runs it. "New report"
@@ -593,7 +603,8 @@ diagram.
   (`quickFilter`, `filters`, `sort`, `hidden`, `frozen`, `widths`, `types`,
   `summaries`, `dismissedSuggestions`, `reports`, `gallery`, `tab`…); column
   settings are keyed by column name, column filters by position counting from
-  0. Values are checked like a saved view: anything it can't use is dropped,
+  0 (each with `op`, `value` and `join`: `and`, `or`, or `all` for an All of
+  the above, and… divider above it, which older versions read as `and`). Values are checked like a saved view: anything it can't use is dropped,
   unknown keys are ignored, and front matter that can't be read, or holds
   nothing of csvhaus, is ignored with a note while the CSV opens as usual. The
   CSV text stays the document: the Text tab shows CSV and YAML sub-tabs for a

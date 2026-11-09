@@ -22,6 +22,7 @@ import { samplesOf } from './prompts.js'
 import { theme, toggleTheme } from './theme.js'
 import { columnType, columnTypes } from './types.js'
 import { isSummary } from './summary.js'
+import { needsAll, everywhere } from './filter.js'
 import { splitFrontMatter, toMeta, fromMeta, readYaml, writeCsvy } from './csvy.js'
 import * as server from './server.js'
 import { Icon } from './icons.js'
@@ -898,14 +899,17 @@ function showGridNote(text) {
   gridNoteTimer = setTimeout(() => (gridNote.value = ''), 4000)
 }
 
-// The cell menu's Filter this value: its rules join the filters with AND, unless the same one is there already.
-// Like the Filter menu's edits, not a step in the table's history.
+// The cell menu's Filter this value: its rules join every filter already there with AND (after an "All of the
+// above, and…" divider when there is an OR since the last one), unless the same one already applies to every row
+// shown. Like the Filter menu's edits, not a step in the table's history.
 let cellRuleId = 0
 function addCellFilters(list) {
   const same = (a, b) => a.field === b.field && a.op === b.op && a.value.toLowerCase() === b.value.toLowerCase()
-  const fresh = list.filter((r) => !rules.value.some((x) => same(x, r)))
+  const binding = everywhere(rules.value)
+  const fresh = list.filter((r) => !binding.some((x) => same(x, r)))
   if (!fresh.length) return showGridNote('Already filtered by this value')
-  rules.value = [...rules.value, ...fresh.map((r) => ({ ...r, id: `cell-${cellRuleId++}`, join: 'and' }))]
+  const first = needsAll(rules.value) ? 'all' : 'and'
+  rules.value = [...rules.value, ...fresh.map((r, i) => ({ ...r, id: `cell-${cellRuleId++}`, join: i ? 'and' : first }))]
 }
 let saving = null
 
@@ -1479,7 +1483,12 @@ else if (server.connection.value) openDialog.value = true
         </Teleport>
         <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('filter')">
           <div class="tb" :class="{ 'in-menu': moved.has('filter') }">
-            <FilterMenu v-model:rules="rules" :columns="columns" :values="(field) => table.columnValues(field)" />
+            <FilterMenu
+              v-model:rules="rules"
+              :columns="columns"
+              :values="(field, chips) => table.columnValues(field, chips)"
+              :chips="(field) => table.multiChips(field)"
+            />
           </div>
         </Teleport>
         <template v-if="!inGallery">
