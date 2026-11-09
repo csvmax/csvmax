@@ -152,6 +152,8 @@ Remove an item when it is fixed; add new ones as they come up.
   cards) are steps in the table's history, so a ⌘Z in the table can undo
   one of them rather than an edit; the other Customize cards settings
   (fields, covers, image-only, Card size) aren't in the history.
+- Gallery view is turned off only from the Table tab's "⋯ More" (the Gallery
+  tab's "⋯ More" doesn't have it).
 - Customize popup lists Long text columns as main content too, as Customize
   cards does.
 - Main content: Comark's components syntax (`::name`, `:name[…]{…}`) and

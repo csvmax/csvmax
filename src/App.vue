@@ -389,8 +389,8 @@ const cardSettings = computed(() => {
 })
 function setGallery(on) {
   gallery.value = { ...gallery.value, on }
-  if (on) showTab('gallery')
-  else if (tab.value === 'gallery') showTab('table')
+  // On, it only adds the Gallery tab; off, the Gallery tab goes, so the Table shows instead.
+  if (!on && tab.value === 'gallery') showTab('table')
 }
 const updateGallery = (patch) => (gallery.value = { ...gallery.value, ...patch })
 /**

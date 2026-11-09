@@ -42,7 +42,8 @@ diagram.
   into view. The sort is remembered for the
   open file and resets when another is opened.
 - **Gallery view**: tick "Gallery view" in the "⋯ More" menu (per file, off
-  to start with) and a Gallery tab appears next to Table and Text. Each row the
+  to start with) and a Gallery tab appears next to Table and Text (you stay in
+  the Table, the menu open). Each row the
   filters pass is a card, in the order shown, with a chosen column as its
   title (the first visible one to start with) and the fields under it as the
   table shows them: chips, typed formats, rendered Markdown, links, formula
