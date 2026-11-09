@@ -3695,6 +3695,9 @@ function applyScale(scale, previous) {
     if (!titles.has(col.getField())) continue
     c.setMinWidth(Math.round(MIN_WIDTH * scale))
     c.maxInitialWidth = Math.round(MAX_WIDTH * scale)
+    // Hidden since the build, so never measured: scaling no width gave it the minimum, and
+    // showing it only measures a column with none.
+    if (c.width == null) continue
     // Not rounded: rounding at every step would shrink tight columns until they clip.
     const width = c.getWidth() * ratio
     // setWidthActual leaves a column auto-sized, so a rename can still refit it.
