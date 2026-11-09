@@ -3,6 +3,9 @@ import { ref, shallowRef, computed, watch, nextTick, onMounted, onUnmounted } fr
 import { Icon } from '../icons.js'
 import { NO_FILL } from '../pickers.js'
 import { Reader, loadReader } from '../reader.js'
+import { connection, listFiles, readFile, writeFile, pickPath, pathKey, keyProblem, isMarkdownKey } from '../server.js'
+import PathPreview from './PathPreview.vue'
+import MainImage from './MainImage.vue'
 
 // The rich reader (ComarkReader) is fetched with the first popup that has Markdown; until then Markdown
 // fields show as their cells do.
@@ -21,13 +24,18 @@ const ComarkReader = shallowRef(Reader)
 // Delete card, at the bottom, deletes the row (one ⌘Z); GalleryView then
 // shows the next card. App opens a table row in it too (noun 'row'): the same
 // popup, stepping through the table's rows, titled "Row #N" without a Gallery.
+// A Server path field picks its path in the path picker and shows the file under its chip (PathPreview). A
+// Server path column to Markdown files as the main content shows the file it names: Edit edits that file, and
+// Done writes it to the server once, after checking it wasn't changed there meanwhile (else asking: reload
+// theirs, overwrite, or save mine as a copy, which the cell then names). A main image (Customize cards) tops the
+// fields sidebar, or without main content has a sidebar of its own; a click opens it full size.
 const props = defineProps({
   api: { type: Object, required: true },
   // The row open (Tabulator's internal one), and the rows the gallery shows, in order.
   row: { type: Object, required: true },
   rows: { type: Array, required: true },
   tick: { type: Number, default: 0 },
-  // { title, fields, main } as columns' fields; see GalleryView.
+  // { title, fields, main, image } as columns' fields; see GalleryView.
   settings: { type: Object, required: true },
   // What the rows are called in the header and footer: 'card' in the Gallery, 'row' from the table.
   noun: { type: String, default: 'card' },
@@ -58,11 +66,124 @@ const fields = computed(() => {
     })
 })
 watch(
-  () => columns.value.some((c) => c.kind === 'markdown'),
+  () => columns.value.some((c) => c.kind === 'markdown' || c.kind === 'serverpath'),
   (md) => md && !ComarkReader.value && loadReader().then((r) => (ComarkReader.value = r), () => {}),
   { immediate: true }
 )
 const mainText = computed(() => (props.tick, main.value ? props.api.text(props.row, main.value.field) : ''))
+const image = computed(() => columns.value.find((c) => c.field === props.settings.image) ?? null)
+const imageText = computed(() => (props.tick, image.value ? props.api.text(props.row, image.value.field) : ''))
+// An image open full size over the popup (its address), or ''.
+const full = ref('')
+
+// --- The main content as a server file -------------------------------------
+const mainIsFile = computed(() => main.value?.kind === 'serverpath')
+const mainKey = computed(() => (mainIsFile.value ? pathKey(mainText.value) : ''))
+// The file the main content names: { key, state, text, entry, error }. state: 'none' (no path), 'notmd' (a path
+// not ending in .md, never read), 'offline', 'loading', 'ok', 'missing' or 'error'; entry its { size, uploaded } as read (null while missing), which the
+// check before a save compares with the server's.
+const file = ref(null)
+let fileRun = 0
+async function loadFile() {
+  const n = ++fileRun
+  const key = mainKey.value
+  const set = (f) => n === fileRun && (file.value = { key, text: '', entry: null, error: '', ...f })
+  if (!mainIsFile.value) return (file.value = null)
+  if (!key) return set({ state: 'none' })
+  if (!isMarkdownKey(key)) return set({ state: 'notmd' })
+  if (!connection.value) return set({ state: 'offline' })
+  set({ state: 'loading' })
+  try {
+    // The list first: the text read after it is never older than the entry.
+    const entry = (await listFiles()).find((f) => f.key === key) ?? null
+    if (!entry) return set({ state: 'missing' })
+    set({ state: 'ok', entry, text: await readFile(key) })
+  } catch (e) {
+    set({ state: e.status === 404 ? 'missing' : 'error', error: e.message })
+  }
+}
+watch([mainKey, mainIsFile, connection], loadFile, { immediate: true })
+// While the file is edited: why the last save failed, a save under way, and the server's newer entry when it
+// changed there too ({ entry, copy: the copy's path while saving mine as a copy, or null }).
+const fileError = ref('')
+const fileSaving = ref(false)
+const fileConflict = ref(null)
+const editingFile = computed(() => mainIsFile.value && editing.value === main.value.field)
+
+/** Done on the file: write it if it changed, unless the server's copy changed since it was read (then ask). */
+async function saveFile(force = false) {
+  const f = file.value
+  if (!f || fileSaving.value) return
+  fileError.value = ''
+  if (f.entry && draft.value === f.text) return closeFile()
+  fileSaving.value = true
+  try {
+    if (!force) {
+      const entry = (await listFiles()).find((x) => x.key === f.key) ?? null
+      const same = f.entry ? entry?.size === f.entry.size && entry?.uploaded === f.entry.uploaded : !entry
+      if (!same) return void (fileConflict.value = { entry, copy: null })
+    }
+    const info = await writeFile(f.key, draft.value)
+    file.value = { ...f, state: 'ok', text: draft.value, entry: info, error: '' }
+    fileConflict.value = null
+    closeFile()
+  } catch (e) {
+    fileError.value = `Not saved: ${e.message}.`
+  } finally {
+    fileSaving.value = false
+  }
+}
+/** Leave the file's editor (saved, or given up), back to where the reader was. */
+function closeFile() {
+  const t = textBox.value
+  if (t) mainPlace = { row: editRow, field: main.value.field, start: t.selectionStart, end: t.selectionEnd, scroll: t.scrollTop }
+  editing.value = null
+  fileError.value = ''
+  fileConflict.value = null
+  nextTick(() => reader.value && (reader.value.scrollTop = readerTop))
+  refocus()
+}
+async function reloadTheirs() {
+  await loadFile()
+  closeFile()
+}
+function startCopy() {
+  const [, dir = '', base = '', ext = ''] = file.value.key.match(/^(?:(.*)\/)?(.*?)(\.[^./]*)?$/) ?? []
+  fileConflict.value = { ...fileConflict.value, copy: `${dir ? `${dir}/` : ''}${base} copy${ext || '.md'}` }
+}
+/** Save mine as a copy: my text goes to a new file, and the cell names it from now on (one ⌘Z in the table). */
+async function saveCopy() {
+  const key = pathKey(fileConflict.value.copy)
+  fileError.value = keyProblem(key)
+  if (fileError.value) return
+  fileSaving.value = true
+  try {
+    if ((await listFiles()).some((f) => f.key === key)) return void (fileError.value = `${key} already exists. Pick another name.`)
+    const info = await writeFile(key, draft.value)
+    file.value = { key, state: 'ok', text: draft.value, entry: info, error: '' }
+    props.api.edit(editRow, main.value.field, key)
+    closeFile()
+  } catch (e) {
+    fileError.value = `Not saved: ${e.message}.`
+  } finally {
+    fileSaving.value = false
+  }
+}
+/** Before leaving the card or the popup with the file edited and not saved: ask. */
+const leaveFile = () =>
+  !editingFile.value || draft.value === file.value?.text || confirm(`Discard your changes to ${file.value.key}? They aren’t saved to the server.`)
+function close() {
+  if (leaveFile()) emit('close')
+}
+
+/** A Server path field (or the main content's path): picked in the path picker, then written as a table edit. */
+async function pickFor(c) {
+  const row = props.row
+  const start = props.api.text(row, c.field)
+  const text = await pickPath(start, c.pick)
+  if (text !== null && text !== start) props.api.edit(row, c.field, text)
+  refocus()
+}
 // Where the main content's source was left: Edit on the same card goes back to that caret and scroll.
 let mainPlace = null
 const reader = ref(null)
@@ -89,6 +210,7 @@ async function startEdit(c, e) {
   // A link opens itself, and a <details> section's summary opens the section (click or Enter).
   if (e?.target.closest?.('a[href], summary')) return
   if (e?.type === 'keydown') e.preventDefault()
+  if (c.kind === 'serverpath' && c !== main.value) return pickFor(c)
   editing.value = c.field
   editRow = props.row
   cancelled = false
@@ -105,7 +227,7 @@ async function startEdit(c, e) {
     slot.replaceChildren(editor.input)
     editor.focus()
   } else {
-    draft.value = props.api.text(editRow, c.field)
+    draft.value = c === main.value && mainIsFile.value ? file.value?.text ?? '' : props.api.text(editRow, c.field)
     await nextTick()
     const t = textBox.value
     if (!t) return
@@ -124,6 +246,8 @@ async function startEdit(c, e) {
 
 function finish(field, text) {
   if (editing.value !== field) return
+  // The main content's file is written by Done (⌘Enter) only; Esc gives up.
+  if (field === main.value?.field && mainIsFile.value) return text === null ? closeFile() : saveFile()
   const row = editRow
   if (field === main.value?.field && textBox.value) {
     const t = textBox.value
@@ -168,6 +292,8 @@ function onTextKey(e, c) {
   }
 }
 function onTextBlur(c) {
+  // The file stays in its editor until Done or Esc: nothing is written on the way.
+  if (c === main.value && mainIsFile.value) return
   if (!cancelled) finish(c.field, draft.value)
 }
 /** A field's text box as tall as its text, borders included, so it never scrolls inside (the main content's fills the reader instead). */
@@ -183,15 +309,22 @@ function fit() {
 
 function go(step) {
   const next = props.rows[index.value + step]
-  if (index.value >= 0 && next) emit('go', next)
+  if (index.value >= 0 && next && leaveFile()) emit('go', next)
 }
 
 function onKey(e) {
   if (e.defaultPrevented) return
-  if (e.target.closest?.('input, textarea, select, [contenteditable]')) return
+  if (full.value) {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      full.value = ''
+    }
+    return
+  }
+  if (e.target.closest?.('input, textarea, select, [contenteditable], dialog')) return
   if (e.key === 'Escape') {
     e.preventDefault()
-    emit('close')
+    close()
   } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
     if (e.metaKey || e.ctrlKey || e.altKey) return
     e.preventDefault()
@@ -204,6 +337,9 @@ watch(
   () => props.row,
   () => {
     editing.value = null
+    fileError.value = ''
+    fileConflict.value = null
+    full.value = ''
     for (const el of dialog.value?.querySelectorAll('.content, .reader-body, .fields') ?? []) el.scrollTo(0, 0)
   }
 )
@@ -226,11 +362,11 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
 
 <template>
   <Teleport to="body">
-    <div class="card-popup-backdrop" @mousedown.self="emit('close')">
+    <div class="card-popup-backdrop" @mousedown.self="close">
       <div
         ref="dialog"
         class="card-popup"
-        :class="{ reader: !!main }"
+        :class="{ reader: !!main, 'with-image': !main && !!image }"
         role="dialog"
         aria-modal="true"
         :aria-label="heading || Noun"
@@ -241,23 +377,64 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
           <span class="pos">{{ index >= 0 ? `${(index + 1).toLocaleString()} of ${rows.length.toLocaleString()}` : 'Not shown by the filters' }}</span>
           <button class="nav" :title="`Previous ${noun} (←)`" :aria-label="`Previous ${noun}`" :disabled="index <= 0" @click="go(-1)"><Icon name="chevron-left" /></button>
           <button class="nav" :title="`Next ${noun} (→)`" :aria-label="`Next ${noun}`" :disabled="index < 0 || index >= rows.length - 1" @click="go(1)"><Icon name="chevron-right" /></button>
-          <button class="close" title="Close (Esc)" aria-label="Close" @click="emit('close')"><span class="x" /></button>
+          <button class="close" title="Close (Esc)" aria-label="Close" @click="close"><span class="x" /></button>
         </header>
         <div class="content">
           <div class="page">
+          <aside v-if="!main && image" class="image-side">
+            <MainImage :kind="image.kind" :value="imageText" @open="(src) => (full = src)" />
+          </aside>
           <section v-if="main" class="main">
             <div class="main-bar">
               <span class="label">{{ main.title }}</span>
               <button
+                v-if="mainIsFile"
+                class="file-path mono"
+                :title="mainKey ? `${mainKey} — pick another file` : 'Pick a Markdown file'"
+                :disabled="editing === main.field"
+                @click="pickFor(main)"
+              >
+                {{ mainKey || 'Pick a file…' }}
+              </button>
+              <button
                 v-if="editing === main.field"
                 class="edit on"
-                title="Save (⌘Enter)"
+                title="Save"
+                :disabled="fileSaving"
                 @mousedown.prevent
                 @click="finish(main.field, draft)"
               >
-                Done
+                {{ fileSaving ? 'Saving…' : 'Done' }}
               </button>
-              <button v-else class="edit" :title="main.kind === 'markdown' ? 'Edit the Markdown source' : 'Edit the text'" @click="startEdit(main)">Edit</button>
+              <button
+                v-else
+                class="edit"
+                :title="mainIsFile ? 'Edit the Markdown file; Done saves it to the server' : main.kind === 'markdown' ? 'Edit the Markdown source' : 'Edit the text'"
+                :disabled="mainIsFile && !['ok', 'missing'].includes(file?.state)"
+                @click="startEdit(main)"
+              >
+                Edit
+              </button>
+            </div>
+            <div v-if="editingFile && (fileError || fileConflict)" class="file-note" role="alert">
+              <template v-if="fileConflict">
+                <p>
+                  <span class="mono">{{ file.key }}</span>
+                  {{ fileConflict.entry ? 'was saved from somewhere else since it was read here.' : 'is gone from the server since it was read here.' }}
+                  Your text is still here.
+                </p>
+                <div v-if="fileConflict.copy !== null" class="copy">
+                  <input v-model="fileConflict.copy" v-bind="NO_FILL" name="file-copy" class="mono" aria-label="Path of the copy" spellcheck="false" @keydown.enter.prevent="saveCopy" />
+                  <button :disabled="fileSaving" @click="fileConflict.copy = null">Back</button>
+                  <button class="primary" :disabled="fileSaving" @click="saveCopy">Save copy</button>
+                </div>
+                <div v-else class="choices">
+                  <button :disabled="fileSaving" @click="reloadTheirs">Reload theirs (discard my edits)</button>
+                  <button :disabled="fileSaving" @click="saveFile(true)">Overwrite with mine</button>
+                  <button class="primary" :disabled="fileSaving" @click="startCopy">Save mine as a copy…</button>
+                </div>
+              </template>
+              <p v-if="fileError" class="bad"><span class="dot" />{{ fileError }}</p>
             </div>
             <textarea
               v-if="editing === main.field"
@@ -266,21 +443,39 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
               id="card-main"
               name="card-main"
               class="source"
-              :class="{ mono: main.kind === 'markdown' }"
+              :class="{ mono: main.kind === 'markdown' || mainIsFile }"
               spellcheck="false"
               v-bind="NO_FILL"
-              :aria-label="main.kind === 'markdown' ? `${main.title} (Markdown)` : main.title"
+              :aria-label="main.kind === 'markdown' || mainIsFile ? `${main.title} (Markdown)` : main.title"
               @keydown="onTextKey($event, main)"
               @blur="onTextBlur(main)"
             />
             <!-- Kept while editing, so Done comes back to where the reader was. -->
             <div v-show="editing !== main.field" ref="reader" class="reader-body">
-              <div v-if="main.kind !== 'markdown' && mainText" class="plain-main">{{ mainText }}</div>
+              <template v-if="mainIsFile">
+                <p v-if="file?.state === 'none'" class="reader-empty">No file picked. <button class="link" @click="pickFor(main)">Pick a Markdown file</button></p>
+                <p v-else-if="file?.state === 'notmd'" class="reader-empty">
+                  <span class="mono">{{ file.key }}</span> isn’t a Markdown file: only a path ending in .md shows here.
+                  <button class="link" @click="pickFor(main)">Pick a Markdown file</button>
+                </p>
+                <p v-else-if="file?.state === 'offline'" class="reader-empty">Connect to your server to read <span class="mono">{{ file.key }}</span>.</p>
+                <p v-else-if="file?.state === 'loading'" class="reader-empty">Loading <span class="mono">{{ file.key }}</span>…</p>
+                <p v-else-if="file?.state === 'missing'" class="flag">
+                  <span class="dot" />Missing: <span class="mono">{{ file.key }}</span> isn’t on the server.
+                  <button class="link" @click="startEdit(main)">Write it</button>
+                </p>
+                <p v-else-if="file?.state === 'error'" class="flag"><span class="dot" />Couldn’t read {{ file.key }}: {{ file.error }}.</p>
+                <component :is="ComarkReader" v-else-if="file?.text && ComarkReader" :source="file.text" />
+                <p v-else class="reader-empty">Nothing written yet. <button class="link" @click="startEdit(main)">Write it</button></p>
+              </template>
+              <div v-else-if="main.kind !== 'markdown' && mainText" class="plain-main">{{ mainText }}</div>
               <component :is="ComarkReader" v-else-if="mainText && ComarkReader" :source="mainText" />
               <p v-else class="reader-empty">Nothing written yet. <button class="link" @click="startEdit(main)">Write it</button></p>
             </div>
           </section>
-          <dl class="fields">
+          <div class="fields">
+          <MainImage v-if="main && image" class="top-image" :kind="image.kind" :value="imageText" @open="(src) => (full = src)" />
+          <dl>
             <div v-for="c in fields" :key="c.field" class="field" :class="{ editing: editing === c.field, readonly: c.kind === 'formula' }">
               <dt>
                 <span v-if="c.kind === 'formula'" class="formula-mark" title="Formula column">ƒ</span>{{ c.title || 'Untitled' }}
@@ -320,11 +515,17 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
                   </component>
                   <div v-else-if="c.node" v-node="c.node" />
                   <span v-else class="empty">—</span>
+                  <!-- Not the main image's own field: the image is on top already. -->
+                  <PathPreview v-if="c.kind === 'serverpath' && c.text.trim() && c.field !== image?.field" :path="c.text" :pick="c.pick" @open="(src) => (full = src)" />
                 </div>
               </dd>
             </div>
           </dl>
           </div>
+          </div>
+        </div>
+        <div v-if="full" class="full-image" title="Close (Esc)" @click="full = ''">
+          <img :src="full" alt="" referrerpolicy="no-referrer" />
         </div>
         <footer>
           <button class="delete" :title="noun === 'card' ? `Delete this card's row (⌘Z to undo)` : 'Delete this row (⌘Z to undo)'" @click="emit('delete', row)">Delete {{ noun }}</button>
@@ -362,6 +563,56 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
   outline: none;
 }
 .card-popup.reader { width: min(1180px, 100%); height: min(820px, 100%); }
+.card-popup.with-image { width: min(980px, 100%); }
+/* Without main content, the main image in a sidebar of its own on the left; with it, on top of the fields. */
+.image-side {
+  flex: 0 0 340px;
+  min-width: 0;
+  padding: 16px 20px;
+  border-right: 1px solid var(--line);
+  background: var(--bg);
+}
+.top-image { margin: 8px 0 4px; }
+.fields dl { margin: 0; }
+/* An image open full size over the popup; a click or Esc closes it. */
+.full-image {
+  position: fixed;
+  inset: 0;
+  z-index: 9100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: color-mix(in srgb, #000 78%, transparent);
+  cursor: zoom-out;
+}
+.full-image img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.file-path {
+  flex: 1;
+  min-width: 0;
+  margin: 0 12px;
+  padding: 2px 6px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--muted-2);
+  font-size: 12px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-path:hover:not(:disabled) { border-color: var(--line); color: var(--ink); }
+.file-note { flex: none; display: flex; flex-direction: column; gap: 8px; margin: 0 24px 10px; padding: 10px 12px; border: 1px solid var(--edge); border-left: 4px solid var(--red); background: var(--bg); font-size: 13px; }
+.file-note p { margin: 0; }
+.file-note .choices, .file-note .copy { display: flex; flex-wrap: wrap; gap: 8px; }
+.file-note .copy input { flex: 1; min-width: 200px; padding: 4px 8px; border: 1px solid var(--edge); border-radius: 0; background: var(--surface); color: var(--ink); }
+.file-note button { padding: 4px 12px; border: 1px solid var(--edge); background: transparent; white-space: nowrap; }
+.file-note button:hover:not(:disabled) { background: var(--hover); }
+.file-note button.primary { font-weight: 600; background: var(--fill); border-color: var(--fill); color: var(--fill-ink); }
+.file-note button:disabled, .edit:disabled { opacity: 0.6; cursor: default; }
+.bad, .flag { display: flex; align-items: baseline; gap: 8px; margin: 0; color: color-mix(in srgb, var(--red) 80%, var(--ink)); }
+.flag { flex-wrap: wrap; }
+.dot { flex: none; width: 9px; height: 9px; background: var(--red); }
 header {
   flex: none;
   display: flex;
@@ -533,6 +784,7 @@ footer { flex: none; display: flex; padding: 8px 14px; border-top: 1px solid var
   .reader .page { height: auto; }
   .reader :is(.fields, .reader-body) { flex: none; overflow: visible; }
   .reader .fields { border-left: none; border-top: 1px solid var(--line); }
+  .image-side { flex: none; border-right: none; border-bottom: 1px solid var(--line); }
   .main { flex: none; }
   .source { flex: none; height: max(60vh, 240px); }
   .card-popup.reader { height: auto; }

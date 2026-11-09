@@ -1,6 +1,7 @@
 <script setup>
 import { ref, shallowRef, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import CardPopup from './CardPopup.vue'
+import MainImage from './MainImage.vue'
 import { pointerDrag } from '../drag.js'
 
 // The Gallery tab: one card per row the filters pass, in the order shown, with
@@ -16,7 +17,8 @@ const props = defineProps({
   api: { type: Object, required: true },
   // Bumped whenever the rows or how they show changed: the cards are read again.
   tick: { type: Number, default: 0 },
-  // { title, fields, main } as App works them out: column fields, title the card's title, main a Markdown column or null.
+  // { title, fields, main, image, cover } as App works them out: column fields, title the card's title, main a
+  // Markdown column or null, image the main image's column or null, cover whether cards show it on top.
   settings: { type: Object, required: true },
   // Text size, shared with the table (1 is 100%): card text, height and width follow it.
   scale: { type: Number, default: 1 },
@@ -35,6 +37,8 @@ const PART_GAP = 10
 const PAD_TOP = 12
 const PAD_BOTTOM = 14
 const GRID_GAP = 14
+// The main image on top of a card (Show main image on cards), as tall at 100%.
+const COVER = 120
 const PAD = 20
 // Rows of cards drawn above and below the ones in view.
 const OVERSCAN = 2
@@ -55,6 +59,12 @@ const note = ref('')
 const rows = computed(() => (props.tick, props.api.rows()))
 const sorted = computed(() => (props.tick, props.api.sorted()))
 const titles = computed(() => (props.tick, new Map(props.api.columns().map((c) => [c.field, c.title]))))
+// The main image's column kind ('url' or 'serverpath') when cards show it on top, else null.
+const coverKind = computed(() => {
+  props.tick
+  const { image, cover } = props.settings
+  return image && cover ? props.api.columns().find((c) => c.field === image)?.kind ?? null : null
+})
 
 // Text columns whose values often run past a line get 3; average characters a line of card text holds.
 const SAMPLE = 200
@@ -89,7 +99,8 @@ const cardHeight = computed(() => {
   const s = props.scale
   let fields = 0
   for (const lines of fieldLines.value.values()) fields += PART_GAP + LABEL_LINE + LABEL_GAP + lines * LINE
-  return Math.ceil(2 + s * (PAD_TOP + PAD_BOTTOM + TITLE_LINES * TITLE_LINE + fields))
+  const cover = coverKind.value ? COVER - PAD_TOP + PART_GAP : 0
+  return Math.ceil(2 + s * (PAD_TOP + PAD_BOTTOM + TITLE_LINES * TITLE_LINE + fields + cover))
 })
 const gap = computed(() => Math.round(GRID_GAP * props.scale))
 const columns = computed(() => {
@@ -395,6 +406,14 @@ const bindRow = (row) => (el) => el && (el.__row = row)
           @contextmenu="onContextMenu($event, card.row)"
           @keydown.enter.self="open = card.row"
         >
+          <MainImage
+            v-if="coverKind"
+            class="card-cover"
+            :kind="coverKind"
+            :value="api.text(card.row, settings.image)"
+            mode="cover"
+            lazy
+          />
           <div v-if="card.title" v-node="card.title" class="card-title" />
           <div v-else class="card-title untitled">Untitled</div>
           <div v-for="f in card.fields" :key="f.field" class="card-field">
@@ -492,6 +511,13 @@ const bindRow = (row) => (el) => el && (el.__row = row)
 }
 .card-title.untitled { color: var(--muted); font-weight: 400; font-style: italic; }
 .card-field { flex: none; min-width: 0; }
+/* The main image on top (GalleryView's COVER), from edge to edge. */
+.card-cover {
+  flex: none;
+  height: calc(120px * var(--s));
+  margin: calc(-12px * var(--s)) calc(-14px * var(--s)) 0;
+  overflow: hidden;
+}
 .card-label {
   height: calc(16px * var(--s));
   margin-bottom: calc(2px * var(--s));

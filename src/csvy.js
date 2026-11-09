@@ -44,9 +44,18 @@ export function toMeta({ filter = '', rules = [], columns: c = {}, reports = [],
     // SQL reports, in the order the menu lists them.
     reports: reports.map(({ title, query }) => ({ title, query })),
     // Gallery view: on or off, the cards' title column, the fields they show in order (null: every
-    // visible column), the Markdown column an opened card shows as its main content, and the cards' width:
-    // small, medium or large.
-    gallery: { enabled: !!g?.on, title: g?.title ?? null, fields: g?.fields ?? null, mainContent: g?.main ?? null, cardSize: g?.size ?? 'medium' },
+    // visible column), the Markdown column (or Server path one) an opened card shows as its main content, the URL
+    // or Server path column of images it shows as its main image, whether cards show that image on top, and
+    // the cards' width: small, medium or large.
+    gallery: {
+      enabled: !!g?.on,
+      title: g?.title ?? null,
+      fields: g?.fields ?? null,
+      mainContent: g?.main ?? null,
+      mainImage: g?.image ?? null,
+      showImageOnCards: !!g?.cover,
+      cardSize: g?.size ?? 'medium',
+    },
     // The tab last used on the file: table, gallery or text.
     tab,
   }
@@ -66,7 +75,15 @@ export function fromMeta(m) {
       filter: m.quickFilter,
       reports: list(m.reports),
       gallery: isMap(m.gallery)
-        ? { on: m.gallery.enabled, title: m.gallery.title, fields: m.gallery.fields, main: m.gallery.mainContent, size: m.gallery.cardSize }
+        ? {
+            on: m.gallery.enabled,
+            title: m.gallery.title,
+            fields: m.gallery.fields,
+            main: m.gallery.mainContent,
+            image: m.gallery.mainImage,
+            cover: m.gallery.showImageOnCards,
+            size: m.gallery.cardSize,
+          }
         : null,
       tab: m.tab,
       rules: list(m.filters),

@@ -3,7 +3,7 @@ import { ref, computed, onMounted, nextTick } from 'vue'
 import FormatFields from './FormatFields.vue'
 import ChipFields from './ChipFields.vue'
 import FormulaFields from './FormulaFields.vue'
-import { TYPES, describe, defaultEntry, kindOf, typeLabel } from '../types.js'
+import { TYPES, PATH_PICKS, describe, defaultEntry, kindOf, typeLabel } from '../types.js'
 import { NO_FILL } from '../pickers.js'
 
 // Field settings: everything about a column in one dialog. Its name on top (focused and selected, so a
@@ -62,6 +62,8 @@ const sidebar = computed({
 const start = (type) => (props.entry?.type === type ? props.entry : props.current?.type === type ? props.current : null)
 const chipStart = start('chips') ?? { ...defaultEntry('chips'), multi: props.multiGuess }
 const formulaStart = start('formula') ?? defaultEntry('formula')
+// Server path: which files its picker offers.
+const pathPick = ref((start('serverpath') ?? defaultEntry('serverpath')).pick)
 
 const wasFormula = computed(() => props.current?.type === 'formula' || props.isNew)
 const result = computed(() => (isValue(kind.value) && !wasFormula.value ? props.preview(valueEntry.value) : null))
@@ -81,6 +83,7 @@ const ABOUT = {
   markdown: 'Cells are Markdown, shown rendered: bold, links, lists, headings; tables, code and diagrams as chips. Shift+Enter starts a new line. It can be an opened card’s main content.',
   url: 'Cells show as links that open in a new tab: web addresses (a bare example.com gets https://) and email addresses. Text that isn’t one is marked.',
   email: 'Cells are email addresses, shown as mailto: links. Text that isn’t one address is marked.',
+  serverpath: 'A path to a file on your server, from its root (personal/books/notes/dune.md), shown as its name. Edited in a file picker or typed. A Markdown file can be an opened card’s main content, an image its main image.',
 }
 
 // The question before saving: { message, button, payload, back }, or null.
@@ -94,6 +97,7 @@ function save() {
   if (kind.value === 'formula') entry = { type: 'formula', ...formulaPanel.value.commit() }
   else if (kind.value === 'chips') ({ entry, edit, question } = chipPanel.value.commit())
   else if (isValue(kind.value)) entry = valueEntry.value
+  else if (kind.value === 'serverpath') entry = { type: 'serverpath', pick: pathPick.value }
   else if (kind.value !== 'text') entry = { type: kind.value }
   const label = name.value || props.name || 'untitled'
   if (!props.isNew && props.current?.type !== 'formula' && kind.value === 'formula') {
@@ -196,6 +200,13 @@ onMounted(async () => {
             :examples="examples"
             @submit="save"
           />
+          <div v-else-if="kind === 'serverpath'" class="picks" role="radiogroup" aria-labelledby="path-picks-title">
+            <span id="path-picks-title" class="caption">Files to pick</span>
+            <label v-for="p in PATH_PICKS" :key="p.value" class="pick" :class="{ on: pathPick === p.value }">
+              <input v-model="pathPick" type="radio" name="path-pick" :value="p.value" />{{ p.label }}
+            </label>
+            <p class="muted">What the picker offers. Folders are the ones files are in. Cells can still hold any path typed by hand.</p>
+          </div>
           <div v-else-if="isValue(kind) && result" class="effect" aria-live="polite">
             <p v-if="result.changed">Applying rewrites {{ plural(result.changed, 'cell') }} in this format.</p>
             <p v-else>Every filled cell is already in this format or can't be read.</p>
@@ -277,6 +288,12 @@ button { border: none; background: transparent; color: var(--ink); }
 .actions button.primary { font-weight: 600; background: var(--fill); border-color: var(--fill); color: var(--fill-ink); }
 .actions button.primary:hover:not(:disabled) { background: var(--red); border-color: var(--red); color: #fff; }
 .actions button:disabled { opacity: 0.5; cursor: default; }
+.picks { display: flex; flex-direction: column; gap: 4px; padding-top: 10px; border-top: 1px solid var(--line); }
+.picks .caption { margin-bottom: 2px; font-size: 13px; font-weight: 600; }
+.pick { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: 1px solid transparent; font-size: 13px; cursor: pointer; }
+.pick.on { border-color: var(--edge); background: var(--hover); }
+.pick input { margin: 0; accent-color: var(--blue); }
+.picks .muted { margin-top: 4px; }
 .confirm {
   padding: 10px 12px;
   border: 1px solid var(--edge);

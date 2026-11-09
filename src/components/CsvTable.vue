@@ -37,6 +37,7 @@ import { pointerDrag } from '../drag.js'
 import { icon } from '../icons.js'
 import { shiftHeld } from '../shift.js'
 import { Reader, loadReader, mountReader } from '../reader.js'
+import { connection, pickPath, readFile, pathKey, isImageKey, isMarkdownKey, baseName } from '../server.js'
 import FieldDialog from './FieldDialog.vue'
 import SuggestionsDialog from './SuggestionsDialog.vue'
 import FindReplaceDialog from './FindReplaceDialog.vue'
@@ -232,6 +233,7 @@ const isChips = (field) => typeName(field) === 'chips'
 const isUrl = (field) => typeName(field) === 'url'
 const isEmail = (field) => typeName(field) === 'email'
 const isLong = (field) => typeName(field) === 'longtext'
+const isServerPath = (field) => typeName(field) === 'serverpath'
 /** A chips column's settings, { multi, open, extra } or { multi, open: false, dictionary }. */
 const settingsOf = (field) => (isChips(field) ? kinds.get(titles.get(field)) : CHIP_DEFAULTS)
 
@@ -501,6 +503,19 @@ function typedEditor(cell, onRendered, success, cancel) {
 }
 
 /**
+ * The editor for a Server path column: the path picker (PathPicker, a modal in App) opens over the page; the cell
+ * shows its path meanwhile.
+ */
+function pathEditor(cell, onRendered, success, cancel) {
+  const start = String(cell.getValue() ?? '')
+  const span = document.createElement('span')
+  span.className = 'cell-editor path-editing'
+  span.textContent = start
+  onRendered(() => pickPath(start, kinds.get(titles.get(cell.getField()))?.pick).then((text) => (text === null || text === start ? cancel() : success(text))))
+  return span
+}
+
+/**
  * Each distinct non-empty value in a column with how often it occurs, in natural
  * order. With multi, the parts of comma-separated lists count as values.
  */
@@ -657,7 +672,26 @@ function valueNode(t, field, value, lines) {
   if (markdownLib && isMarkdown(field)) return markdownNode(value, lines)
   if (value && isUrl(field) && linkOf(value)) return linkNode(value)
   if (value && isEmail(field) && isEmailText(value)) return linkNode(value, `mailto:${value.trim()}`)
+  if (value.trim() && isServerPath(field)) return pathNode(value, kinds.get(titles.get(field)).pick)
   return null
+}
+
+/**
+ * A Server path cell: a chip with the file's (or folder's) icon and name, the whole path as its title. Never the
+ * file itself: images and documents only load in the card popup. Built as text: CSV is untrusted.
+ */
+function pathNode(value, pick) {
+  const key = pathKey(value)
+  const kind = pick === 'folders' ? 'folder' : isImageKey(key) ? 'file-image' : isMarkdownKey(key) ? 'file-text' : 'file'
+  const chip = document.createElement('span')
+  chip.className = 'path-chip'
+  chip.title = key
+  chip.innerHTML = icon(kind, 'path-icon')
+  const name = document.createElement('span')
+  name.className = 'path-name'
+  name.textContent = baseName(key) || key
+  chip.append(name)
+  return chip
 }
 
 // An arrow out of a box: open in a new tab. Static markup, no cell text in it.
@@ -723,6 +757,7 @@ TooltipModule.prototype.mousemoveCheck = function (action, e, component) {
 function overflowTip(e, cell) {
   // Summary cells say what they are in their title.
   if (cell._getSelf().row.type !== 'row') return ''
+  if (isServerPath(cell.getField()) && String(cell.getValue() ?? '').trim()) return pathTip(cell)
   const el = cell.getElement().querySelector('.chip-list, .chip, .cell-lines, .cell-md, .link-text') ?? cell.getElement()
   const value = String(cell.getValue() ?? '')
   const problem = cellProblem(cell.getField(), value)
@@ -742,36 +777,77 @@ function overflowTip(e, cell) {
     tip.append(line)
   }
   if (cut && md) {
-    unmountTip?.()
-    unmountTip = null
     const text = value.length > RICH_TIP_LIMIT ? `${value.slice(0, RICH_TIP_LIMIT)}…` : value
     // The cell's rendering, all of it, until the reader has the document.
     const full = document.createElement('div')
     full.className = 'md md-tip'
     full.append(markdownLib.render(text))
-    const host = document.createElement('div')
-    host.className = 'md-tip-reader'
-    tip.classList.add('md-tip-rich')
-    tip.append(host)
-    richTip = { el: tip, cell: cell._getSelf() }
-    // Placed for its first contents; once the document is drawn, kept inside the window.
-    const fit = new ResizeObserver(() => {
-      const r = tip.getBoundingClientRect()
-      const over = Math.min(r.bottom + 8 - window.innerHeight, r.top - 8)
-      if (over > 0 && tip.style.top) tip.style.top = `${parseFloat(tip.style.top) - over}px`
-    })
-    fit.observe(tip)
-    const mount = () => {
-      const unmount = mountReader(host, text, full)
-      unmountTip = () => (fit.disconnect(), unmount())
-    }
-    unmountTip = () => fit.disconnect()
-    if (Reader) mount()
-    else {
-      host.append(full)
-      loadReader().then(() => richTip?.el === tip && tip.isConnected && mount(), () => {})
-    }
+    richPreview(tip, cell, full, text)
   } else if (cut) tip.append(value.length > TIP_LIMIT ? `${value.slice(0, TIP_LIMIT)}…` : value)
+  return tip
+}
+
+/**
+ * A rich preview in tip: fallback (a node) until source (text, or a promise of it) is drawn by the reader, which
+ * is fetched first if need be. It stays put while the pointer is over its cell, so it can be scrolled. A source
+ * that fails puts its error's message in fallback.
+ */
+function richPreview(tip, cell, fallback, source) {
+  unmountTip?.()
+  unmountTip = null
+  const host = document.createElement('div')
+  host.className = 'md-tip-reader'
+  tip.classList.add('md-tip-rich')
+  tip.append(host)
+  richTip = { el: tip, cell: cell._getSelf() }
+  // Placed for its first contents; once the document is drawn, kept inside the window.
+  const fit = new ResizeObserver(() => {
+    const r = tip.getBoundingClientRect()
+    const over = Math.min(r.bottom + 8 - window.innerHeight, r.top - 8)
+    if (over > 0 && tip.style.top) tip.style.top = `${parseFloat(tip.style.top) - over}px`
+  })
+  fit.observe(tip)
+  const mount = (text) => {
+    const unmount = mountReader(host, text, fallback)
+    unmountTip = () => (fit.disconnect(), unmount())
+  }
+  unmountTip = () => fit.disconnect()
+  const current = () => richTip?.el === tip
+  if (Reader && typeof source === 'string') return mount(source)
+  host.append(fallback)
+  Promise.all([source, loadReader()]).then(
+    ([text]) => current() && tip.isConnected && mount(text),
+    (e) => current() && (fallback.textContent = e.message)
+  )
+}
+
+/**
+ * A Server path cell's tooltip: its path, and for a Markdown file (a path ending in .md) the file itself,
+ * downloaded now and drawn by the reader. Nothing else is downloaded. Built as text: CSV is untrusted.
+ */
+function pathTip(cell) {
+  const key = pathKey(cell.getValue())
+  const tip = document.createElement('div')
+  const line = document.createElement('div')
+  line.className = 'tip-path'
+  line.textContent = key
+  tip.append(line)
+  if (!isMarkdownKey(key)) return tip
+  const note = document.createElement('div')
+  note.className = 'tip-note'
+  if (!connection.value) {
+    note.textContent = 'Connect to your server to see the file.'
+    tip.append(note)
+    return tip
+  }
+  note.textContent = 'Loading…'
+  const text = readFile(key).then(
+    (t) => (t.length > RICH_TIP_LIMIT ? `${t.slice(0, RICH_TIP_LIMIT)}…` : t || ' '),
+    (e) => {
+      throw new Error(e.status === 404 ? 'Missing: this file isn’t on the server.' : `Couldn’t read it: ${e.message}.`)
+    }
+  )
+  richPreview(tip, cell, note, text)
   return tip
 }
 
@@ -916,6 +992,8 @@ function column(field) {
       cell.getElement().classList.toggle('cell-invalid', !!cellProblem(field, value))
       // Not the outer table: the first cells are drawn before it is assigned.
       const node = valueNode(cell.getTable(), field, value, props.lines)
+      // The grid's tooltip shows the path (or the Markdown file) instead.
+      if (node?.classList.contains('path-chip')) node.removeAttribute('title')
       if (node) return node
       // Long text wraps at its line breaks; Text, Email and the rest flow onto one line.
       if (props.lines > 1) return linesNode(value, !isLong(field) && !isMarkdown(field))
@@ -925,7 +1003,15 @@ function column(field) {
       // Double-click or Enter on a link edits its text rather than open it.
       cancelLink()
       const type = typeName(field)
-      const editor = typeOf(field) ? typedEditor : type === 'chips' ? chipEditor : type === 'longtext' || type === 'markdown' ? textEditor : lineEditor
+      const editor = typeOf(field)
+        ? typedEditor
+        : type === 'chips'
+          ? chipEditor
+          : type === 'serverpath'
+            ? pathEditor
+            : type === 'longtext' || type === 'markdown'
+              ? textEditor
+              : lineEditor
       return editor(cell, onRendered, success, cancel)
     },
     cellClick: (e) => (isUrl(field) || isEmail(field)) && openLink(e),
@@ -3523,11 +3609,14 @@ function touch() {
   galleryTimer = setTimeout(() => emit('rows'))
 }
 
-/** How a field is edited: 'formula' (never), 'typed', or its type: 'chips', 'markdown', 'url', 'email', 'longtext' or 'text'. */
+/** How a field is edited: 'formula' (never), 'typed', or its type: 'chips', 'markdown', 'url', 'email', 'longtext', 'serverpath' or 'text'. */
 const kindOf = (field) => (typeOf(field) ? 'typed' : typeName(field))
 
 const galleryApi = {
-  /** Every column in table order: { field, title, kind, visible, multi } (multi: chips that take several values). */
+  /**
+   * Every column in table order: { field, title, kind, visible, multi, pick } (multi: chips that take several
+   * values; pick: what a Server path column's picker offers, types.js PATH_PICKS).
+   */
   columns: () =>
     table && ready
       ? fieldsInOrder().map((field) => ({
@@ -3536,6 +3625,7 @@ const galleryApi = {
           kind: kindOf(field),
           visible: table.getColumn(field).isVisible(),
           multi: isChips(field) && settingsOf(field).multi,
+          pick: isServerPath(field) ? kinds.get(titles.get(field)).pick : null,
         }))
       : [],
   /** The rows the filters pass, in the order shown (sorted, else file order). */

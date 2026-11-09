@@ -16,6 +16,7 @@ import MoreMenu from './components/MoreMenu.vue'
 import GalleryView from './components/GalleryView.vue'
 import CardPopup from './components/CardPopup.vue'
 import CustomizeCards from './components/CustomizeCards.vue'
+import PathPicker from './components/PathPicker.vue'
 import { DELIMITERS, delimiterName, parse, serialize, columnNames, guessHeader } from './csv.js'
 import { samplesOf } from './prompts.js'
 import { theme, toggleTheme } from './theme.js'
@@ -133,13 +134,16 @@ function validView(v) {
     // The tab last used on this file, or null for none yet. Older views have none.
     tab: TABS.includes(v.tab) ? v.tab : null,
     // Gallery view: on, the cards' title column, the fields they show in order (null: every visible
-    // column), a Markdown column as an opened card's main content, all by name, and the cards' width
-    // (CARD_SIZES). Older views have none.
+    // column), a Markdown column (or Server path one to Markdown files) as an opened card's main content, a URL
+    // or Server path column of images as its main image, all by name, whether cards show that image as a cover,
+    // and the cards' width (CARD_SIZES). Older views have none.
     gallery: {
       on: v.gallery?.on === true,
       title: str(v.gallery?.title) ? v.gallery.title : null,
       fields: Array.isArray(v.gallery?.fields) ? v.gallery.fields.filter(str) : null,
       main: str(v.gallery?.main) ? v.gallery.main : null,
+      image: str(v.gallery?.image) ? v.gallery.image : null,
+      cover: v.gallery?.cover === true,
       size: CARD_SIZES.some((c) => c.id === v.gallery?.size) ? v.gallery.size : 'medium',
     },
     // [{ title, query }] in the order the SQL reports menu lists them. Older views have none.
@@ -196,7 +200,7 @@ function tabFor(view) {
 // A server file's URL says its tab once it opens; until then, the Table tab's page says what it waits for.
 const tab = ref(urlFile ? 'table' : tabFor(savedView))
 // The open file's Gallery view settings (see validView).
-const NO_GALLERY = { on: false, title: null, fields: null, main: null, size: 'medium' }
+const NO_GALLERY = { on: false, title: null, fields: null, main: null, image: null, cover: false, size: 'medium' }
 const gallery = ref(savedView.gallery ?? NO_GALLERY)
 // Bumped whenever the table's rows or how they show changed (CsvTable's rows event): the gallery reads them again.
 const galleryTick = ref(0)
@@ -350,8 +354,9 @@ watch(tab, (t) => {
 // --- Gallery -------------------------------------------------------------
 // Every column for the gallery ({ field, title, kind, visible }), read again with the rows.
 const cardColumns = computed(() => (galleryTick.value, table.value?.gallery.columns() ?? []))
-// The gallery settings as fields of the table now: { title, fields, main }. Names that are gone are left out;
-// with no title chosen it is the first visible column, with no fields chosen every other visible column.
+// The gallery settings as fields of the table now: { title, fields, main, image, cover }. Names that are gone, or
+// whose column can't be that any more, are left out; with no title chosen it is the first visible column, with no
+// fields chosen every other visible column.
 const cardSettings = computed(() => {
   const cols = cardColumns.value
   const g = gallery.value
@@ -359,12 +364,18 @@ const cardSettings = computed(() => {
   const title = (g.title !== null && byName(g.title)) || cols.find((c) => c.visible) || null
   const fields = g.fields ? g.fields.map(byName).filter(Boolean) : cols.filter((c) => c.visible)
   const main = g.main !== null ? byName(g.main) : null
+  const image = g.image !== null ? byName(g.image) : null
   return {
     title: title?.field ?? null,
     fields: [...new Set(fields.filter((c) => c !== title).map((c) => c.field))],
-    main: main?.kind === 'markdown' || main?.kind === 'longtext' ? main.field : null,
+    main: main && canBeMain(main) ? main.field : null,
+    image: image && canBeImage(image) ? image.field : null,
+    cover: g.cover,
   }
 })
+// What can be an opened card's main content and main image (CustomizeCards lists the same).
+const canBeMain = (c) => c.kind === 'markdown' || c.kind === 'longtext' || (c.kind === 'serverpath' && c.pick === 'markdown')
+const canBeImage = (c) => c.kind === 'url' || (c.kind === 'serverpath' && c.pick === 'images')
 function setGallery(on) {
   gallery.value = { ...gallery.value, on }
   if (on) showTab('gallery')
@@ -376,7 +387,12 @@ function onRenamed(pairs) {
   const renames = new Map(pairs)
   const to = (name) => (renames.has(name) ? renames.get(name) : name)
   const g = gallery.value
-  updateGallery({ title: g.title === null ? null : to(g.title), main: g.main === null ? null : to(g.main), fields: g.fields?.map(to) ?? null })
+  updateGallery({
+    title: g.title === null ? null : to(g.title),
+    main: g.main === null ? null : to(g.main),
+    image: g.image === null ? null : to(g.image),
+    fields: g.fields?.map(to) ?? null,
+  })
 }
 const inGallery = computed(() => tab.value === 'gallery')
 
@@ -384,7 +400,7 @@ const inGallery = computed(() => tab.value === 'gallery')
 // Gallery on it shows as a card does; without, titled "Row #N" with every column as a field. ← and →
 // step through the rows as the table shows them.
 const openRow = shallowRef(null)
-const NO_CARD = { title: null, fields: [], main: null }
+const NO_CARD = { title: null, fields: [], main: null, image: null, cover: false }
 const shownRows = computed(() => (galleryTick.value, openRow.value && table.value ? table.value.gallery.rows() : []))
 const rowTitle = computed(() => {
   galleryTick.value
@@ -453,6 +469,8 @@ async function loadText(content, fileName = '', { view: fallback = null, csvy: a
   }
   clearTimeout(tableTimer)
   tablePending = false
+  // Server path images downloaded for the last file.
+  server.forgetImages()
   text.value = front ? front.csv : content
   name.value = fileName
   edited.value = false
@@ -1744,6 +1762,13 @@ else if (server.connection.value) openDialog.value = true
       @keep="keepMine"
       @load="loadTheirs"
       @fork="pathDialog = 'fork'"
+    />
+
+    <PathPicker
+      v-if="server.pathRequest.value"
+      :value="server.pathRequest.value.value"
+      :pick="server.pathRequest.value.pick"
+      @done="server.pathRequest.value.resolve"
     />
 
     <input

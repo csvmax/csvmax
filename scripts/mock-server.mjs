@@ -4,13 +4,43 @@
 //   node scripts/mock-server.mjs [port]      (default 8787)
 //   TOKEN=secret  the bearer token it takes (default: test-token)
 //   NO_CORS=1     answer without CORS headers, to see how the app reports a CORS failure
+//   BINARY=0      text only, as a Highland space with its binary module off: other bytes are refused (403)
+//   SEED=dir      start with the files under dir (keys are their paths in it)
 import { createServer } from 'node:http'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, relative } from 'node:path'
 
 const port = Number(process.argv[2] ?? process.env.PORT ?? 8787)
 const token = process.env.TOKEN ?? 'test-token'
 const cors = !process.env.NO_CORS
 const MAX = 10 * 1024 * 1024
+const binary = process.env.BINARY !== '0'
 const files = new Map() // key → { body: Buffer, uploaded }
+
+// Content types by extension, as Highland serves them; anything else is text/plain for text.
+const TYPES = {
+  md: 'text/markdown', csv: 'text/csv', json: 'application/json', txt: 'text/plain', svg: 'image/svg+xml',
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', pdf: 'application/pdf',
+}
+const isText = (body) => {
+  try {
+    return !new TextDecoder('utf-8', { fatal: true }).decode(body).includes('\0')
+  } catch {
+    return false
+  }
+}
+const typeOf = (key, body) => {
+  const t = TYPES[key.split('.').pop().toLowerCase()]
+  if (t) return t.startsWith('text/') || t === 'application/json' ? `${t}; charset=utf-8` : t
+  return isText(body) ? 'text/plain; charset=utf-8' : 'application/octet-stream'
+}
+
+if (process.env.SEED) {
+  const walk = (dir) =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]))
+  for (const path of walk(process.env.SEED))
+    files.set(relative(process.env.SEED, path).split('\\').join('/'), { body: readFileSync(path), uploaded: new Date().toISOString() })
+}
 
 const info = (key) => ({ key, size: files.get(key).body.length, uploaded: files.get(key).uploaded })
 
@@ -37,7 +67,7 @@ createServer(async (req, res) => {
       return send(res, 200, { count: list.length, files: list })
     }
     if (!files.has(key)) return fail(res, 404, 'not found')
-    return send(res, 200, files.get(key).body, 'text/plain; charset=utf-8')
+    return send(res, 200, files.get(key).body, typeOf(key, files.get(key).body))
   }
 
   if (req.method === 'POST') {
@@ -51,13 +81,7 @@ createServer(async (req, res) => {
     }
     const body = Buffer.concat(chunks)
     if (!body.length) return fail(res, 400, 'empty body')
-    let text
-    try {
-      text = new TextDecoder('utf-8', { fatal: true }).decode(body)
-    } catch {
-      return fail(res, 415, 'only UTF-8 text is accepted')
-    }
-    if (text.includes('\0')) return fail(res, 415, 'only UTF-8 text is accepted')
+    if (!binary && !isText(body)) return fail(res, 403, 'The binary module is off for this space')
     files.set(key, { body, uploaded: new Date().toISOString() })
     return send(res, 200, info(key))
   }
@@ -102,4 +126,4 @@ createServer(async (req, res) => {
   }
 
   fail(res, 405, 'method not allowed')
-}).listen(port, () => console.log(`mock file server on http://localhost:${port} (token ${token}${cors ? '' : ', no CORS'})`))
+}).listen(port, () => console.log(`mock file server on http://localhost:${port} (token ${token}${cors ? '' : ', no CORS'}${binary ? '' : ', text only'}, ${files.size} files)`))

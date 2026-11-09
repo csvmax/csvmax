@@ -2,7 +2,7 @@
 // GET <url>/ lists the files, GET <url>/<key> reads one, POST <url>/<key> writes one, PATCH <url>/<key> renames or
 // moves one and DELETE <url>/<key> deletes one; every request sends
 // Authorization: Bearer <token>. See README's Connect to your server section.
-import { ref, computed } from 'vue'
+import { ref, shallowRef, computed } from 'vue'
 
 const CONNECTION_KEY = 'csvhaus:server'
 // The last server files opened, per server URL: { [url]: key[] }, newest first.
@@ -55,9 +55,11 @@ export function normalUrl(url) {
 // (down, wrong address, or no CORS: the browser doesn't tell which); status is the HTTP one, 0 without.
 const UNREACHABLE = 'couldn’t reach the server'
 export class ServerError extends Error {
-  constructor(message, status = 0) {
+  // reason: the server's own words ({"error": …}), when it gave any.
+  constructor(message, status = 0, reason = '') {
     super(message)
     this.status = status
+    this.reason = reason
   }
 }
 
@@ -109,7 +111,8 @@ async function request(conn, key, { json, ...init } = {}) {
           : s === 404
             ? 'not found on the server (404)'
             : `${reason || 'server error'} (${s})`,
-    s
+    s,
+    reason
   )
 }
 
@@ -129,11 +132,141 @@ export async function readFile(key) {
   return (await request(connection.value, key)).text()
 }
 
+// --- Server path cells ---------------------------------------------------
+// A Server path column's cells hold a file's key (or a folder's, a prefix of keys) from the server root, as
+// SQL reports name files: personal/books/notes/dune.md.
+
+const IMAGE = /\.(png|jpe?g|gif|webp|avif|svg|ico|bmp)$/i
+/** A cell's text as a key: no spaces around it, no slashes before or after. */
+export const pathKey = (text) => String(text ?? '').trim().replace(/^\/+|\/+$/g, '')
+export const isImageKey = (key) => IMAGE.test(key)
+export const isMarkdownKey = (key) => /\.md$/i.test(key)
+/** The file's or folder's own name, its last part. */
+export const baseName = (key) => pathKey(key).split('/').at(-1)
+/** Every folder files are in, from their keys' prefixes: a/b/c.md is in a and a/b. Sorted. */
+export const foldersOf = (files) =>
+  [...new Set(files.flatMap((f) => f.key.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/'))))].sort()
+/** Whether key is a file in files, or (folder) a folder holding some. */
+export const existsIn = (files, key, folder = false) =>
+  folder ? files.some((f) => f.key.startsWith(`${key}/`)) : files.some((f) => f.key === key)
+
+// Images of Server path cells as object URLs, by server URL and key: each is downloaded once and kept (or its
+// failure) until forgetImages, when another file opens.
+const images = new Map()
+/**
+ * An image file as an object URL for <img>. Rejects with a ServerError saying why not: missing, refused, or sent as
+ * text (a server keeping text only, as Highland does with its binary module off).
+ */
+export function imageUrl(key) {
+  const id = `${connection.value?.url}\n${key}`
+  let url = images.get(id)
+  if (!url) {
+    url = (async () => {
+      if (!connection.value) throw new ServerError('not connected')
+      let res
+      try {
+        res = await request(connection.value, key)
+      } catch (e) {
+        if (e.status === 403) throw new ServerError(`the server refused to send it (403${e.reason ? `: ${e.reason}` : ''})`, 403)
+        throw e
+      }
+      const type = (res.headers.get('content-type') ?? '').toLowerCase()
+      const bytes = await res.arrayBuffer()
+      // Sent as text, or text whatever its type says (an SVG is text, and an image).
+      if (/^(text\/|application\/(json|xml|yaml|toml))/.test(type) || (!type.includes('svg') && isText(bytes)))
+        throw new ServerError('the server sent text, not an image: it has to keep binary files (Highland’s binary module)')
+      return URL.createObjectURL(new Blob([bytes], { type: type.startsWith('image/') ? type : '' }))
+    })()
+    url.catch(() => {})
+    images.set(id, url)
+  }
+  return url
+}
+const isText = (bytes) => {
+  try {
+    return !new TextDecoder('utf-8', { fatal: true }).decode(bytes).includes('\0')
+  } catch {
+    return false
+  }
+}
+export function forgetImages() {
+  for (const url of images.values()) url.then(URL.revokeObjectURL, () => {})
+  images.clear()
+}
+
+// The list of files for showing Server path cells (is it there?), read at most every few seconds; writes,
+// moves and deletes from here read it again.
+let listed = null
+export function fileList() {
+  if (!listed || Date.now() - listed.at > 4000) {
+    const mine = (listed = { at: Date.now(), files: listFiles() })
+    mine.files.catch(() => listed === mine && (listed = null))
+  }
+  return listed.files
+}
+
+/**
+ * Files (or, with folders, the folders they are in) as the rows of a tree: folders first, then files, by name;
+ * only matches of query, with the folders holding them open. expanded: folder paths opened by hand. Each row is
+ * { type: 'folder' | 'file', path, name, depth, open, file }. The Open file dialog and the Server path picker.
+ */
+export function fileTree(files, { query = '', expanded = new Set(), folders = false } = {}) {
+  const q = query.trim().toLowerCase()
+  const root = { folders: new Map(), files: [] }
+  const folderAt = (parts) => {
+    let node = root
+    parts.forEach((p, i) => {
+      if (!node.folders.has(p)) node.folders.set(p, { path: parts.slice(0, i + 1).join('/'), folders: new Map(), files: [] })
+      node = node.folders.get(p)
+    })
+    return node
+  }
+  if (folders) {
+    for (const path of foldersOf(files)) if (!q || path.toLowerCase().includes(q)) folderAt(path.split('/'))
+  } else {
+    for (const f of files) {
+      if (q && !f.key.toLowerCase().includes(q)) continue
+      folderAt(f.key.split('/').slice(0, -1)).files.push(f)
+    }
+  }
+  const out = []
+  const order = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+  const walk = (node, depth) => {
+    for (const [name, folder] of [...node.folders].sort(([a], [b]) => order(a, b))) {
+      const open = !!q || expanded.has(folder.path)
+      out.push({ type: 'folder', path: folder.path, name, depth, open, empty: !folder.folders.size && !folder.files.length })
+      if (open) walk(folder, depth + 1)
+    }
+    for (const f of [...node.files].sort((a, b) => order(a.key, b.key)))
+      out.push({ type: 'file', path: f.key, name: f.key.split('/').at(-1), depth, file: f })
+  }
+  walk(root, 0)
+  return out
+}
+
+// The Server path picker (PathPicker, in App): { value, pick, resolve } while it is open. pickPath opens it and
+// resolves to the path chosen, or null when cancelled.
+export const pathRequest = shallowRef(null)
+export function pickPath(value, pick = 'all') {
+  pathRequest.value?.resolve(null)
+  return new Promise((resolve) => {
+    pathRequest.value = {
+      value,
+      pick,
+      resolve: (path) => {
+        pathRequest.value = null
+        resolve(path)
+      },
+    }
+  })
+}
+
 /** Write a file; { key, size, uploaded } as the server has it now. */
 export async function writeFile(key, text) {
   if (!text) throw new ServerError('the server can’t keep an empty file')
   if (text.includes('\0')) throw new ServerError('the file has null characters, which the server doesn’t take')
   if (new Blob([text]).size > MAX_BYTES) throw new ServerError('file over 10 MB', 413)
+  listed = null
   return (await request(connection.value, key, { method: 'POST', body: text })).json()
 }
 
@@ -142,12 +275,14 @@ export async function writeFile(key, text) {
  * status 409). Its recent entry and kept view follow it, and other tabs of this browser can find it (movedTo).
  */
 export async function moveFile(from, to, overwrite = false) {
+  listed = null
   await request(connection.value, from, { method: 'PATCH', json: overwrite ? { to, overwrite } : { to } })
   follow(from, to)
 }
 
 /** Delete a file; it leaves recent files, and its kept view goes. */
 export async function deleteFile(key) {
+  listed = null
   await request(connection.value, key, { method: 'DELETE' })
   follow(key, null)
 }

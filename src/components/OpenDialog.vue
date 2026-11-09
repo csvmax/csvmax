@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { host, listFiles, recentFiles, isTable, isCsvy } from '../server.js'
+import { host, listFiles, recentFiles, isTable, isCsvy, fileTree } from '../server.js'
 import { Icon } from '../icons.js'
 import { NO_FILL } from '../pickers.js'
 
@@ -34,33 +34,7 @@ const byKey = computed(() => new Map((files.value ?? []).map((f) => [f.key, f]))
 const recent = computed(() => recentFiles().filter((k) => byKey.value.has(k)))
 
 /** The tree flattened into the rows shown: folders first, then files, by name; only matches while searching. */
-const rows = computed(() => {
-  const q = query.value.trim().toLowerCase()
-  const root = { folders: new Map(), files: [] }
-  for (const f of files.value ?? []) {
-    if (q && !f.key.toLowerCase().includes(q)) continue
-    const parts = f.key.split('/')
-    let node = root
-    parts.slice(0, -1).forEach((p, i) => {
-      if (!node.folders.has(p)) node.folders.set(p, { path: parts.slice(0, i + 1).join('/'), folders: new Map(), files: [] })
-      node = node.folders.get(p)
-    })
-    node.files.push(f)
-  }
-  const out = []
-  const order = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
-  const walk = (node, depth) => {
-    for (const [name, folder] of [...node.folders].sort(([a], [b]) => order(a, b))) {
-      const open = !!q || expanded.value.has(folder.path)
-      out.push({ type: 'folder', path: folder.path, name, depth, open })
-      if (open) walk(folder, depth + 1)
-    }
-    for (const f of [...node.files].sort((a, b) => order(a.key, b.key)))
-      out.push({ type: 'file', path: f.key, name: f.key.split('/').at(-1), depth, file: f })
-  }
-  walk(root, 0)
-  return out
-})
+const rows = computed(() => fileTree(files.value ?? [], { query: query.value, expanded: expanded.value }))
 
 function toggle(path) {
   const next = new Set(expanded.value)

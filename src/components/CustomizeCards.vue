@@ -3,13 +3,14 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { NO_FILL } from '../pickers.js'
 
 // Customize cards, a panel under its toolbar button (App.vue), which toggles it: the column every card has as its title,
-// which fields a card shows and in what order (drag the grips), and a Markdown
-// or Long text column to show as the main content of an opened card. Changes go up by
-// column name, as App keeps them: { title, fields, main }.
+// which fields a card shows and in what order (drag the grips), a Markdown or Long text column (or a Server path
+// one to Markdown files) to show as the main content of an opened card, a URL or Server path column of images as
+// its main image, and whether cards show that image on top. Changes go up by column name, as App keeps them:
+// { title, fields, main, image, cover }.
 const props = defineProps({
   // Every column in table order: { field, title, kind, visible } (CsvTable's gallery API).
   columns: { type: Array, default: () => [] },
-  // { title, fields, main } as fields, as the gallery shows them now.
+  // { title, fields, main, image, cover } as fields, as the gallery shows them now.
   settings: { type: Object, required: true },
 })
 const emit = defineEmits(['update', 'close'])
@@ -21,7 +22,10 @@ const dragField = ref(null)
 
 const byField = computed(() => new Map(props.columns.map((c) => [c.field, c])))
 const label = (c) => c.title || `Column ${props.columns.indexOf(c) + 1}`
-const markdownColumns = computed(() => props.columns.filter((c) => c.kind === 'markdown' || c.kind === 'longtext'))
+const markdownColumns = computed(() =>
+  props.columns.filter((c) => c.kind === 'markdown' || c.kind === 'longtext' || (c.kind === 'serverpath' && c.pick === 'markdown'))
+)
+const imageColumns = computed(() => props.columns.filter((c) => c.kind === 'url' || (c.kind === 'serverpath' && c.pick === 'images')))
 
 // Shown fields first, in their order, then the others in table order; the title column isn't listed.
 const items = computed(() => {
@@ -115,13 +119,30 @@ function endDrag() {
           <option v-for="c in columns" :key="c.field" :value="c.field">{{ label(c) }}</option>
         </select>
       </label>
-      <label class="pick" :title="markdownColumns.length ? 'An opened card shows this Markdown or Long text column as a document, with the other fields beside it' : 'Make a column Markdown or Long text (Edit field…) to use it here'">
+      <label class="pick" :title="markdownColumns.length ? 'An opened card shows this Markdown or Long text column (or the Markdown file a Server path names) as a document, with the other fields beside it' : 'Make a column Markdown, Long text, or Server path to Markdown files (Edit field…) to use it here'">
         <span>Show as main content</span>
         <select :value="settings.main ?? ''" v-bind="NO_FILL" :disabled="!markdownColumns.length" @change="emit('update', { main: byField.get($event.target.value)?.title ?? null })">
           <option value="">None</option>
           <option v-for="c in markdownColumns" :key="c.field" :value="c.field">{{ label(c) }}</option>
         </select>
       </label>
+      <label class="pick" :title="imageColumns.length ? 'An opened card shows this image above its fields' : 'Make a column URL, or Server path to images (Edit field…), to use it here'">
+        <span>Main image</span>
+        <select :value="settings.image ?? ''" v-bind="NO_FILL" :disabled="!imageColumns.length" @change="emit('update', { image: byField.get($event.target.value)?.title ?? null })">
+          <option value="">None</option>
+          <option v-for="c in imageColumns" :key="c.field" :value="c.field">{{ label(c) }}</option>
+        </select>
+      </label>
+      <button
+        class="toggle cover"
+        role="menuitemcheckbox"
+        :aria-checked="settings.cover"
+        :disabled="!settings.image"
+        title="Each card shows its main image on top. Only cards on screen load theirs."
+        @click="emit('update', { cover: !settings.cover })"
+      >
+        <span class="check" :class="{ on: settings.cover && !!settings.image }" />Show main image on cards
+      </button>
       <div class="sep" />
       <div class="caption">Fields on cards</div>
       <ul class="list">
@@ -135,6 +156,7 @@ function endDrag() {
           <button role="menuitemcheckbox" :aria-checked="i.on" class="toggle" @click="toggle(i)">
             <span class="check" :class="{ on: i.on }" /><span class="name" :class="{ untitled: !i.c.title }">{{ label(i.c) }}</span>
             <span v-if="i.c.field === settings.main" class="note">main</span>
+            <span v-else-if="i.c.field === settings.image" class="note">image</span>
           </button>
           <span class="grip" title="Drag to reorder" aria-hidden="true" @pointerdown="startDrag($event, i.c.field)" />
         </li>
@@ -193,6 +215,9 @@ function endDrag() {
   background: transparent;
   text-align: left;
 }
+.toggle.cover { flex: none; padding: 6px 14px; }
+.toggle.cover:hover:not(:disabled) { background: var(--hover); }
+.toggle.cover:disabled { opacity: 0.5; cursor: default; }
 .check { flex: none; width: 12px; height: 12px; border: 1px solid var(--edge); }
 .check.on { background: var(--blue); border-color: var(--blue); }
 .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

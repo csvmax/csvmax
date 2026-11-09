@@ -128,6 +128,21 @@ Remove an item when it is fixed; add new ones as they come up.
   Sections nest 16 deep in the reader; deeper ones are text. An `<img>`
   height in percent is kept as an attribute but has nothing to be a percent
   of, so the image keeps its own height.
+- Server path images (popup and card covers) are kept per file open, and so
+  is a failure: an image uploaded after it was found missing shows once the
+  file is opened again.
+- A Server path main content with unsaved edits asks before going to
+  another card or closing; Delete card, an undo that takes the row away, or
+  opening another file drop them without asking.
+- Hovering a `.md` Server path cell downloads the file every time the
+  preview opens (nothing is cached), and the popup's "Missing" check for
+  other files reads the server's list (kept for 4 seconds).
+- The card cover is a 120 px band (at 100%) with the image cropped to fill
+  it. A URL column still flags `data:` images "Not a link", though they show
+  as the main image.
+- In the path picker with Folders only, a click on a folder picks it; its
+  caret opens it. Esc in the search box first clears it (the browser's way),
+  a second Esc closes the picker.
 - Main content: Comark's components syntax (`::name`, `:name[…]{…}`) and
   attributes (`{.class}`) are off, so they show as written.
 

@@ -36,6 +36,7 @@ export const TYPES = [
   { value: 'url', label: 'URL' },
   { value: 'email', label: 'Email' },
   { value: 'chips', label: 'Chips' },
+  { value: 'serverpath', label: 'Server path' },
   { value: 'number', label: 'Number' },
   { value: 'currency', label: 'Currency' },
   { value: 'percent', label: 'Percent' },
@@ -51,7 +52,7 @@ export const typeLabel = (type) => TYPES.find((t) => t.value === type)?.label ??
 // The families types come in, in the order the Field settings dialog lists them; heading: whether the
 // list shows the family's name above its types.
 export const FAMILIES = [
-  { value: 'text', label: 'Text', heading: true, types: ['text', 'longtext', 'markdown', 'url', 'email', 'chips'] },
+  { value: 'text', label: 'Text', heading: true, types: ['text', 'longtext', 'markdown', 'url', 'email', 'chips', 'serverpath'] },
   { value: 'number', label: 'Number', heading: true, types: ['number', 'currency', 'percent'] },
   { value: 'date', label: 'Date & time', heading: true, types: ['date', 'datetime', 'time'] },
   { value: 'duration', label: 'Duration', heading: false, types: ['duration'] },
@@ -124,6 +125,14 @@ export function fieldType(x) {
 /** A type's settings as they start out. */
 export const defaultsOf = (type) => fieldType({ type })
 
+// What a Server path column's picker offers: every file, images, Markdown files, or folders (from the keys' prefixes).
+export const PATH_PICKS = [
+  { value: 'all', label: 'All files' },
+  { value: 'images', label: 'Images' },
+  { value: 'markdown', label: 'Markdown files' },
+  { value: 'folders', label: 'Folders only' },
+]
+
 const strings = (x) => (Array.isArray(x) ? [...new Set(x.filter((v) => typeof v === 'string' && v.trim()).map((v) => v.trim()))] : [])
 
 /**
@@ -132,6 +141,7 @@ const strings = (x) => (Array.isArray(x) ? [...new Set(x.filter((v) => typeof v 
  *   longtext, markdown, url, email   { type }
  *   chips     { type, multi, open: true, extra: [values no cell uses yet] }, "Allow new values" on, or
  *             { type, multi, open: false, dictionary: [every allowed value] }
+ *   serverpath  { type, pick: 'all' | 'images' | 'markdown' | 'folders' }: a path from the server root
  *   formula   { type, formula, format (a value type, or null for results as they are), after (the column
  *             left of it, null when first) }
  *   number …  a value type (fieldType)
@@ -149,6 +159,8 @@ export function columnType(x) {
       if (x.open === false && Array.isArray(x.dictionary)) return { type: 'chips', multi, open: false, dictionary: strings(x.dictionary) }
       return { type: 'chips', multi, open: true, extra: strings(x.extra) }
     }
+    case 'serverpath':
+      return { type: 'serverpath', pick: PATH_PICKS.some((p) => p.value === x.pick) ? x.pick : 'all' }
     case 'formula':
       return typeof x.formula === 'string'
         ? { type: 'formula', formula: x.formula, format: fieldType(x.format), after: typeof x.after === 'string' ? x.after : null }
@@ -756,6 +768,7 @@ export function columnTypes(columns, entries = []) {
 export function describe(field) {
   if (!field) return 'Text'
   if (DEFAULTS[field.type]) return `${typeLabel(field.type)} · ${patternOf(field)}`
+  if (field.type === 'serverpath') return `Server path · ${PATH_PICKS.find((p) => p.value === field.pick).label.toLowerCase()}`
   if (field.type === 'chips') return `Chips · ${field.multi ? 'multi-select' : 'single select'}${field.open === false ? ', fixed list' : ''}`
   return typeLabel(field.type)
 }

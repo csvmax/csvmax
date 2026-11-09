@@ -30,7 +30,7 @@ const groups = computed(() =>
   FAMILIES.map((f) => ({ ...f, types: props.types.filter((t) => familyOf(t.value) === f.value) })).filter((g) => g.types.length)
 )
 // What a type without a format looks like in the sidebar.
-const SAMPLES = { text: 'abc', longtext: 'a¶b', markdown: '**abc**', url: 'example.com', email: 'a@b.com', chips: 'a, b', formula: 'Price * Qty' }
+const SAMPLES = { text: 'abc', longtext: 'a¶b', markdown: '**abc**', url: 'example.com', email: 'a@b.com', chips: 'a, b', serverpath: 'a/b.md', formula: 'Price * Qty' }
 const exampleOf = (value) => (drafts.value[value] ? example(drafts.value[value]) : SAMPLES[value] ?? '')
 
 function pick(value) {

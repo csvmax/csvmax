@@ -57,8 +57,10 @@ diagram.
   its own toolbar: Open file, Undo / Redo, **+ New card** (adds a card at
   the end; Shift-click adds it at the top, and while Shift is held the button
   reads "+ New card at top"), **Customize cards** (the title,
-  which fields cards show and their order, by dragging the grips, and one
-  Markdown column as an opened card's main content) and Filter on the left;
+  which fields cards show and their order, by dragging the grips, one
+  Markdown, Long text or Server path (to Markdown files) column as an opened
+  card's main content, a **Main image** from a URL or Server path (to images)
+  column, and **Show main image on cards**) and Filter on the left;
   the Sorted by chip, the quick filter, **Card size** (S, M or L: Small,
   Medium or Large card width, per file and in CSVY) and Text size (the
   Gallery's own: card text, height and width follow it; the card popup always
@@ -99,7 +101,33 @@ diagram.
   or data:, sending no referrer). Edit turns the reader into a text box as tall as it, and
   Done goes back to where you were in both. The popup always fits the window:
   its header and **Delete card** stay in view, and the reader and the sidebar
-  scroll each on their own (on a narrow window, as one page). **Delete card**, at the bottom, deletes the row without
+  scroll each on their own (on a narrow window, as one page).
+  A Server path main content shows the `.md` file the cell names, read from
+  your server (only a path ending in `.md` is read; a missing file is flagged
+  with **Write it**). Its path is above it: click it to pick another file.
+  **Edit** edits the file itself: nothing is written while you type, and
+  **Done** (⌘Enter) writes it to the server once. Before writing, the
+  server's size and time for the file are compared with the ones it was read
+  with, as for the open file; when they differ you pick **Reload theirs**,
+  **Overwrite with mine** or **Save mine as a copy…** (a path to give it,
+  `<name> copy.md` to start with; the cell then names the copy, one ⌘Z in
+  the table). A save that fails keeps the editor open with your text and the
+  reason ("Not saved: couldn't reach the server"). Esc gives up as in a
+  Markdown field; going to another card or closing with unsaved changes asks
+  first. ⌘Z in the table never undoes a file save.
+  A **Main image** (Customize cards) sits at the top of the fields sidebar
+  when there is main content, and without one gets a sidebar of its own on
+  the left, the fields to its right; it scales to the sidebar's width,
+  keeping its proportions, up to about half the popup's height. An empty
+  cell shows a grey box, a broken image the same box with the file's name
+  (and why, such as a missing file or a server that sent text). Click it to
+  see it full size over the popup; Esc or a click closes that. With **Show
+  main image on cards** (off to start with) every card shows it as a cover
+  on top; only cards on screen load theirs. URL images load as Markdown
+  images do (http, https or data:, lazily, sending no referrer); a Server path
+  image is downloaded once with the token and reused while the file is open.
+  The table's row popup follows these settings while the Gallery is on, like
+  the title and main content. **Delete card**, at the bottom, deletes the row without
   asking (a note offers Undo, and ⌘Z works too) and goes on to the next card.
 - **Open a row** from the table in the same popup: the expand icon after a
   row's number (it shows on hover; always on a touch screen), **Expand row**
@@ -204,8 +232,8 @@ diagram.
   left by group, and the picked type's settings on the right:
   - Text: **Text** (the default; one line, Enter saves; line breaks a cell
     already has are kept and show as spaces), **Long text** (Shift+Enter for a
-    new line; wraps in Medium and Tall rows), **Markdown**, **URL**, **Email**
-    and **Chips**.
+    new line; wraps in Medium and Tall rows), **Markdown**, **URL**, **Email**,
+    **Chips** and **Server path**.
   - Number: **Number**, **Currency**, **Percent**.
   - Date & time: **Date**, **Date & time**, **Time**.
   - **Duration**.
@@ -278,6 +306,25 @@ diagram.
     cells?"). Either is one step ⌘Z undoes, cells and settings together.
     Turning Allow new values back on keeps the dictionary's unused values as
     extras.
+- **Server path**: a path to a file on your server from its root, as SQL
+  reports name files (`personal/books/notes/dune.md`). Its settings have
+  **Files to pick**: All files (the default), Images, Markdown files, or
+  Folders only (folders are the ones files are in, from their paths). Cells
+  and cards show a chip with the file's (or folder's) icon and name, the
+  whole path in the tooltip; images never load in the table or on cards
+  (only a card's cover, when asked for). Editing opens a file picker over
+  the page with the Open file dialog's tree and search, only the kind the
+  column takes, and a **Path** box to type or change the path by hand. Not
+  connected, it says "Connect to your server to browse files" with a
+  **Connect** button (the URL and token right there); the Path box works
+  either way. Hovering a cell shows its path, and for a path ending in `.md`
+  the file itself, downloaded then and rendered as a Markdown cell's
+  preview is. In the card popup a `.md` path shows the document, an image
+  path the image (downloaded with the bearer token; the server has to keep
+  binary files: Highland's `binary` module, else a clear message says it
+  sent text or refused), and a path that isn't on the server is flagged
+  "Missing". When files are renamed or moved, cells keep the old path. The
+  file holds the path as text, and so do filters, sorting and SQL reports.
 - **URL** and **Email** show cells as links with a small open icon. Clicking
   the text or the icon opens it (a URL in a new tab, an email address as a
   `mailto:` link); clicking elsewhere in the cell selects it, and double-click
@@ -306,7 +353,8 @@ diagram.
   syntax, with the same chips' labels. Nothing in a cell can reach the page: raw
   HTML other than those three shows as text, images are never loaded in cells or on cards, and links
   only go to http, https and mailto addresses, in a new tab. Markdown and Long
-  text columns can be a gallery card's main content.
+  text columns, and Server path ones to Markdown files, can be a gallery
+  card's main content.
 - **Formula columns**: Insert ▸ Formula column… in a header's right-click
   menu (or Formula… in the **+** column) adds a column worked out from each row, like `Price * Qty`. Name columns
   as they are, or in braces when the name has spaces or other characters:
@@ -508,7 +556,8 @@ diagram.
   filters, the sort, hidden, frozen and sized columns, field types (with
   their settings: formats, chips' mode and values, formulas with their place
   and format), summaries, dismissed type suggestions, SQL reports, Gallery
-  view settings and the last tab used. The YAML has a `version` and readable keys
+  view settings (with `mainContent`, `mainImage` and `showImageOnCards`) and
+  the last tab used. The YAML has a `version` and readable keys
   (`quickFilter`, `filters`, `sort`, `hidden`, `frozen`, `widths`, `types`,
   `summaries`, `dismissedSuggestions`, `reports`, `gallery`, `tab`…); column
   settings are keyed by column name, column filters by position counting from
@@ -616,6 +665,7 @@ types:
   Price: {type: currency, symbol: $, position: before, decimals: 2, thousands: ',', decimal: .}
   Notes: {type: longtext}
   Status: {type: chips, multi: false, open: true, extra: [archived]}
+  Notes: {type: serverpath, pick: markdown}
   Tags: {type: chips, multi: true, open: false, dictionary: [auth, backend, frontend]}
   Total: {type: formula, formula: Price * Qty, format: null, after: Price}
 ```
@@ -654,7 +704,10 @@ Any server with this API works; the URL is yours, csvhaus never has one built in
 `scripts/mock-server.mjs` is a local stand-in that follows this API, with the
 files in memory: `node scripts/mock-server.mjs` serves on port 8787 with the
 token `test-token` (`TOKEN=...` to change it, `NO_CORS=1` to leave out the
-CORS headers).
+CORS headers). Like Highland it keeps any bytes and serves them with a
+content type from the extension (`BINARY=0` for a text-only server, which
+refuses other bytes with a 403), and `SEED=<dir>` starts it with the files
+under a folder, their paths there as keys.
 
 ## Development
 
@@ -691,7 +744,7 @@ src/
   mdtable.js                a GitHub-style Markdown table, for Copy as Markdown and SQL results
   prompts.js                Copy prompt for AI: the formula and SQL prompts, with columns and samples
   csvy.js                   CSVY: split off YAML front matter, view ⇄ front matter, js-yaml read/write (lazy)
-  server.js                 Connect to your server: connection, list/read/write/rename/delete requests and their errors, recent files, server CSV files' views, moves for other tabs
+  server.js                 Connect to your server: connection, list/read/write/rename/delete requests and their errors, recent files, server CSV files' views, moves for other tabs; Server path cells: the file tree, the path picker's request, images as object URLs
   editor.js                 CodeMirror setup for the Text tab: search panel, theme, line endings
   sql.js                    SQL reports: AlaSQL over the parsed rows, MIN/MAX for dates, column checks, examples, SQL editor (lazy)
   sqlfiles.js               SQL reports: other server CSV/CSVY files named in a query, downloaded, typed and rewritten to tables (lazy)
@@ -705,8 +758,11 @@ src/
   components/
     CsvTable.vue            the Tabulator table: editors, chips, Markdown, typed and formula columns, invalid cells, menus, copy/cut/paste, Enter and Tab moves, rename, move, freeze, filter, zoom, visibility, row ticks and drag; the gallery's way in
     GalleryView.vue         the Gallery tab: cards, card drag, + New card, ⌘Z
-    CardPopup.vue           an opened card or table row: every field, edited with the table's editors; ← / →; the Markdown reader
-    CustomizeCards.vue      Customize cards (Gallery toolbar): title, fields and their order, main content
+    CardPopup.vue           an opened card or table row: every field, edited with the table's editors; ← / →; the Markdown reader; a server .md file as main content, edited and saved with a change check; the main image, full size
+    CustomizeCards.vue      Customize cards (Gallery toolbar): title, fields and their order, main content, main image, cover on cards
+    MainImage.vue           a card's main image: in the popup's sidebar or as a card's cover; URL or server image, placeholder
+    PathPicker.vue          the Server path picker: the server's tree filtered to a kind, search, Path box, Connect when not connected
+    PathPreview.vue         a Server path field in the card popup: its .md file read, its image, or Missing
     FieldDialog.vue         the Field settings dialog: name, types by group in a sidebar, the type's settings, Data ⇄ Formula confirmation
     ChipFields.vue          Chips settings in it: single/multi-select, Allow new values, column values with counts, extras or dictionary
     SuggestionsDialog.vue   the Review suggestions dialog: suggested types per column, apply or dismiss
