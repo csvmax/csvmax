@@ -3,6 +3,17 @@
     "site": "nb-csvhaus",
     "public": "dist",
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          {
+            "key": "Content-Security-Policy",
+            "value": "frame-ancestors 'self'"
+          }
+        ]
+      }
+    ],
     "rewrites": [
       {
         "source": "**",
