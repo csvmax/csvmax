@@ -522,10 +522,11 @@ function pathEditor(cell, onRendered, success, cancel) {
 
 /**
  * A Server path column's picker settings (server.js pickPath): its Files to pick, Allow multiple, Store public
- * URLs, and the folder its paths are in most, where Upload… starts for an empty cell.
+ * URLs, Upload folder and Open uploader first, and the folder its paths are in most, where Upload… starts for an
+ * empty cell without an Upload folder.
  */
 function pathOptions(field) {
-  const { pick = 'all', multi = false, public: makePublic = false } = kinds.get(titles.get(field)) ?? {}
+  const { pick = 'all', multi = false, public: makePublic = false, uploadFolder = '', uploadFirst = false } = kinds.get(titles.get(field)) ?? {}
   const counts = new Map()
   for (const row of table.rowManager.rows)
     for (const v of pathValues(row.data[field])) {
@@ -534,7 +535,7 @@ function pathOptions(field) {
       if (dir) counts.set(dir, (counts.get(dir) ?? 0) + 1)
     }
   const folder = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? ''
-  return { pick, multi, makePublic, folder }
+  return { pick, multi, makePublic, folder, uploadFolder, uploadFirst }
 }
 
 /**

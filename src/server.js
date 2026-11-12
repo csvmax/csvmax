@@ -345,11 +345,12 @@ export function fileTree(files, { query = '', expanded = new Set(), folders = fa
   return out
 }
 
-// The Server path picker (PathPicker, in App): { value, pick, multi, makePublic, folder, resolve } while it is open.
-// pickPath opens it with the column's settings (pick, multi, makePublic: its "Store public URLs") and folder, where
-// Upload… starts when the cell is empty; it resolves to the cell's new text, or null when cancelled.
+// The Server path picker (PathPicker, in App): { value, pick, multi, makePublic, folder, uploadFolder, uploadFirst,
+// resolve } while it is open. pickPath opens it with the column's settings (pick, multi, makePublic: its "Store public
+// URLs", uploadFolder: its "Upload folder", uploadFirst: "Open uploader first") and folder, where Upload… starts
+// when the cell is empty and there is no Upload folder; it resolves to the cell's new text, or null when cancelled.
 export const pathRequest = shallowRef(null)
-export function pickPath(value, { pick = 'all', multi = false, makePublic = false, folder = '' } = {}) {
+export function pickPath(value, { pick = 'all', multi = false, makePublic = false, folder = '', uploadFolder = '', uploadFirst = false } = {}) {
   pathRequest.value?.resolve(null)
   return new Promise((resolve) => {
     pathRequest.value = {
@@ -358,6 +359,8 @@ export function pickPath(value, { pick = 'all', multi = false, makePublic = fals
       multi,
       makePublic,
       folder,
+      uploadFolder,
+      uploadFirst,
       resolve: (path) => {
         pathRequest.value = null
         resolve(path)

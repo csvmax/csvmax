@@ -5,6 +5,7 @@ import ChipFields from './ChipFields.vue'
 import FormulaFields from './FormulaFields.vue'
 import { TYPES, PATH_PICKS, describe, defaultEntry, kindOf, typeLabel } from '../types.js'
 import { NO_FILL } from '../pickers.js'
+import { pickPath } from '../server.js'
 
 // Field settings: everything about a column in one dialog. Its name on top (focused and selected, so a
 // double-click on a header and typing renames it), the field types by family on the left, and the picked
@@ -71,6 +72,15 @@ const pathPick = ref(pathStart.pick)
 // Several paths per cell, one per line; and public URLs instead of paths.
 const pathMulti = ref(pathStart.multi)
 const pathPublic = ref(pathStart.public)
+// Where Highland's uploader opens for this column ('' for the cell's or the column's folder), and whether editing a
+// cell opens it instead of the picker.
+const uploadFolder = ref(pathStart.uploadFolder)
+const uploadFirst = ref(pathStart.uploadFirst)
+/** Upload folder's Pick…: the path picker, folders only. */
+async function pickUploadFolder() {
+  const picked = await pickPath(uploadFolder.value, { pick: 'folders' })
+  if (picked !== null) uploadFolder.value = picked
+}
 
 const wasFormula = computed(() => props.current?.type === 'formula' || props.isNew)
 const result = computed(() => (isValue(kind.value) && !wasFormula.value ? props.preview(valueEntry.value) : null))
@@ -109,7 +119,14 @@ function save() {
   if (kind.value === 'formula') entry = { type: 'formula', ...formulaPanel.value.commit() }
   else if (kind.value === 'chips') ({ entry, edit, question } = chipPanel.value.commit())
   else if (isValue(kind.value)) entry = valueEntry.value
-  else if (kind.value === 'serverpath') entry = { type: 'serverpath', pick: pathPick.value, multi: pathMulti.value, public: pathPublic.value }
+  else if (kind.value === 'serverpath') entry = {
+      type: 'serverpath',
+      pick: pathPick.value,
+      multi: pathMulti.value,
+      public: pathPublic.value,
+      uploadFolder: uploadFolder.value.trim().replace(/^\/+|\/+$/g, ''),
+      uploadFirst: uploadFirst.value,
+    }
   else if (kind.value !== 'text') entry = { type: kind.value }
   const label = name.value || props.name || 'untitled'
   if (!props.isNew && props.current?.type !== 'formula' && kind.value === 'formula') {
@@ -237,6 +254,22 @@ onMounted(async () => {
                 <template v-if="current?.type === 'serverpath' && current.public && !pathPublic"> Turning it off keeps the URLs as they are.</template>
               </span>
             </label>
+            <div class="upload-folder">
+              <label for="upload-folder" class="caption">Upload folder</label>
+              <div class="folder-row">
+                <input id="upload-folder" v-model="uploadFolder" v-bind="NO_FILL" name="upload-folder" class="mono" spellcheck="false" placeholder="The cell’s folder, or the column’s" />
+                <button type="button" class="pick-folder" @click="pickUploadFolder">Pick…</button>
+              </div>
+              <p class="muted">Where Highland’s uploader opens for this column. Empty: the folder of the cell’s first file, else the one the column’s files are in most.</p>
+            </div>
+            <label class="check">
+              <input v-model="uploadFirst" type="checkbox" name="upload-first" />
+              <span>
+                <strong>Open uploader first</strong> Double-click, Enter or a click in the card popup opens Highland’s uploader in the Upload
+                folder, to drop, paste or upload a file into the cell; its “Pick or type a path” button goes back to the picker. On a server
+                that isn’t Highland, the picker opens as before.
+              </span>
+            </label>
           </div>
           <p v-else-if="toAuto && wasFormula" class="effect bad">
             <span class="dot" />A formula’s results can’t become Auto-numbers here: make the column a Number first, then Auto-number.
@@ -349,6 +382,13 @@ button { border: none; background: transparent; color: var(--ink); }
 .check { display: flex; align-items: flex-start; gap: 8px; margin-top: 6px; padding: 6px 8px; border: 1px solid var(--line); font-size: 13px; line-height: 1.4; cursor: pointer; }
 .check input { margin: 3px 0 0; accent-color: var(--blue); }
 .check strong { margin-right: 4px; }
+.upload-folder { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.folder-row { display: flex; gap: 6px; }
+.folder-row input { flex: 1; min-width: 0; padding: 5px 8px; border: 1px solid var(--edge); background: var(--surface); color: var(--ink); font-size: 12.5px; }
+.folder-row input:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
+.pick-folder { padding: 4px 12px; border: 1px solid var(--edge); }
+.pick-folder:hover { background: var(--hover); }
+.upload-folder .muted { margin-top: 0; }
 .confirm {
   padding: 10px 12px;
   border: 1px solid var(--edge);

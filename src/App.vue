@@ -1862,6 +1862,8 @@ else if (server.connection.value) openDialog.value = true
       :multi="server.pathRequest.value.multi"
       :make-public="server.pathRequest.value.makePublic"
       :folder="server.pathRequest.value.folder"
+      :upload-folder="server.pathRequest.value.uploadFolder"
+      :upload-first="server.pathRequest.value.uploadFirst"
       @done="server.pathRequest.value.resolve"
     />
 

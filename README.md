@@ -390,11 +390,20 @@ diagram.
     page (`<server>/ui/pick/`) in a frame, to upload files or folders there
     (with its image optimisation and thumbnails) or pick there. What comes
     back fills the cell (added to it with Allow multiple). It opens in the
-    folder of the cell's first path, else the folder the column's paths are
-    in most, and follows the column's Files to pick, Allow multiple and the
-    app's theme. The token goes to the frame by `postMessage`, only to the
-    server's origin, never in its URL; messages count only from that origin
-    and that frame. Its code is fetched with the first Upload….
+    column's **Upload folder** when one is set (typed, or picked with
+    **Pick…**, folders only), else the folder of the cell's first path, else
+    the folder the column's paths are in most, and follows the column's Files
+    to pick, Allow multiple and the app's theme. The token goes to the frame
+    by `postMessage`, only to the server's origin, never in its URL; messages
+    count only from that origin and that frame. Its code is fetched with the
+    first Upload….
+  - **Open uploader first** (off to start with): double-click, Enter, or a
+    click on the field in the card or row popup opens the uploader straight
+    away, in the Upload folder, so a file dropped on it (or uploaded with
+    its buttons) fills the cell once Done is pressed. Its **Pick or type a
+    path…** button goes back to the picker with its Path box; closing it
+    leaves the cell as it was. On a server that isn't Highland the picker
+    opens as before.
   - **Store public URLs**: a pick or upload makes the file public on the
     server (`POST /<path>?public`, or the link it already has, a public
     folder's included) and writes its public URL (`…/p/<id>/name`) instead of

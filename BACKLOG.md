@@ -134,6 +134,10 @@ Remove an item when it is fixed; add new ones as they come up.
   another server or a dead link only shows as "Can't show it" or "Missing"
   once it fails to load. ⌘Z after converting a column puts the paths back but
   leaves the links on in Highland (by design; turn them off there).
+- Open uploader first: Highland's pick page takes dropped files, but not a
+  pasted image (⌘V) outside its Image… window, so pasting needs Image… first
+  (asked of Highland). A single dropped image opens its Image window, which
+  needs Upload original (or Optimize) and then Done before the cell fills.
 - Upload… shows only when the server answers `GET /?whoami` as Highland
   does, and frames `<server>/ui/pick/`, which only allows the two production
   origins and `http://localhost:5173`: a dev server on another port, or a

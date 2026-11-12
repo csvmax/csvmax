@@ -15,6 +15,8 @@ const HighlandPick = defineAsyncComponent(() => import('./HighlandPick.vue'))
 // URLs") every path is made public (server.js publicUrl) and its URL written instead; if one can't be, nothing
 // is. Not connected, it offers to connect right here; the Path box works either way. Opened with server.js
 // pickPath; done(text) with the cell's new text, or done(null) for cancel. Fetched with the first use.
+// With uploadFirst ("Open uploader first") on a Highland server, the uploader opens straight away instead, in the
+// Upload folder; its "Pick or type a path" button shows this picker, and closing it cancels the edit.
 const props = defineProps({
   value: { type: String, default: '' },
   pick: { type: String, default: 'all' },
@@ -22,6 +24,9 @@ const props = defineProps({
   makePublic: Boolean,
   // Where Upload… opens when the cell has no path: the folder the column's paths are in most.
   folder: { type: String, default: '' },
+  // The column's Upload folder: where Upload… always opens, when set.
+  uploadFolder: { type: String, default: '' },
+  uploadFirst: Boolean,
 })
 const emit = defineEmits(['done'])
 
@@ -107,6 +112,13 @@ async function connectNow() {
   }
 }
 
+/** The picker on screen: at once, or after the uploader that opened first. */
+const shown = ref(false)
+function showPicker() {
+  shown.value = true
+  if (!dialog.value.open) dialog.value.showModal()
+}
+
 let answered = false
 function done(value) {
   answered = true
@@ -122,14 +134,14 @@ async function finish(values) {
   pickError.value = ''
   values = [...new Set(values)]
   if (props.makePublic && values.some((v) => !isUrlValue(v))) {
-    if (!connection.value) return void (pickError.value = 'Nothing written: connect to your server to make the files public.')
+    if (!connection.value) return void ((pickError.value = 'Nothing written: connect to your server to make the files public.'), showPicker())
     busy.value = true
     const urls = []
     let at = ''
     try {
       for (at of values) urls.push(isUrlValue(at) ? at : await publicUrl(at, folders))
     } catch (e) {
-      return void (pickError.value = `Nothing written: couldn’t make ${at} public: ${e.message}.`)
+      return void ((pickError.value = `Nothing written: couldn’t make ${at} public: ${e.message}.`), showPicker())
     } finally {
       busy.value = false
     }
@@ -140,26 +152,39 @@ async function finish(values) {
 const use = () => finish(props.multi ? pathValues(path.value) : pathValues(path.value).slice(0, 1))
 const onClose = () => answered || emit('done', null)
 
-// Upload…: opens where the first path is (its folder), else where the column's paths are.
+// Upload…: opens in the column's Upload folder, else where the first path is (its folder), else where the column's
+// paths are.
 const uploadFolder = computed(() => {
+  if (props.uploadFolder) return props.uploadFolder
   const first = pathValues(path.value).find((v) => !isUrlValue(v))
   return first ? first.split('/').slice(0, -1).join('/') : props.folder
 })
-/** What Highland's pick page sent back: its paths (from the root, without the leading /), or with makePublic its public URLs. */
+/**
+ * What Highland's pick page sent back: its paths (from the root, without the leading /), or with makePublic its
+ * public URLs; null when it was closed or cancelled, which ends the edit too when the uploader opened first.
+ */
 function onPicked(picked) {
   uploading.value = false
-  if (!picked?.length) return
+  if (!picked?.length) return dialog.value.open || done(null)
   if (props.makePublic) {
     const bare = picked.find((f) => typeof f.publicUrl !== 'string')
-    if (bare) return void (pickError.value = `Nothing written: the server sent no public link for ${pathKey(bare.path)}.`)
+    if (bare) return void ((pickError.value = `Nothing written: the server sent no public link for ${pathKey(bare.path)}.`), showPicker())
   }
   const values = picked.map((f) => (props.makePublic ? f.publicUrl : pathKey(f.path)))
   finish(props.multi ? [...pathValues(path.value), ...values] : values.slice(0, 1))
 }
 
-onMounted(() => {
-  dialog.value.showModal()
+/** The uploader's "Pick or type a path": back to this picker. */
+function backToPicker() {
+  uploading.value = false
+  showPicker()
+}
+
+onMounted(async () => {
   if (connection.value) refresh()
+  // Open uploader first: the uploader alone, when the server is Highland; else the picker as always.
+  if (props.uploadFirst && connection.value && (await serverInfo())) uploading.value = true
+  else showPicker()
 })
 </script>
 
@@ -262,16 +287,19 @@ onMounted(() => {
         <button type="button" @click="dialog.close()">Cancel</button>
         <button type="submit" class="primary" :disabled="busy">{{ busy ? 'Making public…' : multi ? 'Use these paths' : 'Use this path' }}</button>
       </div>
-      <HighlandPick
-        v-if="uploading"
-        :accept="pick"
-        :multi="multi"
-        :make-public="makePublic"
-        :folder="uploadFolder"
-        @done="onPicked"
-      />
     </form>
   </dialog>
+  <!-- Beside the picker, not in it: with Open uploader first it shows while the picker is closed. -->
+  <HighlandPick
+    v-if="uploading"
+    :accept="pick"
+    :multi="multi"
+    :make-public="makePublic"
+    :folder="uploadFolder"
+    :back="!shown"
+    @done="onPicked"
+    @back="backToPicker"
+  />
 </template>
 
 <style scoped>
