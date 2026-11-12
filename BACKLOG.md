@@ -117,6 +117,13 @@ Remove an item when it is fixed; add new ones as they come up.
   flagged "Not a link" (`https://münchen.de` works), and `x@münchen.de` "Not
   an email address".
 - The time list only offers half-hour slots; other times are typed.
+- Bug reported by the owner, for the next batch: in a Chips cell's picker
+  (the list under the cell editor, with counts), clicking an option other
+  than the current one doesn't set the cell's value. Seen on a single-select
+  Chips cell holding "Sah", with "Sah" typed in the editor and "Sah"
+  outlined as current; clicking Icerişeher, Sahil and so on left it
+  unchanged. Check mouse clicks (not only keys) on both single and
+  multi-select, with and without typed text, in the table and the popup.
 - Adding a row (+ Add row, Shift for top, Insert above/below) while a sort
   is active pins the new row only until its first edit is done; moving to
   the next cell re-sorts it somewhere else, so it's hard to find and finish.
