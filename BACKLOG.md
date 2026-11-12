@@ -134,11 +134,6 @@ Remove an item when it is fixed; add new ones as they come up.
   another server or a dead link only shows as "Can't show it" or "Missing"
   once it fails to load. ⌘Z after converting a column puts the paths back but
   leaves the links on in Highland (by design; turn them off there).
-- Open uploader first: a single dropped or pasted image opens Highland's
-  Image window, which needs Upload original (or Optimize) and then Done
-  before the cell fills. Asked of Highland: finish the pick right after one
-  upload when `multi` is off (single-path columns). No CSV Haus change
-  expected.
 - Owner's request for the next batch: a multi-file Server path cell shows
   "📎 3 files" with an emoji; use a paperclip icon from the app's icon set
   instead (no emoji as UI icons anywhere in CSV Haus). `pathNode` in
