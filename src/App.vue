@@ -16,7 +16,6 @@ import MoreMenu from './components/MoreMenu.vue'
 import GalleryView from './components/GalleryView.vue'
 import CardPopup, { ROW_TITLE, canBeMain, canBeImage } from './components/CardPopup.vue'
 import CustomizeCards from './components/CustomizeCards.vue'
-import PathPicker from './components/PathPicker.vue'
 import { DELIMITERS, delimiterName, parse, serialize, columnNames, guessHeader, firstRow } from './csv.js'
 import { samplesOf } from './prompts.js'
 import { theme, toggleTheme } from './theme.js'
@@ -30,6 +29,8 @@ import { shiftHeld } from './shift.js'
 
 // Loaded with its SQL engine the first time it opens.
 const SqlDialog = defineAsyncComponent(() => import('./components/SqlDialog.vue'))
+// The Server path picker, fetched with its first use.
+const PathPicker = defineAsyncComponent(() => import('./components/PathPicker.vue'))
 
 // The local file (not one from the server): its text, name, whether it came as CSVY and its view (VIEW_KEY), shared
 // by every browser tab as the one to show at the root URL. A tab with a server file open never writes them: its
@@ -1858,6 +1859,9 @@ else if (server.connection.value) openDialog.value = true
       v-if="server.pathRequest.value"
       :value="server.pathRequest.value.value"
       :pick="server.pathRequest.value.pick"
+      :multi="server.pathRequest.value.multi"
+      :make-public="server.pathRequest.value.makePublic"
+      :folder="server.pathRequest.value.folder"
       @done="server.pathRequest.value.resolve"
     />
 

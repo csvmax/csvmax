@@ -37,7 +37,7 @@ import { pointerDrag } from '../drag.js'
 import { icon } from '../icons.js'
 import { shiftHeld } from '../shift.js'
 import { Reader, loadReader, mountReader } from '../reader.js'
-import { connection, pickPath, readFile, pathKey, isImageKey, isMarkdownKey, baseName } from '../server.js'
+import { connection, pickPath, readValue, pathValues, isUrlValue, publicUrl, isImageKey, isMarkdownKey, baseName } from '../server.js'
 import FieldDialog from './FieldDialog.vue'
 import SuggestionsDialog from './SuggestionsDialog.vue'
 import FindReplaceDialog from './FindReplaceDialog.vue'
@@ -515,9 +515,26 @@ function pathEditor(cell, onRendered, success, cancel) {
   const start = String(cell.getValue() ?? '')
   const span = document.createElement('span')
   span.className = 'cell-editor path-editing'
-  span.textContent = start
-  onRendered(() => pickPath(start, kinds.get(titles.get(cell.getField()))?.pick).then((text) => (text === null || text === start ? cancel() : success(text))))
+  span.textContent = pathValues(start).join(', ')
+  onRendered(() => pickPath(start, pathOptions(cell.getField())).then((text) => (text === null || text === start ? cancel() : success(text))))
   return span
+}
+
+/**
+ * A Server path column's picker settings (server.js pickPath): its Files to pick, Allow multiple, Store public
+ * URLs, and the folder its paths are in most, where Upload… starts for an empty cell.
+ */
+function pathOptions(field) {
+  const { pick = 'all', multi = false, public: makePublic = false } = kinds.get(titles.get(field)) ?? {}
+  const counts = new Map()
+  for (const row of table.rowManager.rows)
+    for (const v of pathValues(row.data[field])) {
+      if (isUrlValue(v)) continue
+      const dir = pick === 'folders' ? v : v.split('/').slice(0, -1).join('/')
+      if (dir) counts.set(dir, (counts.get(dir) ?? 0) + 1)
+    }
+  const folder = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? ''
+  return { pick, multi, makePublic, folder }
 }
 
 /**
@@ -682,19 +699,27 @@ function valueNode(t, field, value, lines) {
 }
 
 /**
- * A Server path cell: a chip with the file's (or folder's) icon and name, the whole path as its title. Never the
- * file itself: images and documents only load in the card popup. Built as text: CSV is untrusted.
+ * A Server path cell: a chip with the file's (or folder's) icon and name, the whole path (or public URL) as its
+ * title; with several (one per line), "📎 3 files" with all of them as its title. Never the file itself: images
+ * and documents only load in the card popup. Built as text: CSV is untrusted. null for a cell of blank lines.
  */
 function pathNode(value, pick) {
-  const key = pathKey(value)
-  const kind = pick === 'folders' ? 'folder' : isImageKey(key) ? 'file-image' : isMarkdownKey(key) ? 'file-text' : 'file'
+  const values = pathValues(value)
+  if (!values.length) return null
   const chip = document.createElement('span')
   chip.className = 'path-chip'
-  chip.title = key
-  chip.innerHTML = icon(kind, 'path-icon')
+  chip.title = values.join('\n')
   const name = document.createElement('span')
   name.className = 'path-name'
-  name.textContent = baseName(key) || key
+  if (values.length > 1) {
+    chip.classList.add('path-many')
+    name.textContent = `📎 ${values.length} ${pick === 'folders' ? 'folders' : 'files'}`
+  } else {
+    const [v] = values
+    const kind = pick === 'folders' ? 'folder' : isImageKey(v) ? 'file-image' : isMarkdownKey(v) ? 'file-text' : 'file'
+    chip.innerHTML = icon(kind, 'path-icon')
+    name.textContent = baseName(v) || v
+  }
   chip.append(name)
   return chip
 }
@@ -831,22 +856,26 @@ function richPreview(tip, cell, fallback, source) {
  * downloaded now and drawn by the reader. Nothing else is downloaded. Built as text: CSV is untrusted.
  */
 function pathTip(cell) {
-  const key = pathKey(cell.getValue())
+  const values = pathValues(cell.getValue())
   const tip = document.createElement('div')
-  const line = document.createElement('div')
-  line.className = 'tip-path'
-  line.textContent = key
-  tip.append(line)
-  if (!isMarkdownKey(key)) return tip
+  for (const v of values) {
+    const line = document.createElement('div')
+    line.className = 'tip-path'
+    line.textContent = v
+    tip.append(line)
+  }
+  // One Markdown file: shown. A public URL is read without the token.
+  const [key] = values
+  if (values.length !== 1 || !isMarkdownKey(key)) return tip
   const note = document.createElement('div')
   note.className = 'tip-note'
-  if (!connection.value) {
+  if (!connection.value && !isUrlValue(key)) {
     note.textContent = 'Connect to your server to see the file.'
     tip.append(note)
     return tip
   }
   note.textContent = 'Loading…'
-  const text = readFile(key).then(
+  const text = readValue(key).then(
     (t) => (t.length > RICH_TIP_LIMIT ? `${t.slice(0, RICH_TIP_LIMIT)}…` : t || ' '),
     (e) => {
       throw new Error(e.status === 404 ? 'Missing: this file isn’t on the server.' : `Couldn’t read it: ${e.message}.`)
@@ -2059,9 +2088,51 @@ async function saveField({ name, entry, edit = null }) {
   }
   if (props.doc.header) renameColumn(field, name)
   if (toFormula) return dataToFormula(field, { name: titles.get(field), entry })
+  const from = kinds.get(titles.get(field))
+  if (entry?.type === 'serverpath' && entry.public && !(from?.type === 'serverpath' && from.public)) return publishColumn(field, entry)
   applyTypes([{ field, to: entry, edit }])
   // So ⌘Z reaches the table, after a rename alone too.
   focusGrid()
+}
+
+/** The paths in a column that aren't public URLs yet, each once: what Store public URLs makes public. */
+const privatePaths = (field) => [...new Set(table.rowManager.rows.flatMap((r) => pathValues(r.data[field]).filter((v) => !isUrlValue(v))))]
+
+/**
+ * Store public URLs turned on for a column: every path in it is made public on the server (server.js publicUrl)
+ * and replaced by its URL, with the type change as one step ⌘Z undoes (the files stay public). When one can't
+ * be made public, nothing changes and the status bar says why.
+ */
+async function publishColumn(field, entry) {
+  const keys = privatePaths(field)
+  if (!keys.length) return applyTypes([{ field, to: entry }])
+  if (!connection.value) return emit('note', 'Not changed: connect to your server to make the files public')
+  emit('note', `Making ${keys.length.toLocaleString()} ${keys.length === 1 ? 'file' : 'files'} public…`)
+  const urls = new Map()
+  let failed = null
+  // A few at a time.
+  const queue = [...keys]
+  const worker = async () => {
+    while (queue.length && !failed) {
+      const key = queue.shift()
+      try {
+        urls.set(key, await publicUrl(key, entry.pick === 'folders'))
+      } catch (e) {
+        failed ??= { key, e }
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: 6 }, worker))
+  if (failed) return emit('note', `Not changed: couldn’t make ${failed.key} public: ${failed.e.message}`)
+  if (!table || !titles.has(field)) return
+  const changes = []
+  for (const row of table.rowManager.rows) {
+    const text = String(row.data[field] ?? '')
+    const values = pathValues(text)
+    if (values.some((v) => urls.has(v))) changes.push({ row, from: text, to: values.map((v) => urls.get(v) ?? v).join('\n') })
+  }
+  applyTypes([{ field, to: entry, changes }])
+  emit('note', `Made ${keys.length.toLocaleString()} ${keys.length === 1 ? 'file' : 'files'} public: the column holds their URLs (⌘Z puts the paths back)`)
 }
 
 /** What giving a column value type to (null for none) does: { changes: [{ row, from, to }], bad: [text it can't read] }. */
@@ -2101,15 +2172,19 @@ function previewType(to) {
 }
 
 /**
- * Give file columns types ([{ field, to, edit }], to an entry or null for Text; edit a chips dictionary's
- * cell changes, see dictionaryChanges) and rewrite their cells whose meaning is clear in a value type, all
- * as one step in the history.
+ * Give file columns types ([{ field, to, edit, changes }], to an entry or null for Text; edit a chips dictionary's
+ * cell changes, see dictionaryChanges; changes the cells' changes when the caller worked them out) and rewrite
+ * their cells whose meaning is clear in a value type, all as one step in the history.
  */
 function applyTypes(list) {
   const steps = []
-  for (const { field, to, edit = null } of list) {
+  for (const { field, to, edit = null, changes: given = null } of list) {
     const from = kinds.get(titles.get(field)) ?? null
-    const { changes, problems = [] } = edit ? { changes: dictionaryChanges(field, to.multi, edit) } : conversion(field, types.kindOf(to) ? to : null)
+    const { changes, problems = [] } = given
+      ? { changes: given }
+      : edit
+        ? { changes: dictionaryChanges(field, to.multi, edit) }
+        : conversion(field, types.kindOf(to) ? to : null)
     // The dialog refuses these; the cells may have changed since.
     if (problems.length) {
       emit('note', `Not an Auto-number column: ${problems[0]}`)
@@ -3759,8 +3834,8 @@ const kindOf = (field) => (isAuto(field) ? 'autonumber' : typeOf(field) ? 'typed
 
 const galleryApi = {
   /**
-   * Every column in table order: { field, title, kind, visible, multi, pick } (multi: chips that take several
-   * values; pick: what a Server path column's picker offers, types.js PATH_PICKS).
+   * Every column in table order: { field, title, kind, visible, multi, pick } (multi: chips or Server paths that
+   * take several values; pick: what a Server path column's picker offers, types.js PATH_PICKS).
    */
   columns: () =>
     table && ready
@@ -3769,7 +3844,7 @@ const galleryApi = {
           title: titles.get(field),
           kind: kindOf(field),
           visible: table.getColumn(field).isVisible(),
-          multi: isChips(field) && settingsOf(field).multi,
+          multi: (isChips(field) && settingsOf(field).multi) || (isServerPath(field) && kinds.get(titles.get(field)).multi),
           pick: isServerPath(field) ? kinds.get(titles.get(field)).pick : null,
         }))
       : [],
@@ -3824,6 +3899,8 @@ const galleryApi = {
     if (kind === 'chips') return chipField(field, { value, anchor, bounds, save, cancel })
     return null
   },
+  /** A Server path column's picker settings, for server.js pickPath. */
+  pathOptions: (field) => pathOptions(field),
   /** Write a cell as an edit in the grid would: one step in the history, formulas and sort following. */
   edit(row, field, text) {
     if (!table || !writable(field) || !table.rowManager.rows.includes(row)) return
@@ -4564,6 +4641,7 @@ defineExpose({
     :renamable="!fieldDialog.field || isFormula(fieldDialog.field) || !!doc?.header"
     :taken="[...titles].filter(([f]) => f !== fieldDialog.field).map(([, t]) => t)"
     :filled="fieldDialog.field && !isFormula(fieldDialog.field) ? table.rowManager.rows.filter((r) => String(r.data[fieldDialog.field] ?? '') !== '').length : 0"
+    :private-paths="fieldDialog.field && !isFormula(fieldDialog.field) ? privatePaths(fieldDialog.field).length : 0"
     :preview="previewType"
     :counts="chipCounts"
     :usage="dictionaryUsage"

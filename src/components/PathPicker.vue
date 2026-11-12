@@ -1,37 +1,61 @@
 <script setup>
-import { ref, computed, onMounted, nextTick } from 'vue'
-import { connection, host, connect, listFiles, fileTree, pathKey, isImageKey, isMarkdownKey } from '../server.js'
+import { ref, computed, onMounted, nextTick, defineAsyncComponent } from 'vue'
+import { connection, host, connect, listFiles, fileTree, pathKey, pathValues, isUrlValue, isImageKey, isMarkdownKey, serverInfo, publicUrl } from '../server.js'
 import { Icon } from '../icons.js'
 import { NO_FILL } from '../pickers.js'
 
+// Highland's pick page in a frame: only fetched with the first Upload….
+const HighlandPick = defineAsyncComponent(() => import('./HighlandPick.vue'))
+
 // The Server path picker: a cell's path from the server root, picked from the server's files as the Open file
 // dialog shows them (a tree, a search that opens folders with matches), only the kind the column takes (types.js
-// PATH_PICKS), or typed in the Path box. Not connected, it offers to connect right here; the Path box works
-// either way. Opened with server.js pickPath; done(path) or done(null) for cancel.
+// PATH_PICKS), or typed in the Path box. With multi ("Allow multiple") a click ticks a file or unticks it, and the
+// Paths box holds one per line. On a Highland server, Upload… opens its pick page (HighlandPick) to upload or pick
+// there; what comes back fills the cell (added to the ticked ones with multi). With makePublic ("Store public
+// URLs") every path is made public (server.js publicUrl) and its URL written instead; if one can't be, nothing
+// is. Not connected, it offers to connect right here; the Path box works either way. Opened with server.js
+// pickPath; done(text) with the cell's new text, or done(null) for cancel. Fetched with the first use.
 const props = defineProps({
   value: { type: String, default: '' },
   pick: { type: String, default: 'all' },
+  multi: Boolean,
+  makePublic: Boolean,
+  // Where Upload… opens when the cell has no path: the folder the column's paths are in most.
+  folder: { type: String, default: '' },
 })
 const emit = defineEmits(['done'])
 
 const TITLES = { all: 'Pick a file', images: 'Pick an image', markdown: 'Pick a Markdown file', folders: 'Pick a folder' }
+const MULTI_TITLES = { all: 'Pick files', images: 'Pick images', markdown: 'Pick Markdown files', folders: 'Pick folders' }
 const NONE = { all: 'No files', images: 'No images', markdown: 'No Markdown files', folders: 'No folders' }
 const fits = { all: () => true, images: isImageKey, markdown: isMarkdownKey, folders: () => true }[props.pick] ?? (() => true)
 
 const dialog = ref(null)
-const path = ref(props.value)
+// The Path box (one line), or with multi the Paths box (one per line).
+const path = ref(props.multi ? pathValues(props.value).join('\n') : props.value)
 const query = ref('')
 const files = ref(null)
 const error = ref('')
+// Why the last Use / Upload wrote nothing.
+const pickError = ref('')
+// Ticked paths (multi), from the Paths box.
+const ticked = computed(() => new Set(props.multi ? pathValues(path.value) : []))
 // Folders opened by hand: the current path's to start with.
-const current = pathKey(props.value)
+const current = pathValues(props.value).find((v) => !isUrlValue(v)) ?? ''
 const parts = current.split('/')
 const expanded = ref(new Set(parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/'))))
 const folders = props.pick === 'folders'
 
+// Upload… is there when the server is Highland (it answers GET /?whoami).
+const highland = ref(false)
+const uploading = ref(false)
+// Making the picks public.
+const busy = ref(false)
+
 async function refresh() {
   error.value = ''
   files.value = null
+  serverInfo().then((info) => (highland.value = !!info))
   try {
     files.value = await listFiles()
   } catch (e) {
@@ -48,6 +72,14 @@ function toggle(p) {
   expanded.value = next
 }
 const kindIcon = (r) => (r.type === 'folder' ? 'folder' : isImageKey(r.path) ? 'file-image' : isMarkdownKey(r.path) ? 'file-text' : 'file')
+const isMarked = (p) => (props.multi ? ticked.value.has(p) : p === current)
+
+/** A file (or with Folders only, a folder) clicked: picked, or with multi ticked or unticked in the Paths box. */
+function choose(p) {
+  if (!props.multi) return finish([p])
+  const values = pathValues(path.value)
+  path.value = (ticked.value.has(p) ? values.filter((v) => v !== p) : [...values, p]).join('\n')
+}
 
 // Connecting from here, when not connected.
 const connecting = ref(false)
@@ -81,8 +113,49 @@ function done(value) {
   emit('done', value)
   dialog.value?.close()
 }
-const use = () => done(pathKey(path.value))
+/**
+ * The cell's new values (keys or URLs), each once. With makePublic, every key is made public first and its URL
+ * written instead; when one can't be, the picker says why and nothing is written.
+ */
+async function finish(values) {
+  if (busy.value) return
+  pickError.value = ''
+  values = [...new Set(values)]
+  if (props.makePublic && values.some((v) => !isUrlValue(v))) {
+    if (!connection.value) return void (pickError.value = 'Nothing written: connect to your server to make the files public.')
+    busy.value = true
+    const urls = []
+    let at = ''
+    try {
+      for (at of values) urls.push(isUrlValue(at) ? at : await publicUrl(at, folders))
+    } catch (e) {
+      return void (pickError.value = `Nothing written: couldn’t make ${at} public: ${e.message}.`)
+    } finally {
+      busy.value = false
+    }
+    values = [...new Set(urls)]
+  }
+  done(values.join('\n'))
+}
+const use = () => finish(props.multi ? pathValues(path.value) : pathValues(path.value).slice(0, 1))
 const onClose = () => answered || emit('done', null)
+
+// Upload…: opens where the first path is (its folder), else where the column's paths are.
+const uploadFolder = computed(() => {
+  const first = pathValues(path.value).find((v) => !isUrlValue(v))
+  return first ? first.split('/').slice(0, -1).join('/') : props.folder
+})
+/** What Highland's pick page sent back: its paths (from the root, without the leading /), or with makePublic its public URLs. */
+function onPicked(picked) {
+  uploading.value = false
+  if (!picked?.length) return
+  if (props.makePublic) {
+    const bare = picked.find((f) => typeof f.publicUrl !== 'string')
+    if (bare) return void (pickError.value = `Nothing written: the server sent no public link for ${pathKey(bare.path)}.`)
+  }
+  const values = picked.map((f) => (props.makePublic ? f.publicUrl : pathKey(f.path)))
+  finish(props.multi ? [...pathValues(path.value), ...values] : values.slice(0, 1))
+}
 
 onMounted(() => {
   dialog.value.showModal()
@@ -93,14 +166,26 @@ onMounted(() => {
 <template>
   <dialog ref="dialog" class="path-picker" aria-labelledby="picker-title" @close="onClose" @keydown.esc.stop @pointerdown.self="dialog.close()">
     <form @submit.prevent="use">
-      <h2 id="picker-title">{{ TITLES[pick] ?? TITLES.all }}</h2>
+      <div class="head">
+        <h2 id="picker-title">{{ (multi ? MULTI_TITLES : TITLES)[pick] ?? TITLES.all }}</h2>
+        <button
+          v-if="connection && highland"
+          type="button"
+          class="upload"
+          :disabled="busy"
+          :title="`Upload files to ${host}, or pick them there, in its own file picker`"
+          @click="uploading = true"
+        >
+          Upload…
+        </button>
+      </div>
       <template v-if="connection">
         <input id="picker-search" v-model="query" v-bind="NO_FILL" name="picker-search" type="search" :placeholder="`Search ${host}…`" aria-label="Search files" autofocus />
         <div class="tree" role="tree" :aria-label="`Files on ${host}`">
           <p v-if="error" class="error" role="alert"><span class="dot" />{{ error }} <button type="button" class="link" @click="refresh">Try again</button></p>
           <p v-else-if="!files" class="muted">Loading the files on {{ host }}…</p>
           <template v-else>
-            <div v-for="r in rows" :key="r.type + r.path" class="item" :class="{ current: r.path === current }">
+            <div v-for="r in rows" :key="r.type + r.path" class="item" :class="{ current: isMarked(r.path) }">
               <button
                 v-if="folders"
                 type="button"
@@ -118,13 +203,15 @@ onMounted(() => {
                 class="row"
                 role="treeitem"
                 :aria-expanded="r.type === 'folder' && !folders ? r.open : undefined"
+                :aria-selected="multi && (r.type === 'file' || folders) ? ticked.has(r.path) : undefined"
                 :style="folders ? {} : { paddingLeft: `${10 + r.depth * 18}px` }"
-                @click="r.type === 'folder' && !folders ? toggle(r.path) : done(r.path)"
+                @click="r.type === 'folder' && !folders ? toggle(r.path) : choose(r.path)"
               >
                 <span v-if="!folders" class="caret" :class="{ open: r.open, none: r.type !== 'folder' }" />
                 <Icon :name="kindIcon(r)" class="kind" :class="r.type" />
                 <span class="name">{{ r.name }}</span>
-                <span v-if="r.path === current" class="mark">now</span>
+                <span v-if="multi && ticked.has(r.path)" class="tick"><Icon name="check" /></span>
+                <span v-else-if="!multi && r.path === current" class="mark">now</span>
               </button>
             </div>
             <p v-if="!rows.length" class="muted">{{ query.trim() ? 'Nothing matches.' : `${NONE[pick] ?? NONE.all} on the server.` }}</p>
@@ -152,14 +239,37 @@ onMounted(() => {
       </div>
 
       <label class="field">
-        <span>Path</span>
-        <input id="picker-path" v-model="path" v-bind="NO_FILL" name="picker-path" class="mono" spellcheck="false" :placeholder="folders ? 'folder/subfolder' : 'folder/name.md'" />
+        <span>{{ multi ? 'Paths, one per line' : 'Path' }}</span>
+        <textarea
+          v-if="multi"
+          id="picker-path"
+          v-model="path"
+          v-bind="NO_FILL"
+          name="picker-path"
+          class="mono"
+          rows="3"
+          spellcheck="false"
+          :placeholder="folders ? 'folder/subfolder' : 'folder/name.png\nfolder/other.png'"
+        />
+        <input v-else id="picker-path" v-model="path" v-bind="NO_FILL" name="picker-path" class="mono" spellcheck="false" :placeholder="folders ? 'folder/subfolder' : 'folder/name.md'" />
       </label>
-      <p class="note">From the server root, like <span class="mono">personal/books/notes/dune.md</span>. Type or edit it by hand, or pick above.</p>
+      <p class="note">
+        From the server root, like <span class="mono">personal/books/notes/dune.md</span>. Type or edit {{ multi ? 'them' : 'it' }} by hand, or {{ multi ? 'click above to add or take out' : 'pick above' }}.
+        <template v-if="makePublic"> Each is made public and its public URL written instead: anyone with the link can open it.</template>
+      </p>
+      <p v-if="pickError" class="error pick-error" role="alert"><span class="dot" />{{ pickError }}</p>
       <div class="actions">
         <button type="button" @click="dialog.close()">Cancel</button>
-        <button type="submit" class="primary">Use this path</button>
+        <button type="submit" class="primary" :disabled="busy">{{ busy ? 'Making public…' : multi ? 'Use these paths' : 'Use this path' }}</button>
       </div>
+      <HighlandPick
+        v-if="uploading"
+        :accept="pick"
+        :multi="multi"
+        :make-public="makePublic"
+        :folder="uploadFolder"
+        @done="onPicked"
+      />
     </form>
   </dialog>
 </template>
@@ -175,17 +285,22 @@ onMounted(() => {
 }
 .path-picker::backdrop { background: color-mix(in srgb, var(--bg) 60%, transparent); }
 form { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px 18px; max-height: calc(100vh - 68px); }
-h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.head { display: flex; align-items: center; gap: 10px; }
+h2 { flex: 1; margin: 0; font-size: 16px; font-weight: 600; }
+.upload { padding: 4px 12px; border: 1px solid var(--edge); }
+.upload:hover:not(:disabled) { background: var(--hover); }
+.tick { flex: none; display: flex; color: var(--blue); font-size: 15px; }
+textarea { resize: vertical; min-height: 54px; }
 p { margin: 0; }
 button { border: none; background: transparent; color: var(--ink); font: inherit; }
-input {
+input, textarea {
   padding: 5px 8px;
   border: 1px solid var(--edge);
   border-radius: 0;
   background: var(--surface);
   color: var(--ink);
 }
-input:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
+input:focus, textarea:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
 .tree { display: flex; flex-direction: column; min-height: 200px; max-height: 340px; overflow: auto; border: 1px solid var(--line); }
 .item { display: flex; align-items: center; }
 .item:hover, .item:focus-within { background: var(--hover); }
@@ -210,6 +325,7 @@ input:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
 .kind.folder :deep(path) { fill: var(--yellow); }
 .mark { flex: none; padding: 0 6px; border: 1px solid var(--line); color: var(--muted-2); font-size: 11px; }
 .muted { margin: 8px 10px; color: var(--muted-2); font-size: 13px; }
+.pick-error { margin: 0 !important; }
 .error { display: flex; align-items: center; gap: 8px; margin: 8px 10px; color: var(--red); font-size: 13px; line-height: 1.4; }
 .dot { flex: none; width: 10px; height: 10px; background: var(--red); }
 .link { padding: 0; color: var(--blue); text-decoration: underline; }

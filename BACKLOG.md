@@ -3,47 +3,6 @@
 Known follow-ups and small gaps that were left open when features shipped.
 Remove an item when it is fixed; add new ones as they come up.
 
-## Planned for the next batch (owner decisions)
-
-Uploading files to the server, and storing them in Server Path columns:
-
-- **Framing headers.** Today any site can iframe both apps (no
-  `frame-ancestors` / `X-Frame-Options`). CSV Haus: `firebase.json` headers
-  with `Content-Security-Policy: frame-ancestors 'self'` on every path; check
-  both https://csvhaus.naivebias.com (behind Cloudflare) and
-  https://nb-csvhaus.web.app after deploying. Highland (rustamli/highland):
-  `frame-ancestors 'none'` on `/ui/*` in its `_headers`, except the pick page,
-  which allows `https://csvhaus.naivebias.com https://nb-csvhaus.web.app`.
-  The header must be an HTTP response header (`<meta>` is ignored).
-- **Upload through Highland, not in CSV Haus.** Highland gets a pick/upload
-  mode of its file manager (uploads, folders, Squoosh optimisation,
-  thumbnails stay in Highland only). CSV Haus opens it in an iframe inside a
-  modal. Handshake by `postMessage`: the iframe says it's ready, CSV Haus
-  sends `{ token, folder, accept, multi }` (never in the URL; iframe storage
-  is partitioned, so Highland can't use its own saved keys there), Highland
-  answers `{ files: [{ path, publicUrl, thumbUrl }] }`. Both sides check
-  `event.origin` against the two CSV Haus addresses / the Highland address.
-  No upload or codec code in CSV Haus; its initial load mustn't grow.
-- **Server Path: "Allow multiple".** One value per line inside the cell
-  (paths and URLs can contain commas). Picker multi-selects and has
-  "Upload…" (the iframe above). Cells and cards: a name chip for one file,
-  "📎 3 files" for several; the popup lists each file with a thumbnail. Main
-  image uses the first file.
-- **Server Path: "Store public URLs".** After a pick or upload, CSV Haus makes
-  the file public (`POST /<path>?public`, or reads `GET /<path>?public`;
-  files in a public folder already have the folder's link) and writes the
-  public URL into the cell instead of the path. Previews then use the public
-  URL and its `?thumb` without the token. Public links follow renames and
-  moves in Highland.
-  - Turning it on for a column with paths converts them: every file is made
-    public and its path replaced by its URL, as one ⌘Z, after a confirmation
-    that warns how many files will become public (anyone with the link can
-    open them).
-  - Turning it off keeps the URLs as they are (a `/p/<id>/name` URL can't be
-    turned back into a path); links are not turned off in Highland.
-  - If Highland refuses (public module off, read-only key), the pick fails
-    with that reason and nothing is written.
-
 ## SQL reports
 
 - The "wrong result until scrolled" report (Страны авторов in books.csvy)
@@ -167,6 +126,19 @@ Uploading files to the server, and storing them in Server Path columns:
 
 ## Gallery view
 
+- Server path, Allow multiple: filters, sorting and SQL see the cell's text
+  with its line breaks; "contains" matches any of the files, but there is no
+  per-file "has" rule as for chips.
+- Server path, Store public URLs: the picker's tree can't mark the files a
+  cell already holds as URLs (a `/p/<id>/` URL names no path), and a URL from
+  another server or a dead link only shows as "Can't show it" or "Missing"
+  once it fails to load. ⌘Z after converting a column puts the paths back but
+  leaves the links on in Highland (by design; turn them off there).
+- Upload… shows only when the server answers `GET /?whoami` as Highland
+  does, and frames `<server>/ui/pick/`, which only allows the two production
+  origins and `http://localhost:5173`: a dev server on another port, or a
+  preview channel, gets a frame the browser refuses (the modal says the page
+  didn't answer after 20 seconds).
 - Customize cards keeps the order of the fields that are shown; hidden ones go
   back to table order, and a column added later isn't on cards until ticked.
 - An edit in the popup doesn't re-run filters (as in the table): a card that

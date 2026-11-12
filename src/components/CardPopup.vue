@@ -8,13 +8,15 @@ export const canBeImage = (c) => c.kind === 'url' || (c.kind === 'serverpath' &&
 </script>
 
 <script setup>
-import { ref, shallowRef, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, shallowRef, computed, watch, nextTick, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import { Icon } from '../icons.js'
 import { NO_FILL } from '../pickers.js'
 import { Reader, loadReader } from '../reader.js'
-import { connection, listFiles, readFile, writeFile, pickPath, pathKey, keyProblem, isMarkdownKey } from '../server.js'
-import PathPreview from './PathPreview.vue'
+import { connection, listFiles, readFile, readValue, writeFile, pickPath, pathKey, pathValues, firstValue, isUrlValue, keyProblem, isMarkdownKey } from '../server.js'
 import MainImage from './MainImage.vue'
+
+// A Server path field's files under its chip, fetched with the first popup that has one.
+const PathPreview = defineAsyncComponent(() => import('./PathPreview.vue'))
 
 // The rich reader (ComarkReader) is fetched with the first popup that has Markdown; until then Markdown
 // fields show as their cells do.
@@ -94,7 +96,8 @@ const full = ref('')
 
 // --- The main content as a server file -------------------------------------
 const mainIsFile = computed(() => main.value?.kind === 'serverpath')
-const mainKey = computed(() => (mainIsFile.value ? pathKey(mainText.value) : ''))
+// The first file when the cell has several.
+const mainKey = computed(() => (mainIsFile.value ? firstValue(mainText.value) : ''))
 // The file the main content names: { key, state, text, entry, error }. state: 'none' (no path), 'notmd' (a path
 // not ending in .md, never read), 'offline', 'loading', 'ok', 'missing' or 'error'; entry its { size, uploaded } as read (null while missing), which the
 // check before a save compares with the server's.
@@ -107,6 +110,15 @@ async function loadFile() {
   if (!mainIsFile.value) return (file.value = null)
   if (!key) return set({ state: 'none' })
   if (!isMarkdownKey(key)) return set({ state: 'notmd' })
+  if (isUrlValue(key)) {
+    // A public URL: read without the token, and not edited here (it names no path to write to).
+    set({ state: 'loading' })
+    try {
+      return set({ state: 'ok', text: await readValue(key), url: true })
+    } catch (e) {
+      return set({ state: e.status === 404 ? 'missing' : 'error', error: e.message, url: true })
+    }
+  }
   if (!connection.value) return set({ state: 'offline' })
   set({ state: 'loading' })
   try {
@@ -177,7 +189,8 @@ async function saveCopy() {
     if ((await listFiles()).some((f) => f.key === key)) return void (fileError.value = `${key} already exists. Pick another name.`)
     const info = await writeFile(key, draft.value)
     file.value = { key, state: 'ok', text: draft.value, entry: info, error: '' }
-    props.api.edit(editRow, main.value.field, key)
+    // In place of the first file, the others kept.
+    props.api.edit(editRow, main.value.field, [key, ...pathValues(props.api.text(editRow, main.value.field)).slice(1)].join('\n'))
     closeFile()
   } catch (e) {
     fileError.value = `Not saved: ${e.message}.`
@@ -196,7 +209,7 @@ function close() {
 async function pickFor(c) {
   const row = props.row
   const start = props.api.text(row, c.field)
-  const text = await pickPath(start, c.pick)
+  const text = await pickPath(start, props.api.pathOptions(c.field))
   if (text !== null && text !== start) props.api.edit(row, c.field, text)
   refocus()
 }
@@ -268,6 +281,7 @@ async function startEdit(c, e) {
   if (e?.target.closest?.('a[href], summary')) return
   if (e?.type === 'keydown') e.preventDefault()
   if (c.kind === 'serverpath' && c !== main.value) return pickFor(c)
+  if (c === main.value && file.value?.url) return
   editing.value = c.field
   editRow = props.row
   cancelled = false
@@ -469,8 +483,8 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
               <button
                 v-else
                 class="edit"
-                :title="mainIsFile ? 'Edit the Markdown file; Done saves it to the server' : main.kind === 'markdown' ? 'Edit the Markdown source' : 'Edit the text'"
-                :disabled="mainIsFile && !['ok', 'missing'].includes(file?.state)"
+                :title="file?.url ? 'A public URL is read here, not edited: edit the file on the server' : mainIsFile ? 'Edit the Markdown file; Done saves it to the server' : main.kind === 'markdown' ? 'Edit the Markdown source' : 'Edit the text'"
+                :disabled="mainIsFile && (file?.url || !['ok', 'missing'].includes(file?.state))"
                 @click="startEdit(main)"
               >
                 Edit
@@ -522,7 +536,7 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
                 <p v-else-if="file?.state === 'loading'" class="reader-empty">Loading <span class="mono">{{ file.key }}</span>…</p>
                 <p v-else-if="file?.state === 'missing'" class="flag">
                   <span class="dot" />Missing: <span class="mono">{{ file.key }}</span> isn’t on the server.
-                  <button class="link" @click="startEdit(main)">Write it</button>
+                  <button v-if="!file.url" class="link" @click="startEdit(main)">Write it</button>
                 </p>
                 <p v-else-if="file?.state === 'error'" class="flag"><span class="dot" />Couldn’t read {{ file.key }}: {{ file.error }}.</p>
                 <component :is="ComarkReader" v-else-if="file?.text && ComarkReader" :source="file.text" />
@@ -575,8 +589,8 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
                   </component>
                   <div v-else-if="c.node" v-node="c.node" />
                   <span v-else class="empty">—</span>
-                  <!-- Not the main image's own field: the image is on top already. -->
-                  <PathPreview v-if="c.kind === 'serverpath' && c.text.trim() && c.field !== image?.field" :path="c.text" :pick="c.pick" @open="(src) => (full = src)" />
+                  <!-- Not the main image's own field, the image being on top already, unless it has several files. -->
+                  <PathPreview v-if="c.kind === 'serverpath' && c.text.trim() && (c.field !== image?.field || pathValues(c.text).length > 1)" :path="c.text" :pick="c.pick" @open="(src) => (full = src)" />
                 </div>
               </dd>
             </div>

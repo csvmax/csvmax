@@ -79,11 +79,11 @@ export function keyFromPath(path) {
   }
 }
 
-// json: a body to send as JSON.
-async function request(conn, key, { json, ...init } = {}) {
+// json: a body to send as JSON; query: what follows the path (?public), as it is.
+async function request(conn, key, { json, query = '', ...init } = {}) {
   let res
   try {
-    res = await fetch(`${conn.url}/${encodeKey(key)}`, {
+    res = await fetch(`${conn.url}/${encodeKey(key)}${query}`, {
       ...init,
       ...(json ? { body: JSON.stringify(json) } : {}),
       cache: 'no-store',
@@ -132,17 +132,112 @@ export async function readFile(key) {
   return (await request(connection.value, key)).text()
 }
 
+/** A Server path value's text: a key read with the token, a public URL without it. */
+export async function readValue(value) {
+  if (!isUrlValue(value)) return readFile(value)
+  let res
+  try {
+    res = await fetch(value.trim(), { cache: 'no-store', referrerPolicy: 'no-referrer' })
+  } catch {
+    throw new ServerError(navigator.onLine ? UNREACHABLE : 'offline')
+  }
+  if (res.status === 404) throw new ServerError('not found at its public link (404)', 404)
+  if (!res.ok) throw new ServerError(`the public link answered ${res.status}`, res.status)
+  return res.text()
+}
+
+/**
+ * What the server says about the token (Highland's GET /?whoami): { space, access, modules }, or null for a
+ * server that isn't Highland (it answers with something else) or can't be reached. Kept per URL and token.
+ */
+const infos = new Map()
+export function serverInfo(conn = connection.value) {
+  if (!conn) return Promise.resolve(null)
+  const id = `${conn.url}\n${conn.token}`
+  if (!infos.has(id))
+    infos.set(
+      id,
+      request(conn, '', { query: '?whoami' })
+        .then((res) => res.json())
+        .then((info) => (info && typeof info.space === 'string' && typeof info.access === 'string' ? info : null))
+        .catch(() => (infos.delete(id), null))
+    )
+  return infos.get(id)
+}
+
+/**
+ * The public URL of a file (or, with folder, a folder) on the server, made public first when it isn't yet:
+ * GET /<key>?public reads its link (one through a public folder included), POST /<key>?public turns one on.
+ * Throws a ServerError saying why not (a read-only key, the public module off, a server without public links);
+ * nothing is posted to a server whose GET doesn't answer as Highland does.
+ */
+export async function publicUrl(key, folder = false) {
+  const path = folder ? `${pathKey(key)}/` : pathKey(key)
+  const ask = async (method) => {
+    let res
+    try {
+      res = await request(connection.value, path, { method, query: '?public' })
+    } catch (e) {
+      if (e.status === 403 && /read-only/i.test(e.reason)) throw new ServerError('the key is read-only, so it can’t make files public', 403, e.reason)
+      if (e.status === 403 && /public module/i.test(e.reason)) throw new ServerError('public links are off for this space (Highland’s public module)', 403, e.reason)
+      if (e.status === 404) throw new ServerError('not found on the server (404)', 404, e.reason)
+      throw e
+    }
+    let info = null
+    try {
+      info = await res.json()
+    } catch {}
+    if (typeof info?.public !== 'boolean') throw new ServerError('the server doesn’t make public links (Highland does)')
+    return info
+  }
+  let info = await ask('GET')
+  if (!info.public) info = await ask('POST')
+  if (!info.public || typeof info.url !== 'string') throw new ServerError('the server didn’t give it a public link')
+  return info.url
+}
+
 // --- Server path cells ---------------------------------------------------
 // A Server path column's cells hold a file's key (or a folder's, a prefix of keys) from the server root, as
-// SQL reports name files: personal/books/notes/dune.md.
+// SQL reports name files: personal/books/notes/dune.md. With "Allow multiple", one per line. With "Store public
+// URLs", a value is the file's public URL instead (https://…/p/<id>/dune.md), which needs no token to read.
 
 const IMAGE = /\.(png|jpe?g|gif|webp|avif|svg|ico|bmp)$/i
 /** A cell's text as a key: no spaces around it, no slashes before or after. */
 export const pathKey = (text) => String(text ?? '').trim().replace(/^\/+|\/+$/g, '')
-export const isImageKey = (key) => IMAGE.test(key)
-export const isMarkdownKey = (key) => /\.md$/i.test(key)
-/** The file's or folder's own name, its last part. */
-export const baseName = (key) => pathKey(key).split('/').at(-1)
+/** Whether a value is a URL (a public link) rather than a key. */
+export const isUrlValue = (value) => /^https?:\/\//i.test(String(value ?? '').trim())
+/** A Server path cell's values, one per line, blank lines left out: keys (pathKey), or URLs as they are. */
+export const pathValues = (text) =>
+  String(text ?? '')
+    .split(/\r?\n/)
+    .map((v) => (isUrlValue(v) ? v.trim() : pathKey(v)))
+    .filter(Boolean)
+/** The first of a cell's values, or '': what Main image and main content use. */
+export const firstValue = (text) => pathValues(text)[0] ?? ''
+// A URL's path without its query, or the key.
+const pathOf = (value) => {
+  if (!isUrlValue(value)) return pathKey(value)
+  try {
+    return new URL(value.trim()).pathname
+  } catch {
+    return value
+  }
+}
+export const isImageKey = (value) => IMAGE.test(pathOf(value))
+export const isMarkdownKey = (value) => /\.md$/i.test(pathOf(value))
+/** The file's or folder's own name, its last part (a URL's decoded). */
+export function baseName(value) {
+  const name = pathOf(value).replace(/\/+$/, '').split('/').at(-1)
+  try {
+    return isUrlValue(value) ? decodeURIComponent(name) : name
+  } catch {
+    return name
+  }
+}
+// A Highland public link: /p/<id>/…, whose ?thumb is its thumbnail (or redirects to the image when it has none).
+const PUBLIC_LINK = /^https?:\/\/[^/]+\/p\/[0-9a-f]+\//i
+/** A small version of an image value for lists and card covers: a public link's ?thumb, else the image itself. */
+export const thumbOf = (value) => (PUBLIC_LINK.test(value) && !/\.svg$/i.test(pathOf(value)) ? Promise.resolve(`${value}?thumb`) : imageUrl(value))
 /** Every folder files are in, from their keys' prefixes: a/b/c.md is in a and a/b. Sorted. */
 export const foldersOf = (files) =>
   [...new Set(files.flatMap((f) => f.key.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/'))))].sort()
@@ -158,6 +253,8 @@ const images = new Map()
  * text (a server keeping text only, as Highland does with its binary module off).
  */
 export function imageUrl(key) {
+  // A public URL loads as it is, without the token.
+  if (isUrlValue(key)) return Promise.resolve(key.trim())
   const id = `${connection.value?.url}\n${key}`
   let url = images.get(id)
   if (!url) {
@@ -248,15 +345,19 @@ export function fileTree(files, { query = '', expanded = new Set(), folders = fa
   return out
 }
 
-// The Server path picker (PathPicker, in App): { value, pick, resolve } while it is open. pickPath opens it and
-// resolves to the path chosen, or null when cancelled.
+// The Server path picker (PathPicker, in App): { value, pick, multi, makePublic, folder, resolve } while it is open.
+// pickPath opens it with the column's settings (pick, multi, makePublic: its "Store public URLs") and folder, where
+// Upload… starts when the cell is empty; it resolves to the cell's new text, or null when cancelled.
 export const pathRequest = shallowRef(null)
-export function pickPath(value, pick = 'all') {
+export function pickPath(value, { pick = 'all', multi = false, makePublic = false, folder = '' } = {}) {
   pathRequest.value?.resolve(null)
   return new Promise((resolve) => {
     pathRequest.value = {
       value,
       pick,
+      multi,
+      makePublic,
+      folder,
       resolve: (path) => {
         pathRequest.value = null
         resolve(path)

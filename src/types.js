@@ -145,7 +145,8 @@ const strings = (x) => (Array.isArray(x) ? [...new Set(x.filter((v) => typeof v 
  *   longtext, markdown, url, email   { type }
  *   chips     { type, multi, open: true, extra: [values no cell uses yet] }, "Allow new values" on, or
  *             { type, multi, open: false, dictionary: [every allowed value] }
- *   serverpath  { type, pick: 'all' | 'images' | 'markdown' | 'folders' }: a path from the server root
+ *   serverpath  { type, pick: 'all' | 'images' | 'markdown' | 'folders', multi, public }: a path from the server
+ *             root; multi: several, one per line; public: picks are made public and cells keep their public URLs
  *   formula   { type, formula, format (a value type, or null for results as they are), after (the column
  *             left of it, null when first) }
  *   number …  a value type (fieldType)
@@ -164,7 +165,7 @@ export function columnType(x) {
       return { type: 'chips', multi, open: true, extra: strings(x.extra) }
     }
     case 'serverpath':
-      return { type: 'serverpath', pick: PATH_PICKS.some((p) => p.value === x.pick) ? x.pick : 'all' }
+      return { type: 'serverpath', pick: PATH_PICKS.some((p) => p.value === x.pick) ? x.pick : 'all', multi: x.multi === true, public: x.public === true }
     case 'formula':
       return typeof x.formula === 'string'
         ? { type: 'formula', formula: x.formula, format: fieldType(x.format), after: typeof x.after === 'string' ? x.after : null }
@@ -785,7 +786,8 @@ export function describe(field) {
   if (!field) return 'Text'
   if (field.type === 'autonumber') return 'Auto-number · whole numbers'
   if (DEFAULTS[field.type]) return `${typeLabel(field.type)} · ${patternOf(field)}`
-  if (field.type === 'serverpath') return `Server path · ${PATH_PICKS.find((p) => p.value === field.pick).label.toLowerCase()}`
+  if (field.type === 'serverpath')
+    return `Server path · ${[PATH_PICKS.find((p) => p.value === field.pick).label.toLowerCase(), field.multi && 'multiple', field.public && 'public URLs'].filter(Boolean).join(', ')}`
   if (field.type === 'chips') return `Chips · ${field.multi ? 'multi-select' : 'single select'}${field.open === false ? ', fixed list' : ''}`
   return typeLabel(field.type)
 }

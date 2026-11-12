@@ -26,6 +26,8 @@ const props = defineProps({
   taken: { type: Array, default: () => [] },
   // How many of the column's cells have text, for the Data → Formula question.
   filled: { type: Number, default: 0 },
+  // How many paths in the column aren't public URLs yet, for the Store public URLs question.
+  privatePaths: { type: Number, default: 0 },
   // A value type → what applying it would do: { changed, failed, samples: [[from, to]], bad }, or null; for
   // Auto-number also { problems (why it can't be one), more, filled (empty cells it numbers), first, next }.
   preview: { type: Function, required: true },
@@ -64,7 +66,11 @@ const start = (type) => (props.entry?.type === type ? props.entry : props.curren
 const chipStart = start('chips') ?? { ...defaultEntry('chips'), multi: props.multiGuess }
 const formulaStart = start('formula') ?? defaultEntry('formula')
 // Server path: which files its picker offers.
-const pathPick = ref((start('serverpath') ?? defaultEntry('serverpath')).pick)
+const pathStart = start('serverpath') ?? defaultEntry('serverpath')
+const pathPick = ref(pathStart.pick)
+// Several paths per cell, one per line; and public URLs instead of paths.
+const pathMulti = ref(pathStart.multi)
+const pathPublic = ref(pathStart.public)
 
 const wasFormula = computed(() => props.current?.type === 'formula' || props.isNew)
 const result = computed(() => (isValue(kind.value) && !wasFormula.value ? props.preview(valueEntry.value) : null))
@@ -103,7 +109,7 @@ function save() {
   if (kind.value === 'formula') entry = { type: 'formula', ...formulaPanel.value.commit() }
   else if (kind.value === 'chips') ({ entry, edit, question } = chipPanel.value.commit())
   else if (isValue(kind.value)) entry = valueEntry.value
-  else if (kind.value === 'serverpath') entry = { type: 'serverpath', pick: pathPick.value }
+  else if (kind.value === 'serverpath') entry = { type: 'serverpath', pick: pathPick.value, multi: pathMulti.value, public: pathPublic.value }
   else if (kind.value !== 'text') entry = { type: kind.value }
   const label = name.value || props.name || 'untitled'
   if (!props.isNew && props.current?.type !== 'formula' && kind.value === 'formula') {
@@ -115,6 +121,13 @@ function save() {
     question = {
       message: `Make “${label}” a ${typeLabel(kind.value)} column? Its results as shown now are written into the CSV file as cells you can edit, and the formula goes. ⌘Z brings it back.`,
       button: 'Write results',
+    }
+  }
+  if (entry?.type === 'serverpath' && entry.public && !(props.current?.type === 'serverpath' && props.current.public) && props.privatePaths) {
+    const n = plural(props.privatePaths, 'file')
+    question = {
+      message: `Make ${n} public? Each gets a public link on the server, and its URL replaces its path in “${label}”. Anyone with a link can open the file, without a key. ⌘Z puts the paths back, but the files stay public (turn links off on the server).`,
+      button: `Make ${n} public`,
     }
   }
   const payload = { name: props.renamable ? name.value : props.name, entry, edit }
@@ -212,6 +225,18 @@ onMounted(async () => {
               <input v-model="pathPick" type="radio" name="path-pick" :value="p.value" />{{ p.label }}
             </label>
             <p class="muted">What the picker offers. Folders are the ones files are in. Cells can still hold any path typed by hand.</p>
+            <label class="check">
+              <input v-model="pathMulti" type="checkbox" name="path-multi" />
+              <span><strong>Allow multiple</strong> Several files in a cell, one per line; cells show “📎 3 files”, and the main image is the first.</span>
+            </label>
+            <label class="check">
+              <input v-model="pathPublic" type="checkbox" name="path-public" />
+              <span>
+                <strong>Store public URLs</strong> Files picked or uploaded are made public, and their public URL is written instead of the path, so
+                they show without your key. Anyone with a link can open the file.
+                <template v-if="current?.type === 'serverpath' && current.public && !pathPublic"> Turning it off keeps the URLs as they are.</template>
+              </span>
+            </label>
           </div>
           <p v-else-if="toAuto && wasFormula" class="effect bad">
             <span class="dot" />A formula’s results can’t become Auto-numbers here: make the column a Number first, then Auto-number.
@@ -321,6 +346,9 @@ button { border: none; background: transparent; color: var(--ink); }
 .pick.on { border-color: var(--edge); background: var(--hover); }
 .pick input { margin: 0; accent-color: var(--blue); }
 .picks .muted { margin-top: 4px; }
+.check { display: flex; align-items: flex-start; gap: 8px; margin-top: 6px; padding: 6px 8px; border: 1px solid var(--line); font-size: 13px; line-height: 1.4; cursor: pointer; }
+.check input { margin: 3px 0 0; accent-color: var(--blue); }
+.check strong { margin-right: 4px; }
 .confirm {
   padding: 10px 12px;
   border: 1px solid var(--edge);

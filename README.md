@@ -380,6 +380,33 @@ diagram.
   sent text or refused), and a path that isn't on the server is flagged
   "Missing". When files are renamed or moved, cells keep the old path. The
   file holds the path as text, and so do filters, sorting and SQL reports.
+  - **Allow multiple**: a cell holds several paths, one per line (paths and
+    URLs can contain commas). The picker ticks and unticks files with a
+    click, and its **Paths** box holds one per line. Cells and cards show a
+    chip with the name for one file and "📎 3 files" for several (all of
+    them in the tooltip); the card popup lists each with a thumbnail. Main
+    image and main content use the first file.
+  - **Upload…** (in the picker, on a Highland server) opens Highland's pick
+    page (`<server>/ui/pick/`) in a frame, to upload files or folders there
+    (with its image optimisation and thumbnails) or pick there. What comes
+    back fills the cell (added to it with Allow multiple). It opens in the
+    folder of the cell's first path, else the folder the column's paths are
+    in most, and follows the column's Files to pick, Allow multiple and the
+    app's theme. The token goes to the frame by `postMessage`, only to the
+    server's origin, never in its URL; messages count only from that origin
+    and that frame. Its code is fetched with the first Upload….
+  - **Store public URLs**: a pick or upload makes the file public on the
+    server (`POST /<path>?public`, or the link it already has, a public
+    folder's included) and writes its public URL (`…/p/<id>/name`) instead of
+    the path. Previews then load the public URL, and covers and thumbnails
+    its `?thumb`, without the token; the link follows renames and moves in
+    Highland. A public `.md` main content is read, not edited. Turning it on
+    for a column that has paths asks first ("Make 6 files public? … Anyone
+    with a link can open the file") and then makes them all public and
+    writes their URLs, one step ⌘Z undoes (the links stay on). If the server
+    refuses (a read-only key, the public module off), nothing is written and
+    the picker, the frame or the status bar says why. Turning it off keeps
+    the URLs.
 - **URL** and **Email** show cells as links with a small open icon. Clicking
   the text or the icon opens it (a URL in a new tab, an email address as a
   `mailto:` link); clicking elsewhere in the cell selects it, and double-click
@@ -765,6 +792,10 @@ Any server with this API works; the URL is yours, csvhaus never has one built in
   answers 409 with `{"error", "conflicts": [...]}` and changes nothing, unless
   the body has `"overwrite": true`. A missing file is a 404.
 - `DELETE <url>/<key>` deletes a file (404 when missing).
+- Optional, as Highland has them: `GET <url>/?whoami` (a JSON object with
+  `space` and `access`) shows **Upload…** in the Server path picker, which
+  frames `<url>/ui/pick/`; `GET` and `POST <url>/<key>?public` read and turn
+  on a file's public link (`{"public", "url"}`) for **Store public URLs**.
 - Every request sends `Authorization: Bearer <token>`.
 - Text only: UTF-8 without null bytes, up to 10 MB (otherwise 415 or 413; an
   empty body is a 400). `mcp` is reserved. Errors are JSON `{"error": "..."}`.
@@ -802,6 +833,9 @@ Firebase Hosting, configured in `firebase.json` for the `nb-csvhaus` site:
 npm run firebase-deploy
 ```
 
+Every path is served with `Content-Security-Policy: frame-ancestors 'self'`,
+so no other site can frame the app.
+
 ## Project layout
 
 ```
@@ -837,8 +871,9 @@ src/
     CardPopup.vue           an opened card or table row: every field, edited with the table's editors; ← / →; the Markdown reader; a server .md file as main content, edited and saved with a change check; the main image, full size; Customize popup (title, main content, main image, size, zoom)
     CustomizeCards.vue      Customize cards (Gallery toolbar): title, fields and their order, main content, main image, cover on cards, image-only cards
     MainImage.vue           a card's main image: in the popup's sidebar or as a card's cover or an image-only card; URL or server image, placeholder
-    PathPicker.vue          the Server path picker: the server's tree filtered to a kind, search, Path box, Connect when not connected
-    PathPreview.vue         a Server path field in the card popup: its .md file read, its image, or Missing
+    PathPicker.vue          the Server path picker (lazy): the server's tree filtered to a kind, search, Path box (one per line with Allow multiple), Upload…, public links, Connect when not connected
+    HighlandPick.vue        Upload…: Highland's pick page in a frame inside a modal, its postMessage handshake (lazy)
+    PathPreview.vue         a Server path field in the card popup (lazy): its .md file read, its image, a list with thumbnails for several, or Missing
     FieldDialog.vue         the Field settings dialog: name, types by group in a sidebar, the type's settings, Data ⇄ Formula confirmation
     ChipFields.vue          Chips settings in it: single/multi-select, Allow new values, column values with counts, extras or dictionary
     SuggestionsDialog.vue   the Review suggestions dialog: suggested types per column, apply or dismiss

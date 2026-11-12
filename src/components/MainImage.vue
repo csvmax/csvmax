@@ -1,6 +1,6 @@
 <script setup>
 import { ref, watch, onMounted, onUnmounted } from 'vue'
-import { imageUrl, pathKey, baseName } from '../server.js'
+import { imageUrl, thumbOf, firstValue, baseName } from '../server.js'
 import { safeImage } from '../htmltags.js'
 import { linkOf } from '../links.js'
 
@@ -10,7 +10,8 @@ import { linkOf } from '../links.js'
 // the card popup (mode 'side') it scales to its sidebar, a click opening it full size ('open' with its address);
 // on cards (mode 'cover', with lazy) it fills a band on top and only loads once on screen; as an image-only card
 // (mode 'fit', with lazy) it fills the card, which GalleryView shapes to the image's proportions ('ratio' says them
-// once it loads).
+// once it loads). A Server path cell with several files shows the first; a public URL loads without the token, and
+// as a cover its thumbnail (?thumb).
 const props = defineProps({
   // The column's kind: 'url' or 'serverpath'.
   kind: { type: String, required: true },
@@ -32,7 +33,7 @@ const urlOf = (text) => {
   const link = linkOf(t)
   return safeImage(t) ?? (link && !link.startsWith('mailto:') ? safeImage(link) : null)
 }
-const name = () => (props.kind === 'url' ? props.value.trim().split(/[?#]/)[0].split('/').filter(Boolean).at(-1) ?? props.value : baseName(props.value))
+const name = () => (props.kind === 'url' ? props.value.trim().split(/[?#]/)[0].split('/').filter(Boolean).at(-1) ?? props.value : baseName(firstValue(props.value)))
 
 let run = 0
 async function load() {
@@ -48,7 +49,8 @@ async function load() {
     return
   }
   try {
-    const url = await imageUrl(pathKey(props.value))
+    const first = firstValue(props.value)
+    const url = await (props.mode === 'cover' ? thumbOf(first) : imageUrl(first))
     if (n === run) src.value = url
   } catch (e) {
     if (n !== run) return
