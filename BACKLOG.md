@@ -133,6 +133,11 @@ Remove an item when it is fixed; add new ones as they come up.
   and closes on the first pick (Esc cancels), multi-select toggles and
   stays open, committing on close (Esc means done). Keep CSV Haus's own
   chip colours and counts.
+- Owner's request for the next batch: a Chips setting in Field settings to
+  turn off per-value colours, so every chip in the column is one colour.
+  Off by default (today's colours). Saved with the column's type like other
+  Chips options (csvhaus:view and CSVY), and applied everywhere chips show:
+  cells, the editor's list, cards, the popup and the filter's suggestions.
 - Adding a row (+ Add row, Shift for top, Insert above/below) while a sort
   is active pins the new row only until its first edit is done; moving to
   the next cell re-sorts it somewhere else, so it's hard to find and finish.
