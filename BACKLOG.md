@@ -124,6 +124,15 @@ Remove an item when it is fixed; add new ones as they come up.
   outlined as current; clicking Icerişeher, Sahil and so on left it
   unchanged. Check mouse clicks (not only keys) on both single and
   multi-select, with and without typed text, in the table and the popup.
+  Owner's request with it: make the Chips editor work like Diamant's
+  single/multi select (rustamli/diamant, private:
+  packages/diamant-web/frontend/select-popup.js, used by DataGrid.vue's cell
+  editor and the expanded row): a filter box over the options with a check
+  on the selected ones, a blank row that clears the cell, an "Add option"
+  row when the typed text matches nothing exactly; single-select commits
+  and closes on the first pick (Esc cancels), multi-select toggles and
+  stays open, committing on close (Esc means done). Keep CSV Haus's own
+  chip colours and counts.
 - Adding a row (+ Add row, Shift for top, Insert above/below) while a sort
   is active pins the new row only until its first edit is done; moving to
   the next cell re-sorts it somewhere else, so it's hard to find and finish.
