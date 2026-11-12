@@ -134,10 +134,20 @@ Remove an item when it is fixed; add new ones as they come up.
   another server or a dead link only shows as "Can't show it" or "Missing"
   once it fails to load. ⌘Z after converting a column puts the paths back but
   leaves the links on in Highland (by design; turn them off there).
-- Open uploader first: Highland's pick page takes dropped files, but not a
-  pasted image (⌘V) outside its Image… window, so pasting needs Image… first
-  (asked of Highland). A single dropped image opens its Image window, which
-  needs Upload original (or Optimize) and then Done before the cell fills.
+- Open uploader first: a single dropped or pasted image opens Highland's
+  Image window, which needs Upload original (or Optimize) and then Done
+  before the cell fills. Asked of Highland: finish the pick right after one
+  upload when `multi` is off (single-path columns). No CSV Haus change
+  expected.
+- Owner's request for the next batch: a multi-file Server path cell shows
+  "📎 3 files" with an emoji; use a paperclip icon from the app's icon set
+  instead (no emoji as UI icons anywhere in CSV Haus). `pathNode` in
+  CsvTable.vue; also the "Allow multiple" hint in FieldDialog.vue.
+- Owner's request for the next batch: Server path chips (`.path-chip` in
+  table.css) make the cell and row slightly taller than a plain cell,
+  likely from the chip's 1px border. Keep them one line tall as `.chip`
+  does (for example an inset box-shadow instead of a border), in every row
+  height and Gallery card.
 - Upload… shows only when the server answers `GET /?whoami` as Highland
   does, and frames `<server>/ui/pick/`, which only allows the two production
   origins and `http://localhost:5173`: a dev server on another port, or a
