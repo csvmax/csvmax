@@ -202,7 +202,9 @@ Remove an item when it is fixed; add new ones as they come up.
 - Popup size L is never smaller than M (1320 px wide with main content), so
   in a window under about 1430 px wide the two look the same.
 - Gallery view is turned off only from the Table tab's "⋯ More" (the Gallery
-  tab's "⋯ More" doesn't have it).
+  tab's "⋯ More" doesn't have it). Owner's request for the next batch: add
+  the Gallery view checkbox to the Gallery tab's "⋯ More" too; unticking it
+  there goes back to the Table.
 - Customize popup lists Long text columns as main content too, as Customize
   cards does.
 - Main content: Comark's components syntax (`::name`, `:name[…]{…}`) and
