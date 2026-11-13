@@ -39,6 +39,12 @@ Remove an item when it is fixed; add new ones as they come up.
 - Chips in open mode: the column's values are worked out from every cell each
   time the settings or the picker open; on very large files that is a pass
   over the column.
+- Chips editor: the list shows the first 200 matching values ("N more — type
+  to narrow"). A multi-select pick adds the value at the end of the cell, not
+  in the list's order. A cell's chips in the field are cut off at its edge
+  while the list is open (the cell's own width, with the caret). The filter's
+  value suggestions are plain text, not chips, so One colour has nothing to
+  change there.
 - Type suggestions only count cells written exactly in one format; a column
   mixing `2024-03-05` and `05.03.2024` isn't suggested even though applying
   Date would convert both.
@@ -117,27 +123,6 @@ Remove an item when it is fixed; add new ones as they come up.
   flagged "Not a link" (`https://münchen.de` works), and `x@münchen.de` "Not
   an email address".
 - The time list only offers half-hour slots; other times are typed.
-- Bug reported by the owner, for the next batch: in a Chips cell's picker
-  (the list under the cell editor, with counts), clicking an option other
-  than the current one doesn't set the cell's value. Seen on a single-select
-  Chips cell holding "Sah", with "Sah" typed in the editor and "Sah"
-  outlined as current; clicking Icerişeher, Sahil and so on left it
-  unchanged. Check mouse clicks (not only keys) on both single and
-  multi-select, with and without typed text, in the table and the popup.
-  Owner's request with it: make the Chips editor work like Diamant's
-  single/multi select (rustamli/diamant, private:
-  packages/diamant-web/frontend/select-popup.js, used by DataGrid.vue's cell
-  editor and the expanded row): a filter box over the options with a check
-  on the selected ones, a blank row that clears the cell, an "Add option"
-  row when the typed text matches nothing exactly; single-select commits
-  and closes on the first pick (Esc cancels), multi-select toggles and
-  stays open, committing on close (Esc means done). Keep CSV Haus's own
-  chip colours and counts.
-- Owner's request for the next batch: a Chips setting in Field settings to
-  turn off per-value colours, so every chip in the column is one colour.
-  Off by default (today's colours). Saved with the column's type like other
-  Chips options (csvhaus:view and CSVY), and applied everywhere chips show:
-  cells, the editor's list, cards, the popup and the filter's suggestions.
 - A row added with a sort or filter on ("+ Add row", or Insert above / below
   while sorted) opens in the row popup. Its first edit there unpins it, as in
   the grid, so with a filter on it can drop out of the table (and out of
@@ -230,8 +215,6 @@ Remove an item when it is fixed; add new ones as they come up.
   if they pass it (edits don't re-run filters).
 - A paste of one value fills a multi-cell selection, but a block isn't repeated
   to fill a bigger selection, as Excel does.
-- Tab on a chips cell with a value highlighted in its list takes the value and
-  stays in the editor; the next Tab moves.
 
 ## Filters
 

@@ -198,8 +198,8 @@ diagram.
   (on the last row it stays), Shift+Enter saves and moves up, Tab and
   Shift+Tab save and move right and left; Escape cancels. In Long text and
   Markdown cells Shift+Enter (or Alt+Enter) adds a line break instead; other
-  cells are one line. In a chips picker with its list open, Enter takes the
-  highlighted value and the next Enter saves. When the edit sorts the row
+  cells are one line. In a Chips cell, Enter picks the highlighted value
+  (see Chips). When the edit sorts the row
   elsewhere, the selection goes to the row that was below it. ⌘Z / ⌘Y undo
   and redo.
 - **Copy, cut and paste** work on the selected cells as tab-separated text,
@@ -367,6 +367,21 @@ diagram.
     cells?"). Either is one step ⌘Z undoes, cells and settings together.
     Turning Allow new values back on keeps the dictionary's unused values as
     extras.
+
+  **One colour for every chip** (off by default) paints all of the column's
+  chips one gray-blue instead of a colour per value, in cells, cards, the
+  popups and the editor's list; it is saved as `oneColor: true`.
+  Editing a Chips cell (double-click, Enter or typing on it, in the table, the
+  row popup or a Gallery card) keeps its chips showing and opens a list under
+  it: a filter box (a key typed on the cell starts it), then a blank row that
+  clears the cell, the column's values with their counts and a check on the
+  ones the cell holds, and, with new values allowed, an "Add option" row when
+  the typed text matches no value exactly. Single select saves and closes on
+  the first pick (Enter or a click); Esc or a click outside leaves the cell as
+  it was. Multi-select ticks and unticks, staying open, and saves when it
+  closes: Esc, a click outside or Tab mean done. Up and Down move through the
+  list; Enter on a pick (single select) moves down a row, Tab saves and moves
+  right.
 - **Server path**: a path to a file on your server from its root, as SQL
   reports name files (`personal/books/notes/dune.md`). Its settings have
   **Files to pick**: All files (the default), Images, Markdown files, or
@@ -782,7 +797,7 @@ pairs) and a `types:` map in CSVY, for example:
 types:
   Price: {type: currency, symbol: $, position: before, decimals: 2, thousands: ',', decimal: .}
   Notes: {type: longtext}
-  Status: {type: chips, multi: false, open: true, extra: [archived]}
+  Status: {type: chips, multi: false, open: true, extra: [archived], oneColor: true}
   Notes: {type: serverpath, pick: markdown}
   Tags: {type: chips, multi: true, open: false, dictionary: [auth, backend, frontend]}
   Total: {type: formula, formula: Price * Qty, format: null, after: Price}

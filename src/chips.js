@@ -14,6 +14,9 @@ const CYAN = { hue: 188, sat: 1 }
 const SLATE = { hue: 215, sat: 0.35 }
 const GRAY = { hue: 40, sat: 0.08 }
 
+/** Every chip's colour in a Chips column with "One colour" on. */
+export const ONE_COLOR = SLATE
+
 // Matched whole, ignoring case and surrounding spaces; comma-separated.
 const groups = [
   [

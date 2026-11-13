@@ -28,7 +28,7 @@ import { formulaPrompt, samplesOf } from '../prompts.js'
 import * as summary from '../summary.js'
 import { tableToSvg } from '../svg.js'
 import { compile } from '../filter.js'
-import { chipParts, joinParts, looksMulti, wordColor } from '../chips.js'
+import { ONE_COLOR, chipParts, joinParts, looksMulti, wordColor } from '../chips.js'
 import * as types from '../types.js'
 import * as cleanup from '../cleanup.js'
 import { typedField, mountPopup, noFill } from '../pickers.js'
@@ -238,7 +238,7 @@ const isServerPath = (field) => typeName(field) === 'serverpath'
 const isAuto = (field) => typeName(field) === 'autonumber'
 /** Columns whose cells csvhaus writes and nobody edits: formula results and Auto-numbers. */
 const isFixed = (field) => isFormula(field) || isAuto(field)
-/** A chips column's settings, { multi, open, extra } or { multi, open: false, dictionary }. */
+/** A chips column's settings, { multi, open, extra } or { multi, open: false, dictionary }, with oneColor when on. */
 const settingsOf = (field) => (isChips(field) ? kinds.get(titles.get(field)) : CHIP_DEFAULTS)
 
 // --- Cells ---------------------------------------------------------------
@@ -303,184 +303,222 @@ function textEditor(cell, onRendered, success, cancel, multiline = true) {
 }
 
 /**
- * The editor for a chips column: a text box that lists the values it can take
- * (see chipOptions), narrowed as you type. Up/Down pick one; Enter takes it, or
- * the typed text if none is picked. In a multi-select column the list applies
- * to the part after the last comma, and picking one adds it and keeps the
- * editor open for the next. When values outside the dictionary aren't allowed,
- * typed text must match one (case aside); Enter on anything else is refused.
- * Like pickers.js's typedField it is plain DOM: chipField is the box, with its
- * list on <body> under anchor; the grid's cell editor (chipEditor) and a
- * gallery card's field both mount it. save(text) when the text changed, else cancel(). With keepOnPick
- * (the grid's), Enter on a value in a single-select list puts it in the box and the next Enter saves it.
+ * The editor for a chips column: the field keeps showing its chips (with a caret) while a popup under it lists the values it can take (see chipOptions) with their counts, under a filter box that
+ * has the keys. A check marks the values the cell holds; a blank first row clears it; with new values
+ * allowed, an "Add option" row takes typed text no value matches exactly. Single select saves and closes on
+ * the first pick, and Esc cancels. Multi-select ticks and unticks, staying open, and saves what is ticked
+ * when it closes: Esc there means done. Enter picks the highlighted row, Tab saves and moves on; the field
+ * shows each tick at once. Clicking outside closes it as Esc does.
+ * Like pickers.js's typedField it is plain DOM: chipField is the field, with its popup on <body> under
+ * anchor (the field by default); the grid's cell editor (chipEditor) and the card popup both mount it.
+ * query is text already typed into the filter box, lines how many lines the field's chips have room for.
+ * save(text) when the text changed, else cancel(). navigate(dRow, dCol), when given, hears where an Enter
+ * pick (a row down, up with Shift) or Tab (a column right, left with Shift) moves on to, before either.
  */
-function chipField(field, { value, anchor, bounds = null, save, cancel, keepOnPick = false }) {
+function chipField(field, { value, anchor = null, bounds = null, query = '', lines = Infinity, save, cancel, navigate = null }) {
   const start = String(value ?? '')
   const { multi, open } = settingsOf(field)
-  const strict = !open
   const options = chipOptions(table, field)
-  const input = document.createElement('input')
-  // Ready for the next value after the ones there.
-  input.value = multi && start.trim() ? `${joinParts(chipParts(start, true))}, ` : start
-  input.spellcheck = false
-  noFill(input)
-  input.name = 'cell-value'
-  input.setAttribute('role', 'combobox')
-  input.setAttribute('aria-autocomplete', 'list')
+  // The cell's values. A multi-select cell's values no option has (outside the dictionary) are listed to untick.
+  let current = chipParts(start, multi)
+  const has = (list, v) => list.some((x) => chipKey(x) === chipKey(v))
+  if (multi) for (const v of current) if (!has(options.map(([o]) => o), v)) options.push([v, 0])
 
-  // Typed text as a dictionary value: exact, else the one it matches case aside; null if none.
-  const byCase = new Map(options.map(([v]) => [v.toLowerCase(), v]))
-  const resolve = (part) => (!strict || !part ? part : byCase.get(part.trim().toLowerCase()) ?? null)
-  // The parts before the one being typed, and that one.
-  const split = () => {
-    const i = multi ? input.value.lastIndexOf(',') : -1
-    return { before: i < 0 ? '' : input.value.slice(0, i), token: input.value.slice(i + 1) }
-  }
+  const face = document.createElement('div')
+  face.className = 'chip-face'
+  const shown = document.createElement('span')
+  shown.className = 'chip-face-value'
+  face.append(shown)
+  face.insertAdjacentHTML('beforeend', icon('chevron-down', 'chip-caret'))
+  const showValue = () =>
+    shown.replaceChildren(...(current.length ? [chipsNode(table, field, multi ? joinParts(current) : current[0], lines)] : []))
+  showValue()
 
+  const search = noFill(document.createElement('input'))
+  search.className = 'chip-search'
+  search.name = 'chip-filter'
+  search.spellcheck = false
+  search.placeholder = open ? 'Find or add a value' : 'Find a value'
+  search.value = query
+  search.setAttribute('role', 'combobox')
+  search.setAttribute('aria-autocomplete', 'list')
+  search.setAttribute('aria-expanded', 'true')
+  const list = document.createElement('div')
+  list.className = 'chip-choices'
+  list.setAttribute('role', 'listbox')
+  list.setAttribute('aria-multiselectable', String(multi))
   let popup = null
-  let list = null
+  // { kind: 'clear' | 'option' | 'add', value, count }, in the order shown, and the highlighted one.
+  let rows = []
+  let active = 0
+  let done = false
 
-  let shown = []
-  let items = []
-  let active = -1
-  // Until something is typed every option is offered, not just those matching the value.
-  let typed = multi
-
-  const hide = () => popup && (popup.root.style.display = 'none')
-  const render = () => {
-    const { before, token } = split()
-    const taken = new Set(chipParts(before, multi))
-    const q = typed ? token.trim().toLowerCase() : ''
-    const matches = options.filter(([v]) => !taken.has(v) && (!q || v.toLowerCase().includes(q)))
-    shown = matches.slice(0, SUGGEST_LIMIT)
-    active = -1
-    items = shown.map(([value, count]) => {
+  function render(keep = null) {
+    const q = search.value.trim().toLowerCase()
+    const matches = q ? options.filter(([v]) => v.toLowerCase().includes(q)) : options
+    // The blank row only without a filter: typing is looking for a value, not for none.
+    rows = q ? [] : [{ kind: 'clear' }]
+    for (const [v, n] of matches.slice(0, SUGGEST_LIMIT)) rows.push({ kind: 'option', value: v, count: n })
+    if (q && open && !options.some(([v]) => chipKey(v) === q)) rows.push({ kind: 'add', value: search.value.trim() })
+    // On keep, else on the value typed text matches exactly, else the first row.
+    const target = keep ?? (q || null)
+    const at = target === null ? -1 : rows.findIndex((r) => r.kind === 'option' && chipKey(r.value) === chipKey(target))
+    active = at >= 0 ? at : 0
+    const items = rows.map((row, i) => {
       const item = document.createElement('div')
-      item.className = 'chip-option'
+      item.className = `chip-option ${row.kind}`
       item.setAttribute('role', 'option')
-      item.classList.toggle('current', value === start)
-      const n = document.createElement('span')
-      n.className = 'count'
-      n.textContent = count || ''
-      item.append(chipNode(value, chipColor(table, field, value)), n)
-      item.addEventListener('click', () => pick(value))
+      if (row.kind === 'clear') {
+        item.setAttribute('aria-label', 'Clear the cell')
+        item.title = 'Clear the cell'
+      } else if (row.kind === 'add') {
+        const label = document.createElement('span')
+        label.className = 'add-label'
+        label.textContent = 'Add option:'
+        item.append(label, ...(multi ? chipParts(row.value, true) : [row.value]).map((v) => chipNode(v, chipColor(table, field, v))))
+      } else {
+        const picked = has(current, row.value)
+        item.setAttribute('aria-selected', String(picked))
+        const n = document.createElement('span')
+        n.className = 'count'
+        n.textContent = row.count || ''
+        item.append(chipNode(row.value, chipColor(table, field, row.value)), n)
+        item.insertAdjacentHTML('beforeend', picked ? icon('check', 'chip-check') : '<span class="chip-check"></span>')
+      }
+      item.addEventListener('mousemove', () => i !== active && highlight(i))
+      item.addEventListener('click', () => pick(i))
       return item
     })
-    if (matches.length > shown.length) {
-      const more = document.createElement('div')
-      more.className = 'more'
-      more.textContent = `${matches.length - shown.length} more — type to narrow`
-      items.push(more)
-    }
-    if (!shown.length) return hide()
-    if (!popup) {
-      popup = mountPopup('chip-options', anchor ?? input, bounds)
-      list = popup.root
-      list.setAttribute('role', 'listbox')
+    const more = matches.length - Math.min(matches.length, SUGGEST_LIMIT)
+    const note = more ? `${more} more — type to narrow` : rows.length ? '' : 'No matching values'
+    if (note) {
+      const div = document.createElement('div')
+      div.className = 'chip-note'
+      div.textContent = note
+      items.push(div)
     }
     list.replaceChildren(...items)
-    list.style.display = ''
-    // As wide as it shows: in a zoomed card popup that is more than its offsetWidth.
-    list.style.minWidth = `${(anchor ?? input).getBoundingClientRect().width}px`
     popup.place()
+    highlight(active)
   }
 
-  const highlight = (i) => {
-    items[active]?.classList.remove('active')
+  function highlight(i) {
+    list.children[active]?.classList.remove('active')
     active = i
-    items[active]?.classList.add('active')
-    items[active]?.scrollIntoView({ block: 'nearest' })
+    if (!rows[active]) return
+    list.children[active].classList.add('active')
+    list.children[active].scrollIntoView({ block: 'nearest' })
   }
 
-  const pick = (value, enter = false) => {
-    if (!multi && enter && keepOnPick) {
-      input.value = value
-      return hide()
+  // Picks rows[i]; nav, for a pick by key, is where the selection goes once a single select saves.
+  function pick(i, nav = null) {
+    const row = rows[i]
+    if (!row || done) return
+    if (row.kind === 'clear') {
+      current = []
+      return finish(true, nav)
     }
-    if (!multi) return finish(true, value)
-    input.value = `${joinParts([...chipParts(split().before, true), value])}, `
-    render()
-  }
-
-  let done = false
-  // Enter (not blur) refuses a value outside the dictionary and says why, rather than lose it.
-  const finish = (keep, value = input.value, enter = false) => {
-    if (done) return
-    let next = value
-    if (keep) {
-      const parts = multi ? chipParts(value, true) : [value]
-      const resolved = parts.map(resolve)
-      const bad = parts.filter((p, i) => resolved[i] === null)
-      if (bad.length && enter) {
-        input.classList.add('cell-invalid')
-        input.title = notInDictionary(bad)
-        return
+    const values = row.kind === 'add' && multi ? chipParts(row.value, true) : [row.value]
+    if (!multi) {
+      current = values
+      return finish(true, nav)
+    }
+    if (row.kind === 'add') {
+      for (const v of values) {
+        if (!has(options.map(([o]) => o), v)) options.push([v, 0])
+        if (!has(current, v)) current.push(v)
       }
-      if (bad.length) keep = false
-      next = multi ? joinParts(resolved) : resolved[0]
-    }
+    } else current = has(current, row.value) ? current.filter((v) => chipKey(v) !== chipKey(row.value)) : [...current, row.value]
+    showValue()
+    // A pick ends that search; the list is whole again, still on the value just ticked.
+    search.value = ''
+    render(values.at(-1))
+  }
+
+  function finish(keep, nav = null) {
+    if (done) return
     done = true
     popup?.close()
+    const next = multi ? joinParts(current) : current[0] ?? ''
     // An untouched multi-select cell keeps its text as it was, "a,b" not "a, b".
     const same = multi ? next === joinParts(chipParts(start, true)) : next === start
+    if (nav) navigate?.(nav.row, nav.col)
     keep && !same ? save(next) : cancel()
   }
+  // Closing without a pick: multi-select keeps what was ticked, single select had nothing to keep.
+  const dismiss = () => finish(multi)
 
-  input.addEventListener('input', () => {
-    typed = true
-    input.classList.remove('cell-invalid')
-    input.removeAttribute('title')
-    render()
-  })
-  input.addEventListener('blur', () => finish(true))
-  input.addEventListener('keydown', (e) => {
-    const open = popup && list.style.display !== 'none'
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.stopPropagation()
+  search.addEventListener('input', () => render())
+  search.addEventListener('blur', dismiss)
+  // The popup keeps the focus in the box on a press (pickers.js); in the box itself, a press places the caret.
+  search.addEventListener('mousedown', (e) => e.stopPropagation())
+  search.addEventListener('keydown', (e) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]
+    if (step) {
       e.preventDefault()
-      if (!open) return render()
-      const n = shown.length
-      if (e.key === 'ArrowDown') highlight(active + 1 < n ? active + 1 : 0)
-      else highlight(active > 0 ? active - 1 : n - 1)
+      if (rows.length) highlight((active + step + rows.length) % rows.length)
+    } else if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault()
+      if (rows.length) highlight(e.key === 'Home' ? 0 : rows.length - 1)
     } else if (e.key === 'Enter') {
-      // Kept from the table, or the range module would reopen the editor.
-      e.stopPropagation()
       e.preventDefault()
-      if (shown[active] && open) pick(shown[active][0], true)
-      else finish(true, input.value, true)
+      e.stopPropagation()
+      if (rows.length) pick(active, { row: e.shiftKey ? -1 : 1, col: 0 })
+      else dismiss()
+    } else if (e.key === 'Tab') {
+      e.preventDefault()
+      e.stopPropagation()
+      const nav = { row: 0, col: e.shiftKey ? -1 : 1 }
+      const row = rows[active]
+      // Single select takes the highlighted value (or none), as Enter would; anything else leaves it as it was.
+      if (!multi && row?.kind === 'option') current = [row.value]
+      else if (!multi && row?.kind === 'clear') current = []
+      else if (!multi) current = chipParts(start, false)
+      finish(true, nav)
     } else if (e.key === 'Escape') {
+      e.preventDefault()
       e.stopPropagation()
-      finish(false)
-    } else if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') {
-      e.stopPropagation()
+      dismiss()
     }
   })
 
   return {
-    input,
-    /** Focus the box with the caret at the end, and list the values under it. */
+    input: face,
+    /** Open the popup under the field, with the keys in its filter box. */
     focus() {
-      input.focus({ preventScroll: true })
-      input.setSelectionRange(input.value.length, input.value.length)
-      if (!done) render()
+      if (done || popup) return
+      popup = mountPopup('chip-options', anchor ?? face, bounds)
+      popup.root.append(search, list)
+      // As wide as the field: in a zoomed card popup that is more than its offsetWidth.
+      popup.root.style.minWidth = `${Math.max(220, (anchor ?? face).getBoundingClientRect().width)}px`
+      // Starting on the value a single select holds, so Enter keeps it rather than surprise; a multi-select
+      // starts on the first value, not on the blank row that would clear it.
+      render(query ? null : multi ? options[0]?.[0] ?? null : current[0] ?? null)
+      search.focus({ preventScroll: true })
+      search.setSelectionRange(search.value.length, search.value.length)
     },
   }
 }
 
-/** chipField as the grid's cell editor, under the cell. */
+/** chipField as the grid's cell editor, under the cell; a key typed on the cell to start it is its filter. */
 function chipEditor(cell, onRendered, success, cancel) {
   const start = String(cell.getValue() ?? '')
   // A one-line input would drop the line breaks.
   if (start.includes('\n')) return lineEditor(cell, onRendered, success, cancel)
+  // Keys go back to the grid, unless the press that ended it put the focus somewhere else.
+  const back = () => setTimeout(() => (document.activeElement ?? document.body) === document.body && table?.rowManager.element.focus({ preventScroll: true }))
+  const editing = cell._cell
   const editor = chipField(cell.getField(), {
     value: start,
     anchor: cell.getElement(),
     bounds: table.rowManager.element,
-    save: success,
-    cancel,
-    keepOnPick: true,
+    query: typedKey,
+    lines: props.lines,
+    save: (text) => (success(text), back()),
+    cancel: () => (cancel(), back()),
+    navigate: (dRow, dCol) => moveAfterEdit(editing, dRow, dCol),
   })
-  editor.input.className = 'cell-editor'
+  editor.input.classList.add('cell-editor')
   onRendered(editor.focus)
   return editor.input
 }
@@ -600,8 +638,9 @@ function chipColors(t, field) {
   return colors
 }
 
-/** The colour a value gets in a column. */
-const chipColor = (t, field, value) => wordColor(value) ?? chipColors(t, field).get(value) ?? hue(hashColor(value))
+/** The colour a value gets in a column: with One colour on, every value the same. */
+const chipColor = (t, field, value) =>
+  settingsOf(field).oneColor ? ONE_COLOR : wordColor(value) ?? chipColors(t, field).get(value) ?? hue(hashColor(value))
 
 /** A value as a coloured chip. Built as text: CSV is untrusted. */
 function chipNode(value, color) {
@@ -887,6 +926,9 @@ function pathTip(cell) {
   return tip
 }
 
+// The key typeToEdit starts an edit with, while the editor is made.
+let typedKey = ''
+
 /** Start editing the selected cell with the key that was typed, like a spreadsheet. */
 function typeToEdit(e) {
   // Shift+Space opens the active cell's row in the card popup instead.
@@ -904,8 +946,11 @@ function typeToEdit(e) {
   const cell = table.modules.selectRange?.getActiveCell()
   if (!cell || !titles.has(cell.column.getField()) || isFixed(cell.column.getField())) return
   e.preventDefault()
+  // A chips cell's editor takes the key into its filter box (chipEditor).
+  typedKey = e.key
   cell.getComponent().edit()
-  const input = cell.getElement().querySelector('.cell-editor')
+  typedKey = ''
+  const input = cell.getElement().querySelector('input.cell-editor, textarea.cell-editor')
   if (input) {
     input.value = e.key
     input.dispatchEvent(new Event('input'))
@@ -961,7 +1006,8 @@ function watchRowsShown() {
 
 /** A press outside the grid's rows and headers — and its menus and editors — clears the selection. */
 function clickAway(e) {
-  if (!table || e.target.closest?.('.tabulator-popup-container, .picker')) return
+  // Not a press in an editor's popup on <body>: the editor is still open, and its pick comes with the click.
+  if (!table || e.target.closest?.('.tabulator-popup-container, .picker, .chip-options')) return
   if (host.value.contains(e.target)) {
     if (e.target.closest('.tabulator-row, .tabulator-header')) return
     // The empty space under the rows counts as outside; its scrollbars don't.
@@ -3371,18 +3417,25 @@ function editKeys(e) {
   const field = cell.column.getField()
   const tab = e.key === 'Tab'
   if (!tab && (e.shiftKey || e.altKey) && (isLong(field) || isMarkdown(field))) return
-  const rows = displayRows()
-  const fields = visibleFields()
-  const dRow = tab ? 0 : e.shiftKey ? -1 : 1
-  const dCol = tab ? (e.shiftKey ? -1 : 1) : 0
-  const row = rows[rows.indexOf(cell.row) + dRow] ?? cell.row
-  const to = fields[fields.indexOf(field) + dCol] ?? field
+  moveAfterEdit(cell, tab ? 0 : e.shiftKey ? -1 : 1, tab ? (e.shiftKey ? -1 : 1) : 0)
   if (tab) {
     // Kept from Tabulator, which would edit the next cell; the editor saves it as on Enter, so typed text is checked the same way.
     e.preventDefault()
     e.stopPropagation()
     e.target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
   }
+}
+
+/**
+ * Once the edit of cell is over, select the cell dRow rows and dCol columns from it, as they are when this is
+ * called; nothing moves while the edit stays open. The chips editor, whose keys are in a popup, calls it too.
+ */
+function moveAfterEdit(cell, dRow, dCol) {
+  const field = cell.column.getField()
+  const rows = displayRows()
+  const fields = visibleFields()
+  const row = rows[rows.indexOf(cell.row) + dRow] ?? cell.row
+  const to = fields[fields.indexOf(field) + dCol] ?? field
   // After the editor has handled the key.
   setTimeout(() => {
     if (!table || table.modules.edit.currentCell || !table.rowManager.rows.includes(row)) return

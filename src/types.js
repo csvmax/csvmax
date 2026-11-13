@@ -144,7 +144,8 @@ const strings = (x) => (Array.isArray(x) ? [...new Set(x.filter((v) => typeof v 
  * Text (no entry) and anything unknown.
  *   longtext, markdown, url, email   { type }
  *   chips     { type, multi, open: true, extra: [values no cell uses yet] }, "Allow new values" on, or
- *             { type, multi, open: false, dictionary: [every allowed value] }
+ *             { type, multi, open: false, dictionary: [every allowed value] }; either with oneColor: true when
+ *             every chip in the column is one colour (ONE_COLOR in chips.js) rather than one per value
  *   serverpath  { type, pick: 'all' | 'images' | 'markdown' | 'folders', multi, public, uploadFolder, uploadFirst }: a path from the server
  *             root; multi: several, one per line; public: picks are made public and cells keep their public URLs;
  *             uploadFolder: where Highland's uploader opens ('' for the cell's or the column's folder); uploadFirst:
@@ -163,8 +164,10 @@ export function columnType(x) {
       return { type: x.type }
     case 'chips': {
       const multi = x.multi === true
-      if (x.open === false && Array.isArray(x.dictionary)) return { type: 'chips', multi, open: false, dictionary: strings(x.dictionary) }
-      return { type: 'chips', multi, open: true, extra: strings(x.extra) }
+      // Kept only when on, so a file saved before it had the setting saves as it was.
+      const oneColor = x.oneColor === true ? { oneColor: true } : {}
+      if (x.open === false && Array.isArray(x.dictionary)) return { type: 'chips', multi, open: false, dictionary: strings(x.dictionary), ...oneColor }
+      return { type: 'chips', multi, open: true, extra: strings(x.extra), ...oneColor }
     }
     case 'serverpath':
       return {

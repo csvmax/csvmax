@@ -6,9 +6,10 @@ import { NO_FILL } from '../pickers.js'
 // With "Allow new values" on (open), nothing about the values cells hold is kept: the column's values show
 // read-only with their counts, worked out live, and only extra values no cell uses yet are saved. Off
 // (restricted), the dictionary is the whole list of allowed values, edited one per line; cells outside it
-// are flagged. The dialog asks commit() for the entry when it saves.
+// are flagged. One colour paints every chip the same rather than one colour per value. The dialog asks commit()
+// for the entry when it saves.
 const props = defineProps({
-  // The settings to start from: { multi, open: true, extra } or { multi, open: false, dictionary }.
+  // The settings to start from: { multi, open: true, extra } or { multi, open: false, dictionary }, with oneColor.
   settings: { type: Object, required: true },
   // The column's chips entry now, or null when it isn't Chips yet: taking values the cells use out of its
   // dictionary asks first.
@@ -21,6 +22,9 @@ const props = defineProps({
 
 const multi = ref(props.settings.multi)
 const open = ref(props.settings.open !== false)
+const oneColor = ref(props.settings.oneColor === true)
+// Only when on, as types.js columnType keeps it.
+const colorPart = () => (oneColor.value ? { oneColor: true } : {})
 // Values match cells ignoring case and surrounding spaces, as the editor matches them.
 const key = (v) => v.trim().toLowerCase()
 const values = computed(() => props.counts(multi.value))
@@ -72,10 +76,10 @@ const plural = (n) => `${n.toLocaleString()} ${n === 1 ? 'cell' : 'cells'}`
 function commit() {
   if (open.value) {
     const extra = linesOf(extraText.value).filter((v) => !usedKeys.value.has(key(v)))
-    return { entry: { type: 'chips', multi: multi.value, open: true, extra }, edit: null, question: null }
+    return { entry: { type: 'chips', multi: multi.value, open: true, extra, ...colorPart() }, edit: null, question: null }
   }
   const next = linesOf(dictText.value)
-  const entry = { type: 'chips', multi: multi.value, open: false, dictionary: next }
+  const entry = { type: 'chips', multi: multi.value, open: false, dictionary: next, ...colorPart() }
   const old = props.saved?.open === false ? props.saved.dictionary : []
   const keep = new Set(next.map(key))
   const had = new Set(old.map(key))
@@ -132,6 +136,11 @@ defineExpose({ commit })
           : 'Only these values can be picked; cells holding others are marked in the table.'
       }}
     </p>
+
+    <button type="button" class="toggle" role="checkbox" :aria-checked="oneColor" @click="oneColor = !oneColor">
+      <span class="check" :class="{ on: oneColor }" />One colour for every chip
+    </button>
+    <p class="hint">{{ oneColor ? 'Every chip in the column is the same gray-blue.' : 'Each value gets a colour of its own.' }}</p>
 
     <template v-if="open">
       <div class="label">Values in this column <span class="muted">{{ values.length ? `${values.length} · worked out from the cells` : 'none yet' }}</span></div>

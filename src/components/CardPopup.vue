@@ -294,7 +294,7 @@ async function startEdit(c, e) {
       save: (text) => finish(c.field, text),
       cancel: () => finish(c.field, null),
     })
-    editor.input.className = 'field-input'
+    editor.input.classList.add('field-input')
     slot.replaceChildren(editor.input)
     editor.focus()
   } else {
@@ -865,6 +865,8 @@ dd { margin: 0; font-size: 14px; }
   outline: none;
 }
 .slot :deep(.field-input.cell-invalid) { background: var(--invalid); }
+/* A chips field's editor shows its chips; its popup is on <body>. */
+.slot :deep(.chip-face) { display: flex; min-height: calc(1.45em + 8px); }
 textarea.field-input { overflow: hidden; }
 .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
 .tip { display: block; margin-top: 3px; color: var(--muted); font-size: 11.5px; }
