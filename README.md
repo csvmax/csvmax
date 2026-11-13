@@ -783,7 +783,9 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
 - **Light and dark themes**, as in jsonhaus and pelehaus, switched with a
   two-state toggle. Until you pick one, the operating system's preference
   chooses at start; your pick is remembered and applied before first paint,
-  and later OS changes don't switch it.
+  and later OS changes don't switch it. The browser's colour around the page
+  (`theme-color`: the installed app's title bar, Chrome's toolbar on Android)
+  is the page's background, so it follows the toggle too.
 
 Sorting and filtering only change the view: a CSV download writes rows in
 file order; use Current view for the rows as shown. Files over about 1 MB are not saved to `localStorage`, so they are gone
@@ -832,14 +834,21 @@ CSVY files, its **tables**, to open together. Bases are for server files only.
 - **Looks**: the base's background replaces the page's (`--bg`) while it is
   open, and the dark theme's is worked out from it (same hue, darkened and
   muted); its icon is drawn on a tile of the icon colour (lifted off the page
-  in the dark theme), and the browser tab's favicon becomes that tile. Closing
-  the base puts the app's own back.
+  in the dark theme), and the browser tab's favicon becomes that tile. The
+  browser's colour around the page (`theme-color`, such as the installed app's
+  title bar) is the base's background too, light or dark. Closing the base puts
+  the app's own back.
 - **Edit details…** edits everything in the file: name, icon (44 suggested, or
   search all of Lucide's), icon colour and background (a palette, a colour
   picker or any `#rrggbb`; the background can stay the app's own), and the
   tables: names, files (picked with the path picker), order, adding and taking
-  out (the file stays on the server). Renaming a table rewrites the base's SQL
-  reports that name it.
+  out (the file stays on the server). **New table…** asks for a folder (the
+  base's to start with), a name and CSV or CSVY, creates the file on the server
+  right away with one column, `Name` (the server refuses empty files), and adds
+  it to the list; Save keeps it in the base. Upload… in the path picker (on a
+  Highland server) lets you upload or pick any file there, and adds only CSV
+  and CSVY files: anything else is refused with a note. Renaming a table
+  rewrites the base's SQL reports that name it.
 - **SQL reports** in the base's menu are saved in the base file. A query names
   the tables in brackets by their names, as the tabs show them:
   `SELECT * FROM [Movies] m JOIN [TV Shows] t ON m.Year = t.Year`. Each table is

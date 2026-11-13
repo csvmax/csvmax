@@ -30,7 +30,8 @@ const props = defineProps({
 })
 const emit = defineEmits(['done'])
 
-// tables: CSV and CSVY files, for a base's tables (BaseDetails); the others are a Server path column's picks.
+// tables: CSV and CSVY files, for a base's tables (BaseDetails); the others are a Server path column's picks, which
+// Highland's pick page takes as its accept too (tables isn't one: Upload… sends all and checks what comes back).
 const TITLES = { all: 'Pick a file', images: 'Pick an image', markdown: 'Pick a Markdown file', folders: 'Pick a folder', tables: 'Pick a CSV or CSVY file' }
 const MULTI_TITLES = { all: 'Pick files', images: 'Pick images', markdown: 'Pick Markdown files', folders: 'Pick folders', tables: 'Pick CSV or CSVY files' }
 const NONE = { all: 'No files', images: 'No images', markdown: 'No Markdown files', folders: 'No folders', tables: 'No CSV or CSVY files' }
@@ -177,6 +178,9 @@ function onPicked(picked) {
     if (bare) return void ((pickError.value = `Nothing written: the server sent no public link for ${pathKey(bare.path)}.`), showPicker())
   }
   const values = picked.map((f) => (props.makePublic ? f.publicUrl : pathKey(f.path)))
+  const others = values.filter((v) => !fits(v))
+  if (props.pick === 'tables' && others.length)
+    return void ((pickError.value = `Nothing added: ${others.join(', ')} ${others.length > 1 ? 'aren’t' : 'isn’t'} a CSV or CSVY file. Pick or upload a .csv or .csvy file.`), showPicker())
   finish(props.multi ? [...pathValues(path.value), ...values] : values.slice(0, 1))
 }
 
@@ -298,7 +302,7 @@ onMounted(async () => {
   <!-- Beside the picker, not in it: with Open uploader first it shows while the picker is closed. -->
   <HighlandPick
     v-if="uploading"
-    :accept="pick"
+    :accept="pick === 'tables' ? 'all' : pick"
     :multi="multi"
     :make-public="makePublic"
     :folder="uploadFolder"

@@ -244,6 +244,12 @@ Remove an item when it is fixed; add new ones as they come up.
   once per page load while its size and time stay the same).
 - The base's background replaces `--bg` and `--hover` only; lines, the table
   and dialogs keep the app's colours.
+- New table… writes its file as soon as Create table is pressed: cancelling Edit
+  details afterwards leaves the file on the server, outside the base.
+- Upload… for a base's tables shows every file in Highland's pick page (it has
+  no CSV filter); a pick that isn't a CSV or CSVY file is refused afterwards.
+- The installed app's `theme-color` comes from the page; the manifest's own
+  `theme_color` and `background_color` (the splash screen) stay #161616.
 
 ## Other
 
@@ -253,6 +259,9 @@ Remove an item when it is fixed; add new ones as they come up.
   through it.
 
 - Row ticks reset whenever the table is rebuilt.
+- Hiding or showing a column clears a selection whose first or last cell is in
+  a hidden column; a selection made with the pointer is already cleared by the
+  press on Hide columns (a keyboard one stays on its cells).
 - Toggling Header row renames columns and their settings follow, but saved SQL
   report queries are left as written (a decision): a query naming a column by
   its old name fails with "No column named …" until edited.

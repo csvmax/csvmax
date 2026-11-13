@@ -10,8 +10,8 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon/favicon-16x16.png" />
     <link rel="apple-touch-icon" href="/favicon/apple-touch-icon.png" />
     <link rel="manifest" href="/favicon/site.webmanifest" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f2ec" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161616" />
+    <!-- Set to the page's background below, and kept so by src/theme.js (the app's theme, or a base's background). -->
+    <meta name="theme-color" content="#f4f2ec" />
     <meta name="description" content="A quick CSV viewer and editor — open or paste a file, browse it as a table, edit cells, download it again." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -24,6 +24,7 @@
           var pref = localStorage.getItem('csvhaus:theme')
           var dark = pref === 'dark' || (pref !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
           document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+          document.querySelector('meta[name="theme-color"]').content = dark ? '#161616' : '#f4f2ec'
         } catch (e) {}
       })()
     </script>

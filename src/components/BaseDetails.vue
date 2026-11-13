@@ -1,16 +1,18 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import BaseIcon from './BaseIcon.vue'
+import ServerPathDialog from './ServerPathDialog.vue'
 import { NO_FILL } from '../pickers.js'
-import { pickPath, pathValues, isTable, isCsvy } from '../server.js'
+import { pickPath, pathValues, isTable, isCsvy, writeFile } from '../server.js'
 import { Icon } from '../icons.js'
 import { ICON_COLORS, BACKGROUNDS, searchIcons, loadIcons, iconNodes, isIcon, hexColor, darkBackground } from '../base-icons.js'
 import { tableNameProblem, nameFromPath } from '../base.js'
+import { writeCsvy } from '../csvy.js'
 
 // Edit details…: everything in the base file. Its name, icon (a suggested one, or any Lucide icon found by search),
 // the icon's colour and the page's background (a palette, or any #rrggbb; the dark theme's are worked out), and its
-// tables: each a name and a CSV or CSVY file on the server, added and changed with the path picker, reordered and
-// taken out. Save writes the base file (action) and closes; what goes wrong shows here.
+// tables: each a name and a CSV or CSVY file on the server, added and changed with the path picker or created here
+// (New table…), reordered and taken out. Save writes the base file (action) and closes; what goes wrong shows here.
 const props = defineProps({
   base: { type: Object, required: true },
   // [{ id, name, path }]
@@ -88,6 +90,13 @@ async function changePath(t) {
   const picked = await pickPath(t.path, { pick: 'tables' })
   const path = picked === null ? '' : pathValues(picked)[0]
   if (path && isTable(path)) t.path = path
+}
+// New table…: the file is written at once, with a header row (the server refuses an empty file), then listed here.
+const newTable = ref(false)
+const baseFolder = props.baseKey.split('/').slice(0, -1).join('/')
+async function createTable(key, csvy) {
+  await writeFile(key, csvy ? await writeCsvy({ version: 1, header: true }, 'Name\n') : 'Name\n')
+  tables.value.push({ id: null, name: uniqueName(nameFromPath(key)), path: key })
 }
 function move(i, by) {
   const [t] = tables.value.splice(i, 1)
@@ -242,7 +251,10 @@ onMounted(() => dialog.value.showModal())
             </li>
           </ol>
           <p v-else class="muted">No tables yet.</p>
-          <div><button type="button" class="add" @click="addTables">Add tables…</button></div>
+          <div class="adds">
+            <button type="button" class="add" @click="addTables">Add tables…</button>
+            <button type="button" class="add" @click="newTable = true">New table…</button>
+          </div>
         </fieldset>
       </div>
       <p v-if="error" class="error" role="alert"><span class="dot" />{{ error }}</p>
@@ -252,6 +264,7 @@ onMounted(() => dialog.value.showModal())
       </div>
     </form>
   </dialog>
+  <ServerPathDialog v-if="newTable" mode="table" :folder="baseFolder" :action="createTable" @close="newTable = false" />
 </template>
 
 <style scoped>
@@ -268,7 +281,8 @@ form { display: flex; flex-direction: column; gap: 10px; max-height: calc(100vh 
 .head { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
 h2 { margin: 0; font-size: 16px; font-weight: 600; white-space: nowrap; }
 .path { overflow: hidden; color: var(--muted-2); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.scroll { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow: auto; padding-right: 4px; }
+/* 4px past the content on the left, so a picked first swatch's outline isn't clipped by the scroll edge. */
+.scroll { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow: auto; margin: 0 -4px; padding: 0 8px 0 4px; }
 .top { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
 .grow { flex: 1 1 220px; }
 .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; padding: 0; border: none; font-size: 13px; }
@@ -323,6 +337,7 @@ input:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
 .arrow { width: 9px; height: 7px; background: currentColor; }
 .arrow.up { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .arrow.down { clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.adds { display: flex; gap: 8px; }
 .add { padding: 5px 12px; border: 1px solid var(--edge); background: transparent; }
 .add:hover { background: var(--hover); }
 .muted { color: var(--muted-2); }
