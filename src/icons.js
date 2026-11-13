@@ -55,6 +55,8 @@ const PATHS = {
   'file-image': '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>', // image
   'file-text': '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>' + // file-text
     '<path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  // A multi-file Server path cell ("3 files").
+  paperclip: '<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/>', // paperclip
   'type-number': '<path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/>', // hash
   'type-currency': '<circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 18V6"/>', // circle-dollar-sign
   // Lucide's hash drawn smaller inside the rounded square of its square-* icons: Number's # in a box.

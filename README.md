@@ -61,12 +61,14 @@ diagram.
   **Row number**, which fields cards show and their order, by dragging the grips, one
   Markdown, Long text or Server path (to Markdown files) column as an opened
   card's main content, a **Main image** from a URL or Server path (to images)
-  column, **Show main image on cards** and **Show only main image**) and Filter on the left;
+  column, **Show main image on cards** and **Show only main image**), Filter and "⋯ More"
+  (Gallery view) on the left;
   the Sorted by chip, the quick filter, **Card size** (S, M or L: Small,
   Medium or Large card width, per file and in CSVY) and Text size (the
   Gallery's own: card text, height and width follow it; the card popup has
   its own size and zoom, in Customize popup) on the right. Turn the
-  Gallery off by unticking "Gallery view" in the Table tab's "⋯ More" menu.
+  Gallery off by unticking "Gallery view" in "⋯ More" (the Table tab's or
+  the Gallery tab's, which then goes back to the Table).
   Drag a card to move its row in the file (one ⌘Z
   puts it back); on a touch screen, hold a card for a moment to pick it up (a
   swipe scrolls, a tap opens it). Dragging is off while sorted, and with a
@@ -227,11 +229,15 @@ diagram.
   type's icon (Formula… opens the formula settings); its header is
   then selected. **+ Add row**, always there under the rows and above the
   summary row, adds an empty row at the end of the file and starts editing its
-  first visible cell; with a sort or filter on, the row stays at the bottom
-  until that first edit is done, then sorts and filters like any other. Hold
+  first visible cell. Hold
   Shift and it reads **+ Add row to top**: Shift-click (or Shift+Enter on it)
-  adds the row as the file's first, scrolls up and edits it, kept at the top
-  the same way (on touch, use Insert above). Each is one step ⌘Z undoes.
+  adds the row as the file's first, scrolls up and edits it (on touch, use
+  Insert above). With a sort or filter on, the new row opens in the row popup
+  instead, to fill in all its fields there: in the table it stays at the
+  bottom (or top) until its first edit, then sorts and filters like any
+  other, so it would move away or be hidden after one cell. Insert row above /
+  below opens the new row in the popup too while sorted (a filter doesn't
+  hide it there). Each is one step ⌘Z undoes.
 - **Tick rows** with the checkbox next to the row number (it shows on hover).
   Shift-click ticks or unticks every row in between, and the box above the row
   numbers ticks all shown rows, or clears them. Right-click a ticked row to
@@ -383,7 +389,7 @@ diagram.
   - **Allow multiple**: a cell holds several paths, one per line (paths and
     URLs can contain commas). The picker ticks and unticks files with a
     click, and its **Paths** box holds one per line. Cells and cards show a
-    chip with the name for one file and "📎 3 files" for several (all of
+    chip with the name for one file and a paperclip with "3 files" for several (all of
     them in the tooltip); the card popup lists each with a thumbnail. Main
     image and main content use the first file.
   - **Upload…** (in the picker, on a Highland server) opens Highland's pick

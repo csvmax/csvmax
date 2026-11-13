@@ -138,12 +138,10 @@ Remove an item when it is fixed; add new ones as they come up.
   Off by default (today's colours). Saved with the column's type like other
   Chips options (csvhaus:view and CSVY), and applied everywhere chips show:
   cells, the editor's list, cards, the popup and the filter's suggestions.
-- Adding a row (+ Add row, Shift for top, Insert above/below) while a sort
-  is active pins the new row only until its first edit is done; moving to
-  the next cell re-sorts it somewhere else, so it's hard to find and finish.
-  Owner's request for the next batch: with a sort active, open the new row
-  in the row popup right after adding it, so all its fields can be filled
-  in one place (the Gallery's + New card already does this).
+- A row added with a sort or filter on ("+ Add row", or Insert above / below
+  while sorted) opens in the row popup. Its first edit there unpins it, as in
+  the grid, so with a filter on it can drop out of the table (and out of
+  ← / →) while still open; closing the popup then doesn't scroll to it.
 
 ## Gallery view
 
@@ -155,15 +153,6 @@ Remove an item when it is fixed; add new ones as they come up.
   another server or a dead link only shows as "Can't show it" or "Missing"
   once it fails to load. ⌘Z after converting a column puts the paths back but
   leaves the links on in Highland (by design; turn them off there).
-- Owner's request for the next batch: a multi-file Server path cell shows
-  "📎 3 files" with an emoji; use a paperclip icon from the app's icon set
-  instead (no emoji as UI icons anywhere in CSV Haus). `pathNode` in
-  CsvTable.vue; also the "Allow multiple" hint in FieldDialog.vue.
-- Owner's request for the next batch: Server path chips (`.path-chip` in
-  table.css) make the cell and row slightly taller than a plain cell,
-  likely from the chip's 1px border. Keep them one line tall as `.chip`
-  does (for example an inset box-shadow instead of a border), in every row
-  height and Gallery card.
 - Upload… shows only when the server answers `GET /?whoami` as Highland
   does, and frames `<server>/ui/pick/`, which only allows the two production
   origins and `http://localhost:5173`: a dev server on another port, or a
@@ -217,10 +206,6 @@ Remove an item when it is fixed; add new ones as they come up.
   100%, as they do over a zoomed table, placed against the zoomed field.
 - Popup size L is never smaller than M (1320 px wide with main content), so
   in a window under about 1430 px wide the two look the same.
-- Gallery view is turned off only from the Table tab's "⋯ More" (the Gallery
-  tab's "⋯ More" doesn't have it). Owner's request for the next batch: add
-  the Gallery view checkbox to the Gallery tab's "⋯ More" too; unticking it
-  there goes back to the Table.
 - Customize popup lists Long text columns as main content too, as Customize
   cards does.
 - Main content: Comark's components syntax (`::name`, `:name[…]{…}`) and

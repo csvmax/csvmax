@@ -6,6 +6,7 @@ import FormulaFields from './FormulaFields.vue'
 import { TYPES, PATH_PICKS, describe, defaultEntry, kindOf, typeLabel } from '../types.js'
 import { NO_FILL } from '../pickers.js'
 import { pickPath } from '../server.js'
+import { Icon } from '../icons.js'
 
 // Field settings: everything about a column in one dialog. Its name on top (focused and selected, so a
 // double-click on a header and typing renames it), the field types by family on the left, and the picked
@@ -244,7 +245,7 @@ onMounted(async () => {
             <p class="muted">What the picker offers. Folders are the ones files are in. Cells can still hold any path typed by hand.</p>
             <label class="check">
               <input v-model="pathMulti" type="checkbox" name="path-multi" />
-              <span><strong>Allow multiple</strong> Several files in a cell, one per line; cells show “📎 3 files”, and the main image is the first.</span>
+              <span><strong>Allow multiple</strong> Several files in a cell, one per line; cells show “<Icon name="paperclip" /> 3 files”, and the main image is the first.</span>
             </label>
             <label class="check">
               <input v-model="pathPublic" type="checkbox" name="path-public" />

@@ -1536,21 +1536,19 @@ else if (server.connection.value) openDialog.value = true
             </div>
           </Teleport>
         </template>
-        <!-- Last on the left: the Table tab's settings, and whatever doesn't fit. In the Gallery tab it only shows then. -->
+        <!-- Last on the left: the tab's settings (the Gallery tab's is only Gallery view), and whatever doesn't fit. -->
         <MoreMenu
-          v-show="!inGallery || movedCount > 0 || serverKey"
           :dot="!inGallery && !!settingsNote"
           :dot-title="settingsNote"
-          :overflowing="movedCount > 0 && (!inGallery || !!serverKey)"
+          :overflowing="movedCount > 0"
         >
           <!-- Menu items: a button with role="menuitemcheckbox" and a .check for an on/off setting, a .more-item label for a select. -->
           <template #default="{ close }">
-            <div v-if="serverKey" class="file-items" :class="{ some: !inGallery }">
+            <div v-if="serverKey" class="file-items">
               <button class="more-item" @click="close(), (moveDialog = { key: serverKey, focus: 'name' })">Rename / Move…</button>
               <button class="more-item" @click="close(), (deleteDialog = serverKey)">Delete…</button>
             </div>
-            <template v-if="!inGallery">
-            <div class="header-item">
+            <div v-if="!inGallery" class="header-item">
               <button
                 class="more-item"
                 role="menuitemcheckbox"
@@ -1571,16 +1569,17 @@ else if (server.connection.value) openDialog.value = true
                 ✕
               </button>
             </div>
+            <!-- Unticked in the Gallery tab, it goes back to the Table: the menu closes with the tab. -->
             <button
               class="more-item"
               role="menuitemcheckbox"
               :aria-checked="gallery.on"
               title="Show the rows as cards in a Gallery tab, for this file"
-              @click="setGallery(!gallery.on)"
+              @click="inGallery && close(), setGallery(!gallery.on)"
             >
               <span class="check" :class="{ on: gallery.on }" />Gallery view
             </button>
-            <label class="more-item">
+            <label v-if="!inGallery" class="more-item">
               <span>Delimiter</span>
               <select :value="delimiter" @change="setDelimiter($event.target.value)">
                 <option v-for="d in DELIMITERS" :key="d.label" :value="d.value">
@@ -1589,7 +1588,6 @@ else if (server.connection.value) openDialog.value = true
               </select>
               <span v-if="delimiter" class="changed dot-mark" title="Set by hand" />
             </label>
-            </template>
           </template>
         </MoreMenu>
         <div class="spacer" />
@@ -1984,8 +1982,7 @@ header {
   white-space: nowrap;
 }
 button.more-item:hover { background: var(--hover); }
-.file-items { display: flex; flex-direction: column; }
-.file-items.some { padding-bottom: 4px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.file-items { display: flex; flex-direction: column; padding-bottom: 4px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
 label.more-item > span:first-child { font-weight: 600; letter-spacing: 0.02em; margin-right: auto; }
 .more-item select {
   padding: 4px 8px;

@@ -701,7 +701,7 @@ function valueNode(t, field, value, lines) {
 
 /**
  * A Server path cell: a chip with the file's (or folder's) icon and name, the whole path (or public URL) as its
- * title; with several (one per line), "📎 3 files" with all of them as its title. Never the file itself: images
+ * title; with several (one per line), a paperclip and "3 files" with all of them as its title. Never the file itself: images
  * and documents only load in the card popup. Built as text: CSV is untrusted. null for a cell of blank lines.
  */
 function pathNode(value, pick) {
@@ -714,7 +714,8 @@ function pathNode(value, pick) {
   name.className = 'path-name'
   if (values.length > 1) {
     chip.classList.add('path-many')
-    name.textContent = `📎 ${values.length} ${pick === 'folders' ? 'folders' : 'files'}`
+    chip.innerHTML = icon('paperclip', 'path-icon')
+    name.textContent = `${values.length} ${pick === 'folders' ? 'folders' : 'files'}`
   } else {
     const [v] = values
     const kind = pick === 'folders' ? 'folder' : isImageKey(v) ? 'file-image' : isMarkdownKey(v) ? 'file-text' : 'file'
@@ -3014,8 +3015,10 @@ function blankRows(n = 1) {
 }
 const blankRow = () => blankRows()[0]
 
+/** Sorted, the row opens in the row popup to fill in: its first edit in the grid would sort it away. A filter doesn't hide it (it isn't pinned, and edits don't re-run filters). */
 async function insertRow(row, above) {
-  await table.addRow(blankRow(), above, row)
+  const added = await table.addRow(blankRow(), above, row)
+  if (sorted) emit('open', added._getSelf())
 }
 
 /** Tabulator records one history step per deleted row; several go back as one ⌘Z. */
@@ -3423,10 +3426,15 @@ async function addBlank(top = false) {
   return row
 }
 
-/** "+ Add row": an empty row at the end of the file, or with Shift as its first row, editing its first visible cell. */
+/**
+ * "+ Add row": an empty row at the end of the file, or with Shift as its first row, editing its first visible cell.
+ * Sorted or filtered, it opens in the row popup instead, as "+ New card" does: its first edit unpins it, so the
+ * sort would move it away or the filters hide it before the rest is filled in.
+ */
 async function addRow(top = false) {
   if (!table || !ready) return
   const row = await addBlank(top)
+  if (sorted || props.filter.trim() || props.rules.length) return emit('open', row._getSelf())
   const field = row.getCells().map((c) => c.getField()).find((f) => writable(f) && table.getColumn(f).isVisible())
   if (!field) return (pinned = null)
   await table.scrollToRow(row, top ? 'top' : 'bottom', false)
