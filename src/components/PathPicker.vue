@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, nextTick, defineAsyncComponent } from 'vue'
-import { connection, host, connect, listFiles, fileTree, pathKey, pathValues, isUrlValue, isImageKey, isMarkdownKey, serverInfo, publicUrl } from '../server.js'
+import { connection, host, connect, listFiles, fileTree, pathKey, pathValues, isUrlValue, isImageKey, isMarkdownKey, isTable, isCsvy, serverInfo, publicUrl } from '../server.js'
 import { Icon } from '../icons.js'
 import { NO_FILL } from '../pickers.js'
 
@@ -30,10 +30,11 @@ const props = defineProps({
 })
 const emit = defineEmits(['done'])
 
-const TITLES = { all: 'Pick a file', images: 'Pick an image', markdown: 'Pick a Markdown file', folders: 'Pick a folder' }
-const MULTI_TITLES = { all: 'Pick files', images: 'Pick images', markdown: 'Pick Markdown files', folders: 'Pick folders' }
-const NONE = { all: 'No files', images: 'No images', markdown: 'No Markdown files', folders: 'No folders' }
-const fits = { all: () => true, images: isImageKey, markdown: isMarkdownKey, folders: () => true }[props.pick] ?? (() => true)
+// tables: CSV and CSVY files, for a base's tables (BaseDetails); the others are a Server path column's picks.
+const TITLES = { all: 'Pick a file', images: 'Pick an image', markdown: 'Pick a Markdown file', folders: 'Pick a folder', tables: 'Pick a CSV or CSVY file' }
+const MULTI_TITLES = { all: 'Pick files', images: 'Pick images', markdown: 'Pick Markdown files', folders: 'Pick folders', tables: 'Pick CSV or CSVY files' }
+const NONE = { all: 'No files', images: 'No images', markdown: 'No Markdown files', folders: 'No folders', tables: 'No CSV or CSVY files' }
+const fits = { all: () => true, images: isImageKey, markdown: isMarkdownKey, folders: () => true, tables: isTable }[props.pick] ?? (() => true)
 
 const dialog = ref(null)
 // The Path box (one line), or with multi the Paths box (one per line).
@@ -76,7 +77,12 @@ function toggle(p) {
   next.has(p) ? next.delete(p) : next.add(p)
   expanded.value = next
 }
-const kindIcon = (r) => (r.type === 'folder' ? 'folder' : isImageKey(r.path) ? 'file-image' : isMarkdownKey(r.path) ? 'file-text' : 'file')
+const kindIcon = (r) =>
+  r.type === 'folder' ? 'folder'
+  : isImageKey(r.path) ? 'file-image'
+  : isMarkdownKey(r.path) ? 'file-text'
+  : isTable(r.path) ? (isCsvy(r.path) ? 'file-csvy' : 'file-csv')
+  : 'file'
 const isMarked = (p) => (props.multi ? ticked.value.has(p) : p === current)
 
 /** A file (or with Folders only, a folder) clicked: picked, or with multi ticked or unticked in the Paths box. */

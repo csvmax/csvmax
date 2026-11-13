@@ -16,6 +16,7 @@ import MoreMenu from './components/MoreMenu.vue'
 import GalleryView from './components/GalleryView.vue'
 import CardPopup, { ROW_TITLE, canBeMain, canBeImage } from './components/CardPopup.vue'
 import CustomizeCards from './components/CustomizeCards.vue'
+import ViewSwitch from './components/ViewSwitch.vue'
 import { DELIMITERS, delimiterName, parse, serialize, columnNames, guessHeader, firstRow } from './csv.js'
 import { samplesOf } from './prompts.js'
 import { theme, toggleTheme } from './theme.js'
@@ -26,6 +27,28 @@ import { splitFrontMatter, toMeta, fromMeta, readYaml, writeCsvy } from './csvy.
 import * as server from './server.js'
 import { Icon } from './icons.js'
 import { shiftHeld } from './shift.js'
+
+// One file open, as the page URL names it (the root URL: the local file), or, in base mode, one table of the open
+// base (BaseApp.vue mounts one of these per table and shows the one picked): its server file, tableKey, which opens
+// on the view tableTab. A table's pane keeps everything a file has here (view, undo, edits, saving) while another
+// one shows; the base's header comes in the header slot, and the toolbar's Open file button gives way to the
+// Table | Gallery | Text buttons. blank: start with nothing open and the Open file dialog up (a base was closed).
+const props = defineProps({
+  tableKey: { type: String, default: '' },
+  // '' for the file's own (its CSVY tab, or the one last used).
+  tableTab: { type: String, default: '' },
+  // In base mode, whether this table is the one shown: the others don't build their grid or listen for keys.
+  active: { type: Boolean, default: true },
+  blank: Boolean,
+})
+// open-base (key, { create }): open that base (create: a new one, not on the server yet), after this file saved what
+// was waiting. In base mode: tab (the table's view, for the URL), moved (from, to: Rename / Move… or the Gone dialog
+// moved its file), state (saveState), edit-base (Edit details…), open-dialog (Open file) and disconnect.
+const emit = defineEmits(['open-base', 'tab', 'moved', 'state', 'edit-base', 'open-dialog', 'disconnect'])
+const inBase = !!props.tableKey
+// Where toolbar items that don't fit go ("⋯ More"): one per table in base mode.
+const overflowId = inBase ? `toolbar-overflow-${Math.random().toString(36).slice(2, 8)}` : 'toolbar-overflow'
+const overflowTo = `#${overflowId}`
 
 // Loaded with its SQL engine the first time it opens.
 const SqlDialog = defineAsyncComponent(() => import('./components/SqlDialog.vue'))
@@ -95,19 +118,23 @@ const save = (key, value) => {
 }
 
 // The page URL's server file and tab (?view=gallery or text; none for Table), or null at the root URL.
-const urlFile = (() => {
+const urlFile = inBase ? { key: props.tableKey, tab: TABS.includes(props.tableTab) ? props.tableTab : null } : props.blank ? null : (() => {
   const key = server.keyFromPath(location.pathname)
   const view = new URLSearchParams(location.search).get('view')
   return key === null ? null : { key, tab: TABS.includes(view) ? view : 'table' }
 })()
+// Whether this tab starts on the local file (the root URL), kept in localStorage.
+const localStart = !urlFile && !props.blank
 // The key of the server file open in this browser tab; its text isn't kept, a reload fetches it again.
 const serverKey = ref('')
 // The URL's server file while it waits to open: until the browser is connected, or after it couldn't be read.
 const pendingKey = ref(urlFile?.key ?? '')
-// A local file shows here: not a server file, nor one waiting to open.
-const local = computed(() => !serverKey.value && !pendingKey.value)
-const text = ref((!urlFile && load(TEXT_KEY)) || '')
-const name = ref((!urlFile && load(NAME_KEY)) || '')
+// Nothing open yet after a base closed: not the local file until one is opened (loadText).
+const blankNow = ref(props.blank)
+// A local file shows here: not a server file, nor one waiting to open. A base's table never is one.
+const local = computed(() => !inBase && !blankNow.value && !serverKey.value && !pendingKey.value)
+const text = ref((localStart && load(TEXT_KEY)) || '')
+const name = ref((localStart && load(NAME_KEY)) || '')
 const header = ref(load(HEADER_KEY) !== 'false')
 const storedDelimiter = load(DELIMITER_KEY)
 const delimiter = ref(DELIMITERS.some((d) => d.value === storedDelimiter) ? storedDelimiter : '')
@@ -125,7 +152,7 @@ const popupSize = ref(POPUP_SIZES.includes(storedPopupSize) ? storedPopupSize : 
 const popupZoom = ref(storedZoom(POPUP_ZOOM_KEY) ?? 1)
 const storedLines = Number(load(LINES_KEY))
 const lines = ref(ROW_HEIGHTS.some((r) => r.lines === storedLines) ? storedLines : 1)
-const csvy = ref(!urlFile && load(CSVY_KEY) === 'true')
+const csvy = ref(localStart && load(CSVY_KEY) === 'true')
 
 function loadView() {
   try {
@@ -193,8 +220,8 @@ function validView(v) {
 // The gallery's title as the row's number ("Row #N") instead of a column's text: kept as this object, which no
 // column name can be (in CSVY too; older versions read it as no title chosen).
 const ROW_NUMBER = Object.freeze({ rowNumber: true })
-const savedView = urlFile ? validView(null) : loadView()
-if (!urlFile) {
+const savedView = localStart ? loadView() : validView(null)
+if (localStart) {
   const legacy = load(LEGACY_SQL_KEY)
   if (legacy !== null) {
     if (legacy.trim() && !savedView.reports?.length) savedView.reports = [{ title: 'Untitled report', query: legacy }]
@@ -373,6 +400,7 @@ watch([filter, rules, reports, gallery, headerHint], saveView, { deep: true })
 watch(tab, (t) => {
   save(TAB_KEY, t)
   saveView()
+  emit('tab', t)
 })
 
 // --- Gallery -------------------------------------------------------------
@@ -461,7 +489,7 @@ watch([galleryTick, doc], () => {
 })
 // ⌘Z and ⌘Y (or ⇧⌘Z) undo and redo while the popup has the keys, outside its text boxes, as in the table.
 function onRowUndoKey(e) {
-  if (!openRow.value || !(e.metaKey || e.ctrlKey) || e.altKey || e.defaultPrevented) return
+  if (!openRow.value || !props.active || !(e.metaKey || e.ctrlKey) || e.altKey || e.defaultPrevented) return
   if (e.target.closest?.('input, textarea, select, [contenteditable], .tabulator')) return
   const k = e.key.toLowerCase()
   const api = table.value.gallery
@@ -497,6 +525,7 @@ function onView(view) {
  */
 async function loadText(content, fileName = '', { view: fallback = null, csvy: asCsvy = false, keepTab = false, tab: asked = null } = {}) {
   content = content.replace(/^﻿/, '')
+  blankNow.value = false
   const front = splitFrontMatter(content)
   let restored = null
   let notice = ''
@@ -881,6 +910,14 @@ const serverNote = ref('')
 const copyKey = ref('')
 // What the page is blocked for while a server file opens or a newer version loads; '' when it isn't.
 const busy = ref('')
+// A base's table whose file isn't on the server (or was deleted or closed from here).
+const missing = ref(false)
+// A base follows its table's file when it moves from here (Rename / Move…, Save mine as a copy), and marks a table
+// with edits on their way or not saved.
+if (inBase) {
+  watch(serverKey, (to, from) => from && to && emit('moved', from, to))
+  watch(saveState, (s) => emit('state', s))
+}
 // The server's { key, size, uploaded } while asking which version stays; autosave waits meanwhile.
 const conflict = shallowRef(null)
 // While the open file is gone from the server (moved or deleted elsewhere): { movedTo, edited } for the dialog
@@ -942,17 +979,20 @@ const saveLabel = computed(
 // The page URL follows the open server file and its tab; a local file has the root URL. A URL whose file waits
 // to open stays as it is.
 watch([serverKey, pendingKey, tab], ([key, pending, t]) => {
-  if (pending) return
+  // A base's URL is BaseApp's.
+  if (pending || inBase) return
   const url = key ? `${server.pagePath(key)}${t === 'table' ? '' : `?view=${t}`}` : '/'
   if (url !== location.pathname + location.search) history.replaceState(history.state, '', url)
 })
 
-// The browser tab's title names the open server file (without its folder), whichever way it came to be open.
-watch(
-  [serverKey, server.connection],
-  ([key, connected]) => (document.title = connected && key ? `CSV Haus • ${key.split('/').pop()}` : 'CSV Haus'),
-  { immediate: true }
-)
+// The browser tab's title names the open server file (without its folder), whichever way it came to be open; in base
+// mode, BaseApp names the base.
+if (!inBase)
+  watch(
+    [serverKey, server.connection],
+    ([key, connected]) => (document.title = connected && key ? `CSV Haus • ${key.split('/').pop()}` : 'CSV Haus'),
+    { immediate: true }
+  )
 
 // Server files this browser tab created with New file… (sessionStorage, see NEW_FILES_KEY).
 function newFiles() {
@@ -1062,6 +1102,7 @@ async function applyServer(key, content, entry, { keepTab = false, tab: asked = 
   settling = true
   pendingKey.value = ''
   serverKey.value = key
+  missing.value = false
   conflict.value = gone.value = null
   const csvyFile = server.isCsvy(key)
   await loadText(content, key.split('/').at(-1), {
@@ -1130,18 +1171,23 @@ async function openServerFile(key) {
 async function openUrlFile() {
   const key = pendingKey.value
   const where = server.host.value
+  // A link to a base opens base mode.
+  if (!inBase && server.isBase(key)) return emit('open-base', key)
   busy.value = `Opening ${key} from ${where}…`
   try {
     const file = server.isTable(key) && !server.keyProblem(key) ? await fetchServerFile(key) : null
     if (!file) {
       pendingKey.value = ''
+      // A base's table whose file is missing says so in its pane (missing): the base names it.
+      if (inBase) return void (missing.value = true)
       openNote.value = server.isTable(key)
         ? `${key} isn’t on ${where}. Pick another file, or check the link.`
         : `The link names ${key}, which isn’t a CSV or CSVY file. Pick a file to open.`
       openDialog.value = true
       return
     }
-    server.addRecent(key)
+    // A base's tables aren't recent files: the base is.
+    if (!inBase) server.addRecent(key)
     await applyServer(key, file.content, file.entry, { tab: urlFile.tab })
   } catch (e) {
     parseError.value = `Couldn’t open ${key} from ${where}: ${e.message}. Reload the page to try again.`
@@ -1209,9 +1255,11 @@ async function saveFork(key, asCsvy) {
 // The ways out when the file is gone. Open where it went (dropping unsaved edits); save it as a copy, which then is
 // the file open here (the dialog comes back when that is cancelled); or close it.
 async function openMoved() {
+  const from = serverKey.value
   const to = gone.value.movedTo
   detach()
   await openServerFile(to)
+  if (inBase && serverKey.value === to) emit('moved', from, to)
 }
 async function saveGone(key, asCsvy) {
   await saveToServer(key, asCsvy)
@@ -1219,6 +1267,12 @@ async function saveGone(key, asCsvy) {
 }
 async function closeServerFile() {
   detach()
+  // A base's table stays in the base, empty, saying its file is gone.
+  if (inBase) {
+    await loadText('')
+    missing.value = true
+    return
+  }
   await openLocal()
   openDialog.value = true
 }
@@ -1272,6 +1326,14 @@ async function deleteServerFile(key) {
   openDialogRef.value?.refresh()
 }
 
+// New base… in the Open file dialog: BaseApp writes it once this file saved what was waiting.
+async function createBase(key) {
+  if (await leaveServerFile()) emit('open-base', key, { create: true })
+}
+async function openBase(key) {
+  if (await leaveServerFile()) emit('open-base', key)
+}
+
 // The format is in the key's extension.
 async function createServerFile(key) {
   if (!(await leaveServerFile())) return
@@ -1320,6 +1382,8 @@ const openLocal = () =>
 
 /** Disconnect: forget the server; a file open from it (or waiting to) closes, and the local file is back. */
 async function disconnectServer() {
+  // A base closes first: BaseApp asks every table.
+  if (inBase) return emit('disconnect')
   if (!(await leaveServerFile())) return
   const away = !local.value
   server.disconnect()
@@ -1329,7 +1393,8 @@ async function disconnectServer() {
 }
 
 function openPicker() {
-  if (server.connection.value) openDialog.value = true
+  if (inBase) emit('open-dialog')
+  else if (server.connection.value) openDialog.value = true
   else fileInput.value.click()
 }
 function closeOpenDialog() {
@@ -1353,7 +1418,8 @@ const dragging = ref(false)
 let dragDepth = 0
 const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files')
 function onDragEnter(e) {
-  if (!hasFiles(e)) return
+  // A base's tables are server files: a dropped local file has nowhere to go.
+  if (!hasFiles(e) || inBase) return
   dragDepth++
   dragging.value = true
 }
@@ -1367,6 +1433,7 @@ function onDragLeave(e) {
 function onDrop(e) {
   dragDepth = 0
   dragging.value = false
+  if (inBase) return
   openFile(e.dataTransfer?.files?.[0])
 }
 
@@ -1397,6 +1464,18 @@ applyText()
 if (pendingKey.value && server.connection.value) openUrlFile()
 else if (pendingKey.value) onMounted(() => connectButton.value.show())
 else if (server.connection.value) openDialog.value = true
+
+// For BaseApp: leave (save what's waiting, or ask; false to stay), and the table for a base's SQL report, as this
+// file's own reports read it (sqlSource, sqlColumns), or a throw saying why there is none.
+defineExpose({
+  leave: leaveServerFile,
+  sqlSource() {
+    if (missing.value) throw new Error(`${props.tableKey} isn’t on the server.`)
+    if (!serverKey.value) throw new Error(`${props.tableKey} is still opening. Run the report again in a moment.`)
+    return sqlSource()
+  },
+  sqlColumns: () => (serverKey.value ? sqlColumns() : []),
+})
 </script>
 
 <template>
@@ -1408,9 +1487,13 @@ else if (server.connection.value) openDialog.value = true
     @drop.prevent="onDrop"
   >
     <header :inert="!!busy">
-      <button class="tab" :class="{ on: tab === 'table' }" @click="showTab('table')">Table</button>
-      <button v-if="gallery.on" class="tab" :class="{ on: tab === 'gallery' }" @click="showTab('gallery')">Gallery</button>
-      <button class="tab" :class="{ on: tab === 'text' }" @click="showTab('text')">Text</button>
+      <!-- In base mode: the base's menu and its tables (BaseApp). -->
+      <slot v-if="inBase" name="header" />
+      <template v-else>
+        <button class="tab" :class="{ on: tab === 'table' }" @click="showTab('table')">Table</button>
+        <button v-if="gallery.on" class="tab" :class="{ on: tab === 'gallery' }" @click="showTab('gallery')">Gallery</button>
+        <button class="tab" :class="{ on: tab === 'text' }" @click="showTab('text')">Text</button>
+      </template>
       <div class="spacer" />
       <button
         class="theme"
@@ -1428,29 +1511,40 @@ else if (server.connection.value) openDialog.value = true
     </header>
 
     <TextPane
-      v-if="tab === 'text'"
+      v-if="tab === 'text' && active"
       :inert="!!busy"
       :model-value="text"
       :error="parseError"
       :meta="csvy ? meta : null"
-      :open-label="openLabel"
+      :open-label="inBase ? '' : openLabel"
       :server="!!serverKey"
       @update:model-value="onText"
       @open-file="openPicker"
       @show-table="showTab('table')"
-    />
+    >
+      <template v-if="inBase" #start>
+        <ViewSwitch :tab="tab" :gallery="gallery.on" @pick="showTab" />
+        <span class="div" />
+      </template>
+    </TextPane>
 
     <main v-show="tab !== 'text'" class="viewer" :inert="!!busy">
       <div ref="bar" class="bar">
         <!-- Left: the file and its menus; they move into "⋯ More" first when the bar runs out of room. -->
-        <button @click="openPicker">{{ openLabel }}</button>
+        <!-- A base's tables are opened from the header; its toolbar switches the table's view instead. -->
+        <template v-if="inBase">
+          <ViewSwitch :tab="tab" :gallery="gallery.on" @pick="showTab" />
+          <!-- The Gallery has no Download or Copy as: the divider after them parts it from Undo already. -->
+          <span v-if="!inGallery" class="div" />
+        </template>
+        <button v-else @click="openPicker">{{ openLabel }}</button>
         <template v-if="!inGallery">
-          <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('download')">
+          <Teleport defer :to="overflowTo" :disabled="!moved.has('download')">
             <div class="tb" :class="{ 'in-menu': moved.has('download') }">
               <DownloadMenu :options="downloads" :disabled="!doc" @pick="download" />
             </div>
           </Teleport>
-          <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('copy')">
+          <Teleport defer :to="overflowTo" :disabled="!moved.has('copy')">
             <div class="tb" :class="{ 'in-menu': moved.has('copy') }">
               <DownloadMenu label="Copy as" :status="copied" :options="COPIES" :disabled="!doc" @pick="copyAs" />
             </div>
@@ -1460,7 +1554,7 @@ else if (server.connection.value) openDialog.value = true
         <button class="tool-icon" :disabled="!doc" title="Undo (⌘Z)" aria-label="Undo" @click="table.undo()"><Icon name="undo" /></button>
         <button class="tool-icon" :disabled="!doc" title="Redo (⌘Y)" aria-label="Redo" @click="table.redo()"><Icon name="redo" /></button>
         <span class="div" />
-        <Teleport v-if="!inGallery" defer to="#toolbar-overflow" :disabled="!moved.has('columns')">
+        <Teleport v-if="!inGallery" defer :to="overflowTo" :disabled="!moved.has('columns')">
           <div class="tb" :class="{ 'in-menu': moved.has('columns') }">
             <ColumnsMenu
               :columns="columns"
@@ -1469,7 +1563,7 @@ else if (server.connection.value) openDialog.value = true
             />
           </div>
         </Teleport>
-        <Teleport v-if="inGallery" defer to="#toolbar-overflow" :disabled="!moved.has('newcard')">
+        <Teleport v-if="inGallery" defer :to="overflowTo" :disabled="!moved.has('newcard')">
           <div class="tb" :class="{ 'in-menu': moved.has('newcard') }">
             <!-- Says so while Shift is held, as the table's "+ Add row" bar does. -->
             <button :disabled="!doc" title="Add a card at the end and open it; with Shift, at the top" @click="galleryView?.addCard($event.shiftKey)">
@@ -1477,7 +1571,7 @@ else if (server.connection.value) openDialog.value = true
             </button>
           </div>
         </Teleport>
-        <Teleport v-if="inGallery" defer to="#toolbar-overflow" :disabled="!moved.has('customize')">
+        <Teleport v-if="inGallery" defer :to="overflowTo" :disabled="!moved.has('customize')">
           <div class="tb customize-at" :class="{ 'in-menu': moved.has('customize') }">
             <button
               class="customize-trigger"
@@ -1500,7 +1594,7 @@ else if (server.connection.value) openDialog.value = true
             />
           </div>
         </Teleport>
-        <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('filter')">
+        <Teleport defer :to="overflowTo" :disabled="!moved.has('filter')">
           <div class="tb" :class="{ 'in-menu': moved.has('filter') }">
             <FilterMenu
               v-model:rules="rules"
@@ -1511,7 +1605,7 @@ else if (server.connection.value) openDialog.value = true
           </div>
         </Teleport>
         <template v-if="!inGallery">
-          <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('reports')">
+          <Teleport defer :to="overflowTo" :disabled="!moved.has('reports')">
             <div class="tb" :class="{ 'in-menu': moved.has('reports') }">
               <ReportsMenu
                 :reports="reports"
@@ -1524,7 +1618,7 @@ else if (server.connection.value) openDialog.value = true
               />
             </div>
           </Teleport>
-          <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('review')">
+          <Teleport defer :to="overflowTo" :disabled="!moved.has('review')">
             <div v-if="doc && suggestionCount" class="tb" :class="{ 'in-menu': moved.has('review') }">
               <button
                 class="suggest"
@@ -1538,6 +1632,7 @@ else if (server.connection.value) openDialog.value = true
         </template>
         <!-- Last on the left: the tab's settings (the Gallery tab's is only Gallery view), and whatever doesn't fit. -->
         <MoreMenu
+          :overflow-id="overflowId"
           :dot="!inGallery && !!settingsNote"
           :dot-title="settingsNote"
           :overflowing="movedCount > 0"
@@ -1614,7 +1709,7 @@ else if (server.connection.value) openDialog.value = true
           title="Quick filter: show rows where any cell contains this"
           :disabled="!doc"
         />
-        <Teleport v-if="!inGallery" defer to="#toolbar-overflow" :disabled="!moved.has('rows')">
+        <Teleport v-if="!inGallery" defer :to="overflowTo" :disabled="!moved.has('rows')">
           <div class="tb" :class="{ 'in-menu': moved.has('rows') }">
             <span class="caption">Row height</span>
             <div class="rows" role="radiogroup" aria-label="Row height">
@@ -1633,7 +1728,7 @@ else if (server.connection.value) openDialog.value = true
             </div>
           </div>
         </Teleport>
-        <Teleport v-else defer to="#toolbar-overflow" :disabled="!moved.has('cards')">
+        <Teleport v-else defer :to="overflowTo" :disabled="!moved.has('cards')">
           <div class="tb" :class="{ 'in-menu': moved.has('cards') }">
             <span class="caption">Card size</span>
             <div class="rows" role="radiogroup" aria-label="Card size">
@@ -1652,7 +1747,7 @@ else if (server.connection.value) openDialog.value = true
             </div>
           </div>
         </Teleport>
-        <Teleport defer to="#toolbar-overflow" :disabled="!moved.has('zoom')">
+        <Teleport defer :to="overflowTo" :disabled="!moved.has('zoom')">
           <div class="tb" :class="{ 'in-menu': moved.has('zoom') }">
             <span class="caption">Text size</span>
             <div class="zoom" role="group" :aria-label="inGallery ? 'Card text size' : 'Grid text size'">
@@ -1674,7 +1769,7 @@ else if (server.connection.value) openDialog.value = true
           :doc="doc"
           :filter="filter"
           :rules="rules"
-          :active="tab !== 'text'"
+          :active="tab !== 'text' && active"
           :scale="tableZoom"
           :lines="lines"
           :saved="savedView.columns"
@@ -1691,7 +1786,7 @@ else if (server.connection.value) openDialog.value = true
           @open="(row) => (openRow = row)"
         />
         <CardPopup
-          v-if="openRow && table"
+          v-if="openRow && table && active"
           :api="table.gallery"
           :row="openRow"
           :rows="shownRows"
@@ -1706,7 +1801,7 @@ else if (server.connection.value) openDialog.value = true
           @close="closeRow"
         />
         <GalleryView
-          v-if="tab === 'gallery' && doc && table"
+          v-if="tab === 'gallery' && doc && table && active"
           ref="galleryView"
           :api="table.gallery"
           :tick="galleryTick"
@@ -1724,6 +1819,16 @@ else if (server.connection.value) openDialog.value = true
             <button class="primary" @click="pasteDocument">Paste</button>
             <button @click="showTab('text')">Type in the Text tab</button>
           </div>
+        </div>
+        <div v-else-if="inBase && !doc" class="empty">
+          <template v-if="missing">
+            <p class="lead"><span class="mono">{{ tableKey }}</span> isn’t on {{ server.host.value }}.</p>
+            <p>The base lists it as this table. Point the table at another file, or take it out, in Edit details.</p>
+            <div class="actions">
+              <button class="primary" @click="emit('edit-base')">Edit details…</button>
+            </div>
+          </template>
+          <p v-else-if="parseError" class="lead">Couldn’t open <span class="mono">{{ tableKey }}</span>.</p>
         </div>
         <div v-else-if="pendingKey && !server.connection.value" class="empty">
           <p class="lead">Connect to your server to open <span class="mono">{{ pendingKey }}</span>.</p>
@@ -1773,7 +1878,7 @@ else if (server.connection.value) openDialog.value = true
         <span v-if="edited" class="meta edited"><span class="tri" />Edited</span>
       </template>
       <span v-if="serverNote" class="server-note" role="status">
-        <span class="tick" />{{ serverNote }}<button v-if="copyKey" class="note-action" @click="openCopy">Open the copy</button>
+        <span class="tick" />{{ serverNote }}<button v-if="copyKey && !inBase" class="note-action" @click="openCopy">Open the copy</button>
       </span>
       <span v-if="gridNote && tab === 'table'" class="grid-note" role="status"><span class="tick" />{{ gridNote }}</span>
       <div class="spacer" />
@@ -1803,6 +1908,8 @@ else if (server.connection.value) openDialog.value = true
       :note="openNote"
       :open-key="serverKey"
       @open-server="openServerFile"
+      @open-base="openBase"
+      @new-base="pathDialog = 'base'"
       @move="(key, focus) => (moveDialog = { key, focus })"
       @delete="(key) => (deleteDialog = key)"
       @new="pathDialog = 'new'"
@@ -1817,7 +1924,7 @@ else if (server.connection.value) openDialog.value = true
       :name="pathDialog === 'save' ? name.replace(/\.[^.]*$/, '') || 'data' : ''"
       :csvy="pathDialog === 'save' && csvy"
       :current="pathDialog === 'copy' || pathDialog === 'fork' || pathDialog === 'gone' ? serverKey : ''"
-      :action="{ save: saveToServer, copy: saveCopy, fork: saveFork, gone: saveGone, new: createServerFile }[pathDialog]"
+      :action="{ save: saveToServer, copy: saveCopy, fork: saveFork, gone: saveGone, new: createServerFile, base: createBase }[pathDialog]"
       @close="pathDialog = ''"
     />
     <ServerPathDialog
@@ -1836,7 +1943,7 @@ else if (server.connection.value) openDialog.value = true
       @close="deleteDialog = ''"
     />
     <GoneDialog
-      v-if="gone && !pathDialog"
+      v-if="gone && !pathDialog && active"
       :name="serverKey"
       :moved-to="gone.movedTo"
       :edited="gone.edited"
@@ -1846,7 +1953,7 @@ else if (server.connection.value) openDialog.value = true
     />
     <!-- Hidden while Save mine as a copy asks for a name; cancelling that brings it back. -->
     <ConflictDialog
-      v-if="conflict && !pathDialog"
+      v-if="conflict && !pathDialog && active"
       :name="serverKey"
       @keep="keepMine"
       @load="loadTheirs"
@@ -1854,7 +1961,7 @@ else if (server.connection.value) openDialog.value = true
     />
 
     <PathPicker
-      v-if="server.pathRequest.value"
+      v-if="server.pathRequest.value && !inBase"
       :value="server.pathRequest.value.value"
       :pick="server.pathRequest.value.pick"
       :multi="server.pathRequest.value.multi"

@@ -4,8 +4,10 @@ import { ref, nextTick, onMounted, onUnmounted } from 'vue'
 // "⋯ More" (More options), last on the toolbar's left side. Its items are the default slot, so each is
 // written where its state lives (App.vue): a settings row is a .more-item, a checkbox one a button with
 // role="menuitemcheckbox" and a .check inside. The panel stays in the page while closed (v-show), so
-// toolbar items that don't fit can be teleported into its #toolbar-overflow part (see App.vue fitBar).
-defineProps({
+// toolbar items that don't fit can be teleported into its overflow part, #overflowId (see App.vue fitBar).
+const props = defineProps({
+  // The overflow part's id: one per toolbar, as a base has one per table.
+  overflowId: { type: String, default: 'toolbar-overflow' },
   // A small dot on the button: something in the menu differs from how it starts.
   dot: Boolean,
   dotTitle: { type: String, default: '' },
@@ -36,7 +38,7 @@ function onKeydown(e) {
 // rightwards from the toolbar's left side, wherever that ends.
 async function keepInView() {
   await nextTick()
-  for (const el of root.value?.querySelectorAll('#toolbar-overflow :is(.menu, .panel)') ?? []) {
+  for (const el of root.value?.querySelectorAll('.overflow :is(.menu, .panel)') ?? []) {
     el.style.translate = ''
     const r = el.getBoundingClientRect()
     const shift = r.width && Math.max(8 - r.left, Math.min(0, document.documentElement.clientWidth - 8 - r.right))
@@ -64,7 +66,7 @@ defineExpose({ close })
       <span class="dots" aria-hidden="true">⋯</span>More<span v-if="dot" class="dot" />
     </button>
     <div v-show="open" class="more-panel" role="group" aria-label="More options" @click="keepInView" @keyup="keepInView">
-      <div id="toolbar-overflow" class="overflow" :class="{ some: overflowing }" />
+      <div :id="props.overflowId" class="overflow" :class="{ some: overflowing }" />
       <slot :close="close" />
     </div>
   </div>

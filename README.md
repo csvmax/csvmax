@@ -23,7 +23,10 @@ time one shows; then only what a document uses: [Shiki](https://shiki.style)
 (about 60 KB, plus each language's grammar) for code with a language,
 [KaTeX](https://katex.org) (78 KB) for maths, [Pele](https://pele.run) (17 KB,
 plus each diagram type's own chunk, the first time that type is drawn) for a
-diagram.
+diagram. Base mode is about 17 KB, fetched when a base is first opened (or
+listed in the Open file dialog); the full set of [Lucide](https://lucide.dev)
+icons with their search tags (about 175 KB) only when Edit details' icon search
+is used or a base names an icon that isn't one of the 44 suggested ones.
 
 ## Features
 
@@ -805,6 +808,77 @@ types:
 
 Text columns have no entry.
 
+## Bases
+
+A **base** is a `*.base.yaml` file on your server that lists several CSV and
+CSVY files, its **tables**, to open together. Bases are for server files only.
+
+- **Opening one**: the Open file dialog lists every `*.base.yaml` on the server
+  under **Bases**, above the files, each with its icon and name; **New base…**
+  there asks for a folder and name, writes the file and opens **Edit
+  details** to fill it in. A link to a base opens it too.
+- **Base mode** changes only the header and the toolbar. In place of the
+  Table / Gallery / Text tabs the header has the base's icon and name, a menu
+  (the base file's path, **Edit details…**, **SQL reports**, **Open another
+  base…**, **Close this base**), and a tab per table; the tables that don't fit
+  go into an "N more" menu, and the one shown always keeps a tab. In the
+  toolbar (and the Text view's bar), **Table | Gallery | Text** takes the place
+  of Open file; Gallery is there while that table has Gallery view on.
+- **Every table stays open**, with its own view, undo history, unsaved edits
+  and saving, as a single file has them: switch to another table and back and
+  nothing is lost. A table whose edits are on their way to the server has a
+  ring on its tab (a red square when they couldn't be saved). Leaving the base
+  saves what's waiting first, or asks.
+- **Looks**: the base's background replaces the page's (`--bg`) while it is
+  open, and the dark theme's is worked out from it (same hue, darkened and
+  muted); its icon is drawn on a tile of the icon colour (lifted off the page
+  in the dark theme), and the browser tab's favicon becomes that tile. Closing
+  the base puts the app's own back.
+- **Edit details…** edits everything in the file: name, icon (44 suggested, or
+  search all of Lucide's), icon colour and background (a palette, a colour
+  picker or any `#rrggbb`; the background can stay the app's own), and the
+  tables: names, files (picked with the path picker), order, adding and taking
+  out (the file stays on the server). Renaming a table rewrites the base's SQL
+  reports that name it.
+- **SQL reports** in the base's menu are saved in the base file. A query names
+  the tables in brackets by their names, as the tabs show them:
+  `SELECT * FROM [Movies] m JOIN [TV Shows] t ON m.Year = t.Year`. Each table is
+  its whole file as it is in the base, unsaved edits and formula columns too,
+  typed as a file's own reports type it; there is no `data`. Server files in
+  brackets (`[sales/2026.csv]`) work as in a file's reports. Each table's own
+  SQL reports stay as they were, in its toolbar.
+- **URL**: `/f/<base path>?table=<table name>`, plus `&view=gallery` or
+  `&view=text` for that view, for example
+  `/f/watch.base.yaml?table=TV+Shows&view=gallery`; a reload opens that
+  table in that view. Without `table` (or with one the base doesn't have) the
+  first table shows.
+- **Close this base** leaves an empty page with the Open file dialog.
+
+The file, in YAML; keys csvhaus doesn't know are kept as they are when it saves
+the file:
+
+```yaml
+name: Watch List          # shown in the header; defaults to the file's name
+icon: film                # any Lucide icon name (lucide.dev/icons); defaults to database
+iconColor: '#141414'      # the icon's tile, light theme; defaults to #141414
+background: '#e2ecf5'     # the page's background, light theme; none: the app's own
+tables:                   # in tab order
+  - name: Movies          # the tab, and the table's name in SQL reports
+    path: watch/movies.csv
+  - name: TV Shows
+    path: watch/tv-shows.csv
+  - watch/backlog.csvy    # a path alone is named after its file (backlog)
+reports:                  # the base's SQL reports, in menu order
+  - title: Same year
+    query: SELECT m.Title, t.Title AS Series FROM [Movies] m JOIN [TV Shows] t ON m.Year = t.Year
+```
+
+Paths are full paths from the server's root, to `.csv` or `.csvy` files; one
+listed twice, or not a CSV or CSVY file, is left out. Colours are `#rrggbb`
+(`#rgb` is read too). A table's name can't hold brackets, a backslash, quotes or a backtick, be `data` or
+`file1`, `file2`… (SQL reports use those), or repeat another's in any case;
+a file with such names gets them changed when it is read.
+
 ## Your file server
 
 Any server with this API works; the URL is yours, csvhaus never has one built in.
@@ -873,7 +947,11 @@ index.html                  pre-paint theme script, icons, manifest
 scripts/mock-server.mjs     a local file server for trying Connect to your server (not part of the build)
 src/
   main.js                   entry
-  App.vue                   layout, tabs, toolbar, file open/drop, download options, persistence
+  Root.vue                  one file (App) or a base (BaseApp, lazy)
+  App.vue                   layout, tabs, toolbar, file open/drop, download options, persistence; one base table in base mode
+  BaseApp.vue               base mode (lazy): the base file, an App per table, the URL, favicon and background, base SQL reports
+  base.js                   a base file read and written (YAML), table names, renaming a table in reports (lazy)
+  base-icons.js             base icons (44 suggested Lucide SVGs, the full set lazily), colour palettes, dark colours, favicon (lazy)
   csv.js                    parse and serialize (Papa Parse), delimiter names
   filter.js                 column filter conditions and how they combine
   chips.js                  chip colours for common words, multi-select lists
@@ -911,8 +989,13 @@ src/
     FormulaFields.vue       Formula settings in it: formula, hint, examples, preview with error count, result format
     ColumnsMenu.vue         the Hide columns dropdown
     DownloadMenu.vue        the Download and Copy as dropdowns: one item per option (App.vue's DOWNLOADS, COPIES), each with a note
+    BaseHeader.vue          base mode's header: icon and name with the base's menu, a tab per table, "N more"
+    BaseDetails.vue         Edit details…: name, icon search, icon colour, background, tables (lazy)
+    BaseList.vue            the Open file dialog's Bases (lazy)
+    BaseIcon.vue            a base's icon on its tile
+    ViewSwitch.vue          base mode's Table | Gallery | Text
     ServerConnect.vue       the Connect to your server button and form, in the bottom-right corner; Disconnect
-    OpenDialog.vue          the Open file dialog while connected: the server's file tree, search and recent files, each file's Rename / Move / Delete; local file
+    OpenDialog.vue          the Open file dialog while connected: the server's bases, file tree, search and recent files, each file's Rename / Move / Delete; local file; New base…
     ServerPathDialog.vue    New file, Save to server…, Save a copy and Rename / Move…: folder, name, CSV or CSVY, overwrite check
     DeleteDialog.vue        Delete… of a server file: confirm, then delete
     GoneDialog.vue          the open server file is gone from the server: open where it moved, save mine as a copy, or close it

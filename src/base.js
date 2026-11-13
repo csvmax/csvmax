@@ -1,0 +1,85 @@
+// A base: a *.base.yaml file on the server that lists CSV and CSVY files (its tables), opened together in base mode
+// (BaseApp.vue). README's Bases section describes the file. Loaded with base mode, not with the app.
+import { readYaml, toYaml } from './csvy.js'
+import { DEFAULT_ICON, DEFAULT_ICON_COLOR, hexColor } from './base-icons.js'
+import { isTable, pathKey } from './server.js'
+
+// Keys this version reads and writes; any other key in the file is kept as it is when the base is saved.
+const KNOWN = ['name', 'icon', 'iconColor', 'background', 'tables', 'reports']
+
+/** The name a base file starts with: its file name without .base.yaml. */
+export const nameFromKey = (key) => key.split('/').at(-1).replace(/\.base\.yaml$/i, '')
+/** A table's name from its path: the file name without .csv or .csvy. */
+export const nameFromPath = (path) => path.split('/').at(-1).replace(/\.csvy?$/i, '')
+
+// What a table name can't hold or be: queries name tables in brackets ([TV Shows]), next to data (a file's own
+// table) and file1, file2… (server files a query names); an object's own property names confuse AlaSQL.
+const BAD_CHARS = /[[\]\\"'`\r\n]/
+const reserved = (n) => /^(data|file\d+)$/i.test(n) || /\.csvy?$/i.test(n) || n in Object.prototype
+
+/** Why a table name can't be used, or ''. others: the other tables' names. */
+export function tableNameProblem(name, others = []) {
+  const n = name.trim()
+  if (!n) return 'A table needs a name.'
+  if (BAD_CHARS.test(n)) return `“${n}”: a table name can’t hold [ ] \\ " ' or \`.`
+  if (reserved(n)) return `“${n}” can’t be a table’s name: SQL reports use it for something else.`
+  if (others.some((o) => o.trim().toLowerCase() === n.toLowerCase())) return `Two tables are called “${n}”.`
+  return ''
+}
+
+/**
+ * A base file's text as { name, icon, iconColor, background, tables: [{ name, path }], reports: [{ title, query }],
+ * rest }: what isn't valid is left out or made valid (a missing name from the file's, a table given only as a path
+ * named after its file, a repeated table name numbered), and rest holds the keys this version doesn't know. Throws
+ * when the text isn't YAML or isn't a mapping.
+ */
+export async function readBase(text, key) {
+  const raw = text.trim() ? await readYaml(text) : {}
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('it isn’t a YAML mapping (name:, tables:…)')
+  const str = (x) => (typeof x === 'string' ? x.trim() : '')
+  const tables = []
+  for (const t of Array.isArray(raw.tables) ? raw.tables : []) {
+    const path = pathKey(typeof t === 'string' ? t : str(t?.path))
+    if (!path || !isTable(path) || tables.some((x) => x.path === path)) continue
+    let name = (str(t?.name) || nameFromPath(path)).replace(new RegExp(BAD_CHARS, 'g'), ' ').trim() || 'Table'
+    if (reserved(name)) name = `${name} table`
+    const start = name
+    for (let i = 2; tables.some((x) => x.name.toLowerCase() === name.toLowerCase()); i++) name = `${start} ${i}`
+    tables.push({ name, path })
+  }
+  return {
+    name: str(raw.name) || nameFromKey(key),
+    icon: /^[a-z0-9-]+$/.test(str(raw.icon)) ? str(raw.icon) : DEFAULT_ICON,
+    iconColor: hexColor(raw.iconColor) ?? DEFAULT_ICON_COLOR,
+    // null: the app's own background.
+    background: hexColor(raw.background),
+    tables,
+    reports: (Array.isArray(raw.reports) ? raw.reports : [])
+      .filter((r) => r && typeof r.query === 'string')
+      .map((r) => ({ title: typeof r.title === 'string' ? r.title : '', query: r.query })),
+    rest: Object.fromEntries(Object.entries(raw).filter(([k]) => !KNOWN.includes(k))),
+  }
+}
+
+/** The base as its file's text: the keys in a fixed order, then the ones kept from the file. */
+export function writeBase(base) {
+  return toYaml({
+    name: base.name,
+    icon: base.icon,
+    iconColor: base.iconColor,
+    ...(base.background ? { background: base.background } : {}),
+    tables: base.tables.map(({ name, path }) => ({ name, path })),
+    ...(base.reports.length ? { reports: base.reports.map(({ title, query }) => ({ title, query })) } : {}),
+    ...base.rest,
+  })
+}
+
+/**
+ * A report's query with a table renamed: [from] anywhere (a table or a column's table, [Movies].Title) and a bare
+ * from after FROM or JOIN become [to]. String literals and comments are left as they are.
+ */
+export function renameTable(query, from, to) {
+  const esc = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const re = new RegExp(`'(?:[^']|'')*'|--[^\\n]*|/\\*[\\s\\S]*?\\*/|\\[${esc}\\]|\\b(FROM|JOIN)(\\s+)${esc}\\b`, 'gi')
+  return query.replace(re, (m, word, gap) => (word ? `${word}${gap}[${to}]` : m.startsWith('[') ? `[${to}]` : m))
+}

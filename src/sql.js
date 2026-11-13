@@ -144,8 +144,11 @@ const BAD_NAME = /[\\\r\n\u2028\u2029]/
 const BAD_TABLE = /[\\\r\n\u2028\u2029"'`]/
 const what = (n) => n?.constructor?.name ?? typeof n
 
-/** Throws, saying what, when the statements use something a report may not (see above). tables: the names FROM may use. */
-function checkSafe(statements, tables) {
+/**
+ * Throws, saying what, when the statements use something a report may not (see above). tables: the names FROM may
+ * use; without data among them they are a base's tables (see run).
+ */
+function checkSafe(statements, tables, known = tables) {
   const all = [...nodes(statements)]
   const allowed = new Set(tables)
   for (const n of all) if (n instanceof yy.WithSelect) for (const w of n.withs ?? []) allowed.add(w.name)
@@ -159,7 +162,9 @@ function checkSafe(statements, tables) {
     if (!(s instanceof yy.Table) || s.databaseid || !allowed.has(s.tableid)) {
       const shown = s instanceof yy.Table ? (s.databaseid ? `${s.databaseid}.` : '') + s.tableid : s instanceof yy.FuncValue ? `${s.funcid}(…)` : 'that'
       throw new Error(
-        `${where} can only read data, a server file in brackets ([sales/2026.csv]) or a WITH table, not ${shown}.`
+        tables.includes('data')
+          ? `${where} can only read data, a server file in brackets ([sales/2026.csv]) or a WITH table, not ${shown}.`
+          : `${where} can only read the base's tables (${known.map((t) => `[${t}]`).join(', ') || 'none yet'}), a server file in brackets or a WITH table, not ${shown}. Table names are case-sensitive.`
       )
     }
     tableName(s.as)
@@ -269,11 +274,22 @@ function checkColumns(statements, names, others = []) {
   }
 }
 
+/** The tables a query reads (FROM and JOIN), as it names them; none when it can't be parsed. */
+export function tableNames(query) {
+  try {
+    return [...new Set([...nodes(alasql.parse(query).statements)].filter((n) => n instanceof yy.Table && typeof n.tableid === 'string').map((n) => n.tableid))]
+  } catch {
+    return []
+  }
+}
+
 /**
  * Run a query over the rows, whose columns are names. tables are more tables it may use, [{ table, names, rows }]
- * (server files, see sqlfiles.js), there for this run only. Throws with AlaSQL's message on a bad query.
+ * (server files, see sqlfiles.js; a base's tables, by their names), there for this run only. With data false there is
+ * no data table: a base's report reads only its tables, known being all of their names (for messages). Throws with
+ * AlaSQL's message on a bad query.
  */
-export function run(query, rows, names = [], tables = []) {
+export function run(query, rows, names = [], tables = [], { data = true, known = [] } = {}) {
   let ast
   try {
     ast = alasql.parse(query)
@@ -288,9 +304,9 @@ export function run(query, rows, names = [], tables = []) {
   const { statements } = ast
   // A blank query, a lone comment or a stray ; parse to empty statements.
   const last = statements.findLastIndex(Boolean)
-  if (last < 0) throw new Error('Type a query, e.g. SELECT * FROM data')
+  if (last < 0) throw new Error(`Type a query, e.g. SELECT * FROM ${data ? 'data' : known[0] ? `[${known[0]}]` : '[Table]'}`)
   if (!statements.filter(Boolean).every(readOnly)) throw new Error('Only SELECT queries can run here; the file is read-only.')
-  checkSafe(statements, ['data', ...tables.map((t) => t.table)])
+  checkSafe(statements, [...(data ? ['data'] : []), ...tables.map((t) => t.table)], known)
   checkColumns(statements, names, tables.flatMap((t) => t.names))
   useOwnMinMax(statements)
   db.tables.data.data = rows
@@ -299,7 +315,7 @@ export function run(query, rows, names = [], tables = []) {
   // earlier one (before an edit, or another file's).
   db.tables.data.indices = {}
   for (const t of tables) {
-    db.exec(`CREATE TABLE ${t.table}`)
+    db.exec(`CREATE TABLE [${t.table}]`)
     db.tables[t.table].data = t.rows
   }
   try {
@@ -309,6 +325,6 @@ export function run(query, rows, names = [], tables = []) {
     const ms = performance.now() - start
     return { ...grid(result.at(-1)), ms }
   } finally {
-    for (const t of tables) db.exec(`DROP TABLE IF EXISTS ${t.table}`)
+    for (const t of tables) db.exec(`DROP TABLE IF EXISTS [${t.table}]`)
   }
 }

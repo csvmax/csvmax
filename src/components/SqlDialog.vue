@@ -21,8 +21,14 @@ const props = defineProps({
   columns: { type: Function, required: true },
   // The open file's key when it is a server file, else '': a query naming it uses the file as it is here.
   fileKey: { type: String, default: '' },
-  // For a server CSVY file, whose reports save with it: App's { state, error } (saveState); else null.
+  // For a server CSVY file, whose reports save with it: App's { state, error } (saveState); else null. For a base's
+  // report, the base file's.
   serverSave: { type: Object, default: null },
+  // A base's report (BaseApp): () → its tables, [{ name, source }], source() giving a table as source does (it throws
+  // saying why when the table can't be read). There is no data then: a query names the tables.
+  tables: { type: Function, default: null },
+  // (columns, samples, files) → Copy prompt for AI's text, columns being what columns() gave.
+  prompt: { type: Function, default: sqlPrompt },
 })
 // save: { title, query } whenever either changes, for the report.
 const emit = defineEmits(['close', 'save'])
@@ -98,7 +104,7 @@ const saveStatus = computed(() => {
 const saveNote = computed(
   () =>
     `${saveStatus.value.state === 'error' ? `${saveStatus.value.label}\n` : ''}The title and query are saved ${
-      props.serverSave ? 'with the file, to the server' : 'with the file’s view'
+      props.tables ? 'in the base’s file, on the server' : props.serverSave ? 'with the file, to the server' : 'with the file’s view'
     }; results aren’t stored and are run again when the report opens.`
 )
 
@@ -161,6 +167,12 @@ async function runQuery() {
   let prepared
   try {
     prepared = await filesLib.withFiles(query, open, (key) => run === runs && (running.value = `Reading ${key}…`))
+    // A base's tables the query names, read now: as their panes have them, unsaved edits too.
+    if (props.tables) {
+      const named = sqlLib.tableNames(query)
+      const own = props.tables().filter((t) => named.includes(t.name)).map((t) => ({ table: t.name, ...tableOf(t) }))
+      prepared = { ...prepared, tables: [...own, ...prepared.tables] }
+    }
   } catch (e) {
     if (run === runs) {
       running.value = ''
@@ -171,7 +183,12 @@ async function runQuery() {
   if (run !== runs) return
   running.value = ''
   try {
-    const res = sqlLib.run(prepared.query, data, names, prepared.tables)
+    const res = props.tables
+      ? sqlLib.run(prepared.query, [], [...new Set(prepared.tables.flatMap((t) => t.names))], prepared.tables, {
+          data: false,
+          known: props.tables().map((t) => t.name),
+        })
+      : sqlLib.run(prepared.query, data, names, prepared.tables)
     error.value = ''
     outcome.value = { rows: res.rows.length, ms: res.ms }
     show(res)
@@ -196,21 +213,51 @@ async function addJoinExample() {
   if (q && !examples.value.includes(q)) examples.value = [...examples.value, q]
 }
 
+/** A base's table as a query sees it: { names, rows }. */
+function tableOf(t) {
+  const { columns, rows, types } = t.source()
+  const names = sqlLib.columnNames(columns)
+  return { names, rows: sqlLib.records(names, rows, types) }
+}
+
+/** A base's examples: a peek at its first tables, and a JOIN of two on a column both have. */
+function baseExamples() {
+  const tables = props.tables()
+  const out = tables.slice(0, 3).map((t) => `SELECT * FROM ${sqlLib.quote(t.name)} LIMIT 10`)
+  const cols = (t) => {
+    try {
+      return sqlLib.columnNames(t.source().columns)
+    } catch {
+      return []
+    }
+  }
+  const read = tables.slice(0, 4).map((t) => ({ t, names: cols(t) }))
+  for (const [i, a] of read.entries())
+    for (const b of read.slice(i + 1)) {
+      const on = a.names.find((n) => b.names.includes(n))
+      if (on) {
+        const c = sqlLib.quote(on)
+        return [...out, `SELECT * FROM ${sqlLib.quote(a.t.name)} a JOIN ${sqlLib.quote(b.t.name)} b ON a.${c} = b.${c} LIMIT 10`]
+      }
+    }
+  return out
+}
+
 onMounted(async () => {
   dialog.value.showModal()
-  const { columns, rows, types } = props.source()
+  const { columns, rows, types } = props.tables ? { columns: [], rows: [], types: [] } : props.source()
   ;[sqlLib, filesLib] = await Promise.all([import('../sql.js'), import('../sqlfiles.js')])
   if (!host.value) return
   names = sqlLib.columnNames(columns)
   data = sqlLib.records(names, rows, types)
-  examples.value = sqlLib.examples(names, data)
+  examples.value = props.tables ? baseExamples() : sqlLib.examples(names, data)
   editor = sqlLib.createSqlEditor(host.value, { doc: query, onChange: remember, onRun: runQuery })
   ready.value = true
   // A saved report runs as it opens.
   if (query.trim()) runQuery()
   await nextTick()
   editor.focus()
-  addJoinExample()
+  if (!props.tables) addJoinExample()
 })
 
 // The divider: dragged with a pointer, or moved with the arrow keys.
@@ -303,7 +350,12 @@ const plural = (n, word) => `${n.toLocaleString()} ${n === 1 ? word : `${word}s`
       <button class="ai" :aria-expanded="!!promptColumns" @click="togglePrompt">Copy prompt for AI</button>
       <button class="close" aria-label="Close" title="Close (Esc)" @click="dialog.close()"><span class="x" /></button>
     </div>
-    <p class="note">
+    <p v-if="tables" class="note">
+      Query the base's tables by their names, in brackets: <code>SELECT * FROM [TV Shows]</code>. Each is its whole file,
+      unsaved edits and formula columns too, in file order: filters and sorting don't apply. Typed columns are values:
+      amounts and percents are numbers, dates <code>YYYY-MM-DD</code>, durations seconds. Read-only.
+    </p>
+    <p v-else class="note">
       Query the whole file as <code>data</code>, formula columns too, in file order: filters and sorting don't apply.
       Typed columns are values: amounts and percents are numbers, dates <code>YYYY-MM-DD</code>, durations seconds. Read-only.
       <template v-if="connection">
@@ -313,7 +365,7 @@ const plural = (n, word) => `${n.toLocaleString()} ${n === 1 ? word : `${word}s`
     <AiPrompt
       v-if="promptColumns"
       class="prompt"
-      :build="(samples) => sqlPrompt(promptColumns, samples, promptFiles)"
+      :build="(samples) => prompt(promptColumns, samples, promptFiles)"
       @close="promptColumns = null"
     />
     <div class="examples">

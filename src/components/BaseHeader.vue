@@ -1,0 +1,224 @@
+<script setup>
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import BaseIcon from './BaseIcon.vue'
+import ReportsMenu from './ReportsMenu.vue'
+import { baseSqlPrompt } from '../prompts.js'
+
+// Base mode's part of the header, in place of the Table / Gallery / Text tabs: the base's icon and name, a menu
+// (its path, Edit details…, SQL reports, Open another base…, Close this base), then a tab per table. Tables that
+// don't fit go into a "N more" menu; the one shown always stays a tab.
+const props = defineProps({
+  base: { type: Object, required: true },
+  baseKey: { type: String, required: true },
+  // [{ id, name, path }]
+  tables: { type: Array, default: () => [] },
+  activeId: { type: Number, default: null },
+  // A table's save state by id (App's saveState): 'saving' and 'error' are marked on its tab.
+  states: { type: Object, default: () => ({}) },
+  // () → [{ name, columns }] for Copy prompt for AI.
+  columns: { type: Function, required: true },
+})
+const emit = defineEmits(['pick', 'edit', 'open-report', 'new-report', 'delete-report', 'move-report', 'open-another', 'close'])
+
+const root = ref(null)
+const list = ref(null)
+const menu = ref(false)
+const more = ref(false)
+
+function toggle(which) {
+  const was = which === 'menu' ? menu.value : more.value
+  menu.value = more.value = false
+  ;(which === 'menu' ? menu : more).value = !was
+}
+function act(event, ...args) {
+  menu.value = more.value = false
+  emit(event, ...args)
+}
+const outside = (e) => {
+  if ((menu.value || more.value) && !root.value?.contains(e.target)) menu.value = more.value = false
+}
+function onKeydown(e) {
+  if (e.key !== 'Escape' || e.defaultPrevented || !(menu.value || more.value)) return
+  e.preventDefault()
+  menu.value = more.value = false
+}
+
+// --- Tables that fit ---------------------------------------------------------
+const fitting = ref(props.tables.length)
+// The tabs shown: the first ones that fit, with the shown table in place of the last when it isn't among them.
+const shown = computed(() => {
+  const first = props.tables.slice(0, fitting.value)
+  const active = props.tables.find((t) => t.id === props.activeId)
+  if (!active || first.includes(active) || !first.length) return first
+  return [...first.slice(0, -1), active]
+})
+const hidden = computed(() => props.tables.filter((t) => !shown.value.includes(t)))
+let busy = false
+async function fit() {
+  const el = list.value
+  if (busy || !el?.clientWidth) return
+  busy = true
+  fitting.value = props.tables.length
+  await nextTick()
+  while (fitting.value > 1 && el.scrollWidth > el.clientWidth + 1) {
+    fitting.value--
+    await nextTick()
+  }
+  busy = false
+}
+const observer = new ResizeObserver(() => fit())
+onMounted(() => {
+  observer.observe(root.value.parentElement)
+  document.addEventListener('pointerdown', outside)
+})
+onUnmounted(() => {
+  observer.disconnect()
+  document.removeEventListener('pointerdown', outside)
+})
+watch(() => props.tables.map((t) => t.name).join('\n'), () => nextTick(fit))
+</script>
+
+<template>
+  <div ref="root" class="base-head" @keydown="onKeydown">
+    <div class="base-menu">
+      <button
+        class="base-trigger"
+        :class="{ on: menu }"
+        aria-haspopup="true"
+        :aria-expanded="menu"
+        :title="`${base.name} — the base's menu`"
+        @click="toggle('menu')"
+      >
+        <BaseIcon :icon="base.icon" :color="base.iconColor" class="tile" />
+        <span class="base-name">{{ base.name }}</span>
+        <span class="caret" />
+      </button>
+      <div v-if="menu" class="panel" role="menu" aria-label="Base">
+        <p class="path mono" :title="baseKey">{{ baseKey }}</p>
+        <button class="item" role="menuitem" @click="act('edit')">Edit details…</button>
+        <ReportsMenu
+          class="reports"
+          :reports="base.reports"
+          :columns="columns"
+          :prompt="baseSqlPrompt"
+          hint="Saved SQL queries over the base's tables, saved in the base"
+          @open="(i) => act('open-report', i)"
+          @new="act('new-report')"
+          @delete="(i) => emit('delete-report', i)"
+          @move="(from, to) => emit('move-report', from, to)"
+        />
+        <button class="item" role="menuitem" @click="act('open-another')">Open another base…</button>
+        <div class="sep" />
+        <button class="item" role="menuitem" @click="act('close')">Close this base</button>
+      </div>
+    </div>
+    <span class="rule" />
+    <div ref="list" class="tables" role="tablist" aria-label="Tables">
+      <button
+        v-for="t in shown"
+        :key="t.id"
+        class="tab"
+        role="tab"
+        :aria-selected="t.id === activeId"
+        :class="{ on: t.id === activeId }"
+        :title="t.path"
+        @click="emit('pick', t.id)"
+      >
+        {{ t.name }}<span v-if="states[t.id] === 'saving' || states[t.id] === 'error'" class="mark" :class="states[t.id]" :title="states[t.id] === 'error' ? 'Not saved' : 'Saving…'" />
+      </button>
+    </div>
+    <div v-if="hidden.length" class="base-menu">
+      <button class="more-tables" :class="{ on: more }" aria-haspopup="true" :aria-expanded="more" @click="toggle('more')">
+        {{ hidden.length }} more<span class="caret" />
+      </button>
+      <div v-if="more" class="panel end" role="menu" aria-label="More tables">
+        <button v-for="t in hidden" :key="t.id" class="item" role="menuitem" :title="t.path" @click="act('pick', t.id)">
+          {{ t.name }}<span v-if="states[t.id] === 'saving' || states[t.id] === 'error'" class="mark" :class="states[t.id]" />
+        </button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+/* Over the toolbar (its own layer, z-index 30), so the menus open over it. */
+.base-head { position: relative; z-index: 35; display: flex; flex: 0 1 auto; align-items: flex-end; gap: 4px; min-width: 0; }
+.base-menu { position: relative; flex: none; }
+.base-trigger {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  max-width: 280px;
+  margin-bottom: 5px;
+  padding: 4px 10px 4px 6px;
+  border: none;
+  background: transparent;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.base-trigger:hover, .base-trigger.on { background: var(--hover); }
+.tile { font-size: 26px; }
+.base-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.caret { flex: none; width: 9px; height: 7px; background: currentColor; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.rule { flex: none; align-self: center; width: 1px; height: 22px; margin: 0 8px 4px; background: var(--edge); }
+.tables { display: flex; flex: 0 1 auto; align-items: flex-end; gap: 4px; min-width: 0; overflow: hidden; }
+/* As the header's Table / Gallery / Text tabs in single-file mode. */
+.tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  max-width: 220px;
+  padding: 8px 16px 10px;
+  margin-bottom: -2px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tab:hover:not(.on) { background: var(--hover); }
+.tab.on { background: var(--fill); color: var(--fill-ink); border-bottom-color: var(--fill); }
+.mark { flex: none; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; opacity: 0.7; }
+.mark.error { border: none; border-radius: 0; background: var(--red); opacity: 1; }
+.more-tables { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; padding: 5px 10px; border: none; background: transparent; font-weight: 600; white-space: nowrap; }
+.more-tables:hover, .more-tables.on { background: var(--hover); }
+
+.panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  min-width: 250px;
+  padding: 4px 0;
+  border: 2px solid var(--edge);
+  background: var(--surface);
+  font-size: 13px;
+}
+.panel.end { left: auto; right: 0; }
+.path { margin: 0; padding: 6px 14px 8px; overflow: hidden; color: var(--muted-2); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 14px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  white-space: nowrap;
+}
+.item:hover, .item:focus-visible { background: var(--hover); outline: none; }
+.sep { height: 1px; margin: 4px 0; background: var(--line); }
+/* SQL reports: its dropdown as an item of this menu, its list opening to the side. */
+.reports :deep(.trigger) { width: 100%; justify-content: space-between; padding: 7px 14px; font-size: 13px; }
+.reports :deep(.trigger .caret) { transform: rotate(-90deg); }
+.reports { position: static; }
+.reports :deep(.panel), .reports :deep(.panel.end) { top: -2px; left: calc(100% + 2px); right: auto; }
+</style>

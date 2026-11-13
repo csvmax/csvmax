@@ -98,6 +98,8 @@ onUnmounted(() => {
 <template>
   <div class="pane">
     <div class="bar">
+      <!-- Base mode's Table | Gallery | Text buttons (App.vue). -->
+      <slot name="start" />
       <template v-if="meta">
         <div class="sub" role="tablist" aria-label="Part of the CSVY file">
           <button role="tab" :aria-selected="sub === 'csv'" :class="{ on: sub === 'csv' }" @click="sub = 'csv'">
@@ -122,7 +124,7 @@ onUnmounted(() => {
         <button @click="copy">Copy</button>
         <span class="div" />
         <button @click="set('')">Clear</button>
-        <button @click="emit('open-file')">{{ openLabel }}</button>
+        <button v-if="openLabel" @click="emit('open-file')">{{ openLabel }}</button>
         <span class="div" />
         <button title="Find (⌘F)" @click="editor?.openSearch()">Find</button>
         <button title="Find and replace (⌘⌥F)" @click="editor?.openReplace()">Replace</button>

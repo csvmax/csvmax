@@ -455,6 +455,8 @@ export function disconnect() {
 
 export const isCsvy = (key) => /\.csvy$/i.test(key)
 export const isTable = (key) => /\.csvy?$/i.test(key)
+// A base (BaseApp.vue): a YAML file listing several CSV and CSVY files that open together.
+export const isBase = (key) => /\.base\.yaml$/i.test(key)
 
 /** The CSV and CSVY files on the server, [{ key, size, uploaded }], or null when not connected or the list can't be read. */
 export async function tableFiles() {

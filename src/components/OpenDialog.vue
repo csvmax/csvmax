@@ -1,21 +1,30 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
-import { host, listFiles, recentFiles, isTable, isCsvy, fileTree } from '../server.js'
+import { ref, computed, onMounted, defineAsyncComponent } from 'vue'
+import { host, listFiles, recentFiles, isTable, isCsvy, isBase, fileTree } from '../server.js'
 import { Icon } from '../icons.js'
 import { NO_FILL } from '../pickers.js'
+
+// The server's bases, above its files: loaded with the first one (it reads them, and draws their icons).
+const BaseList = defineAsyncComponent(() => import('./BaseList.vue'))
 
 defineProps({
   // Why the dialog opened by itself, such as a link to a file that isn't on the server; '' for none.
   note: { type: String, default: '' },
   // The server file open in this tab, marked in the list; '' for none.
   openKey: { type: String, default: '' },
+  // Opened from a base's menu (Open another base…): bases and files to open, without the local file, New file… or a
+  // file's Rename, Move and Delete.
+  inBase: Boolean,
 })
 // move (key, 'name' or 'folder') and delete (key) ask App for Rename, Move and Delete of a file; it calls refresh after.
-const emit = defineEmits(['open-server', 'new', 'move', 'delete', 'pick-local', 'drop-local', 'paste', 'close'])
+// open-base (key) and new-base: a base, as open-server and new are for a file.
+const emit = defineEmits(['open-server', 'open-base', 'new', 'new-base', 'move', 'delete', 'pick-local', 'drop-local', 'paste', 'close'])
 
 const dialog = ref(null)
 const tab = ref('server')
 const files = ref(null)
+// The *.base.yaml files, [{ key, size, uploaded }].
+const bases = ref([])
 const error = ref('')
 const query = ref('')
 // Folder paths the user opened; while searching, folders with matches open by themselves.
@@ -24,7 +33,9 @@ const expanded = ref(new Set())
 async function refresh() {
   error.value = ''
   try {
-    files.value = (await listFiles()).filter((f) => isTable(f.key))
+    const all = await listFiles()
+    bases.value = all.filter((f) => isBase(f.key))
+    files.value = all.filter((f) => isTable(f.key))
   } catch (e) {
     error.value = `Couldn’t list the files: ${e.message}.`
   }
@@ -70,9 +81,9 @@ defineExpose({ refresh })
 <template>
   <dialog ref="dialog" class="open-dialog" aria-labelledby="open-title" @close="emit('close')" @pointerdown.self="dialog.close()">
     <div class="inner">
-      <h2 id="open-title">Open file</h2>
+      <h2 id="open-title">{{ inBase ? 'Open a base or file' : 'Open file' }}</h2>
       <p v-if="note" class="error" role="alert"><span class="dot" />{{ note }}</p>
-      <div class="tabs" role="tablist">
+      <div v-if="!inBase" class="tabs" role="tablist">
         <button role="tab" :aria-selected="tab === 'server'" :class="{ on: tab === 'server' }" @click="tab = 'server'">
           Work on a file from server
         </button>
@@ -84,11 +95,13 @@ defineExpose({ refresh })
       <div v-if="tab === 'server'" class="pane" role="tabpanel">
         <div class="tools">
           <input id="file-search" v-model="query" v-bind="NO_FILL" name="file-search" type="search" placeholder="Search files…" aria-label="Search files" autofocus />
-          <button class="primary" @click="pick('new', files)">New file…</button>
+          <button v-if="!inBase" class="primary" @click="pick('new', files)">New file…</button>
+          <button :class="inBase ? 'primary' : 'second'" @click="pick('new-base')">New base…</button>
         </div>
         <p v-if="error" class="error" role="alert"><span class="dot" />{{ error }} <button class="link" @click="refresh">Try again</button></p>
         <p v-else-if="!files" class="muted">Loading the files on {{ host }}…</p>
         <template v-else>
+          <BaseList v-if="bases.length" :bases="bases" :query="query" :open-key="openKey" @pick="(k) => pick('open-base', k)" />
           <section v-if="recent.length && !query.trim()" class="recent" aria-label="Recent">
             <h3>Recent</h3>
             <div v-for="k in recent" :key="k" class="item">
@@ -97,14 +110,14 @@ defineExpose({ refresh })
                 <span v-if="k === openKey" class="open-mark">open</span>
                 <span class="meta">{{ when(byKey.get(k).uploaded) }}</span>
               </button>
-              <span class="acts">
+              <span v-if="!inBase" class="acts">
                 <button :aria-label="`Rename ${k}`" @click="emit('move', k, 'name')">Rename</button>
                 <button :aria-label="`Move ${k}`" @click="emit('move', k, 'folder')">Move</button>
                 <button :aria-label="`Delete ${k}`" class="del" @click="emit('delete', k)">Delete</button>
               </span>
             </div>
           </section>
-          <h3 v-if="recent.length && !query.trim()">All files</h3>
+          <h3 v-if="(recent.length || bases.length) && !query.trim()">All files</h3>
           <div class="tree" role="tree" aria-label="Files on the server">
             <div v-for="r in rows" :key="r.type + r.path" class="item">
               <button
@@ -121,7 +134,7 @@ defineExpose({ refresh })
                 <span v-if="r.path === openKey" class="open-mark">open</span>
                 <span v-if="r.file" class="meta">{{ size(r.file.size) }} · {{ when(r.file.uploaded) }}</span>
               </button>
-              <span v-if="r.file" class="acts">
+              <span v-if="r.file && !inBase" class="acts">
                 <button :aria-label="`Rename ${r.path}`" @click="emit('move', r.path, 'name')">Rename</button>
                 <button :aria-label="`Move ${r.path}`" @click="emit('move', r.path, 'folder')">Move</button>
                 <button :aria-label="`Delete ${r.path}`" class="del" @click="emit('delete', r.path)">Delete</button>
@@ -191,6 +204,8 @@ button { border: none; background: transparent; color: var(--ink); font: inherit
 .primary, .actions button, .foot button { padding: 6px 14px; border: 1px solid var(--edge); }
 .primary { font-weight: 600; background: var(--fill); border-color: var(--fill); color: var(--fill-ink); }
 .primary:hover { background: var(--red); border-color: var(--red); color: #fff; }
+.second { padding: 6px 14px; border: 1px solid var(--edge); }
+.second:hover { background: var(--hover); }
 .actions button:not(.primary):hover, .foot button:hover { background: var(--hover); }
 .recent, .tree { display: flex; flex-direction: column; }
 .recent { margin-bottom: 6px; }

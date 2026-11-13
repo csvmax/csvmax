@@ -9,7 +9,8 @@ const props = defineProps({
   // and 'fork' for Save mine as a copy, when the server's copy changed too (an existing key is overwritten after
   // asking; a copy never goes over the open file, current). 'gone' is Save mine as a copy when the open file, current,
   // is gone from the server: the copy may take its old path. 'move' is Rename / Move… of current, in its format; a
-  // file already at the new path is replaced only after asking.
+  // file already at the new path is replaced only after asking. 'base' is New base…: a .base.yaml file (an existing
+  // key is refused), created by action (key).
   mode: { type: String, default: 'new' },
   // The name to start from, without its extension, and whether CSVY is picked at first.
   name: { type: String, default: '' },
@@ -38,10 +39,11 @@ const busy = ref(false)
 const confirming = ref('')
 
 const folders = computed(() => [...new Set(files.value.flatMap((f) => f.key.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/'))))].sort())
+const newBase = props.mode === 'base'
 const key = computed(() => {
   const dir = folder.value.trim().replace(/^\/+|\/+$/g, '')
-  const file = base.value.trim().replace(/\.csvy?$/i, '')
-  return file ? `${dir ? `${dir}/` : ''}${file}.${format.value}` : ''
+  const file = base.value.trim().replace(newBase ? /(\.base)?\.ya?ml$/i : /\.csvy?$/i, '')
+  return file ? `${dir ? `${dir}/` : ''}${file}.${newBase ? 'base.yaml' : format.value}` : ''
 })
 
 // Move within the same folder: a rename.
@@ -71,7 +73,7 @@ async function submit() {
   try {
     files.value = await listFiles()
     const exists = files.value.some((f) => f.key === key.value)
-    if (exists && props.mode === 'new') {
+    if (exists && (props.mode === 'new' || newBase)) {
       error.value = `${key.value} already exists on the server. Open it from the list, or pick another name.`
       return
     }
@@ -82,7 +84,7 @@ async function submit() {
     await props.action(key.value, format.value === 'csvy')
     dialog.value.close()
   } catch (e) {
-    error.value = `Couldn’t ${props.mode === 'new' ? 'check the files on' : 'save to'} ${host.value}: ${e.message}.`
+    error.value = `Couldn’t ${props.mode === 'new' || newBase ? 'check the files on' : 'save to'} ${host.value}: ${e.message}.`
   } finally {
     busy.value = false
   }
@@ -104,7 +106,7 @@ onMounted(async () => {
 <template>
   <dialog ref="dialog" class="path-dialog" aria-labelledby="path-title" @close="emit('close')" @pointerdown.self="dialog.close()">
     <form @submit.prevent="submit">
-      <h2 id="path-title">{{ { new: 'New file on the server', save: 'Save to server', copy: 'Save a copy to server', fork: 'Save mine as a copy', gone: 'Save mine as a copy', move: 'Rename or move' }[mode] }}</h2>
+      <h2 id="path-title">{{ { new: 'New file on the server', base: 'New base on the server', save: 'Save to server', copy: 'Save a copy to server', fork: 'Save mine as a copy', gone: 'Save mine as a copy', move: 'Rename or move' }[mode] }}</h2>
       <div class="field">
         <label for="path-folder">Folder</label>
         <ComboBox
@@ -121,7 +123,7 @@ onMounted(async () => {
         <span>Name</span>
         <input id="path-name" v-model="base" name="path-name" required spellcheck="false" autofocus v-bind="NO_FILL" @input="confirming = ''" />
       </label>
-      <fieldset v-if="!moving" class="formats">
+      <fieldset v-if="!moving && !newBase" class="formats">
         <legend>Format</legend>
         <label class="format" :class="{ on: format === 'csv' }">
           <input v-model="format" type="radio" value="csv" @change="confirming = ''" />
@@ -141,7 +143,8 @@ onMounted(async () => {
         <span class="tri" /><span><span class="mono">{{ confirming }}</span> already exists on the server. {{ moving ? 'Replace it?' : 'Overwrite it with this file?' }}</span>
       </p>
       <p v-if="error" class="error" role="alert"><span class="dot" />{{ error }}</p>
-      <p v-if="mode === 'new'" class="note">The file starts empty. It is created on the server with your first edit, and saves there as you edit.</p>
+      <p v-if="newBase" class="note">A base opens several CSV and CSVY files together. It starts with none: pick them in Edit details, which opens next.</p>
+      <p v-else-if="mode === 'new'" class="note">The file starts empty. It is created on the server with your first edit, and saves there as you edit.</p>
       <p v-else-if="mode === 'copy'" class="note">The copy is uploaded as this file is now. You keep editing {{ current }}.</p>
       <p v-else-if="moving" class="note">The file keeps its format ({{ format.toUpperCase() }}).</p>
       <p v-else-if="mode === 'gone'" class="note">Your version is uploaded as the copy, and you go on editing the copy.</p>
@@ -150,7 +153,7 @@ onMounted(async () => {
       <div class="actions">
         <button type="button" @click="dialog.close()">Cancel</button>
         <button type="submit" class="primary" :disabled="busy">
-          {{ confirming ? (moving ? 'Replace' : 'Overwrite') : { new: 'Create', save: 'Save to server', copy: 'Save copy', fork: 'Save copy', gone: 'Save copy', move: renaming ? 'Rename' : 'Move' }[mode] }}
+          {{ confirming ? (moving ? 'Replace' : 'Overwrite') : { new: 'Create', base: 'Create base', save: 'Save to server', copy: 'Save copy', fork: 'Save copy', gone: 'Save copy', move: renaming ? 'Rename' : 'Move' }[mode] }}
         </button>
       </div>
     </form>

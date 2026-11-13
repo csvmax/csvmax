@@ -11,6 +11,9 @@ const props = defineProps({
   disabled: Boolean,
   // () → the columns for the prompt, as a query sees them.
   columns: { type: Function, required: true },
+  // (columns, samples, files) → the prompt's text: a base's lists its tables instead (BaseHeader).
+  prompt: { type: Function, default: sqlPrompt },
+  hint: { type: String, default: 'Saved SQL queries over the file' },
 })
 const emit = defineEmits(['open', 'new', 'delete', 'move'])
 
@@ -101,7 +104,7 @@ async function togglePrompt() {
       :disabled="disabled"
       aria-haspopup="true"
       :aria-expanded="open"
-      title="Saved SQL queries over the file"
+      :title="hint"
       @click="onTrigger"
     >
       SQL reports<span class="caret" />
@@ -158,7 +161,7 @@ async function togglePrompt() {
       <button class="item" :aria-expanded="!!promptColumns" @click="togglePrompt">
         <span class="title">Copy prompt for AI</span>
       </button>
-      <AiPrompt v-if="promptColumns" :build="(samples) => sqlPrompt(promptColumns, samples, promptFiles)" @close="promptColumns = null" />
+      <AiPrompt v-if="promptColumns" :build="(samples) => prompt(promptColumns, samples, promptFiles)" @close="promptColumns = null" />
     </div>
   </div>
 </template>

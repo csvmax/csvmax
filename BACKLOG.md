@@ -222,6 +222,29 @@ Remove an item when it is fixed; add new ones as they come up.
   multi-select Chips column (Field settings): it still splits the cell's text
   at commas, and shows in the condition list only while picked.
 
+## Bases
+
+- The base file has no change check: Edit details and base SQL reports write it
+  as it is here, over a change made from another tab or device meanwhile (last
+  write wins). Its tables' files have the usual check.
+- Every table of a base is downloaded when the base opens, all at once; a base
+  of many large files is that many downloads before the first one shows.
+- A base SQL report reads a table's formula columns only once that table has
+  been shown (its grid, which works them out, is built then); before, the
+  table has its file's own columns only.
+- Renaming a table in Edit details rewrites `[Old name]` and a bare name right
+  after FROM or JOIN in the base's reports, not a bare `Old.column` elsewhere.
+- A table's file moved or renamed from here (Rename / Move…) is followed by the
+  base; moved from another device, the table shows it is missing until Edit
+  details points it at the new path. Delete… on a table leaves it in the base,
+  missing.
+- In base mode the Open file dialog has no Rename, Move or Delete, and a file
+  dropped on the page is ignored.
+- The Open file dialog reads every base file to show its icon and name (each
+  once per page load while its size and time stay the same).
+- The base's background replaces `--bg` and `--hover` only; lines, the table
+  and dialogs keep the app's colours.
+
 ## Other
 
 - An edit doesn't re-run filters: a row that stops matching the quick filter

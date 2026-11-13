@@ -1,0 +1,340 @@
+<script setup>
+import { ref, computed, onMounted } from 'vue'
+import BaseIcon from './BaseIcon.vue'
+import { NO_FILL } from '../pickers.js'
+import { pickPath, pathValues, isTable, isCsvy } from '../server.js'
+import { Icon } from '../icons.js'
+import { ICON_COLORS, BACKGROUNDS, searchIcons, loadIcons, iconNodes, isIcon, hexColor, darkBackground } from '../base-icons.js'
+import { tableNameProblem, nameFromPath } from '../base.js'
+
+// Edit details…: everything in the base file. Its name, icon (a suggested one, or any Lucide icon found by search),
+// the icon's colour and the page's background (a palette, or any #rrggbb; the dark theme's are worked out), and its
+// tables: each a name and a CSV or CSVY file on the server, added and changed with the path picker, reordered and
+// taken out. Save writes the base file (action) and closes; what goes wrong shows here.
+const props = defineProps({
+  base: { type: Object, required: true },
+  // [{ id, name, path }]
+  tables: { type: Array, required: true },
+  baseKey: { type: String, required: true },
+  // async ({ name, icon, iconColor, background, tables }): saves; throws saying why not.
+  action: { type: Function, required: true },
+})
+const emit = defineEmits(['close'])
+
+const dialog = ref(null)
+const name = ref(props.base.name)
+const icon = ref(props.base.icon)
+const iconColor = ref(props.base.iconColor)
+const iconHex = ref(props.base.iconColor)
+// null: the app's own background.
+const background = ref(props.base.background)
+const bgHex = ref(props.base.background ?? '')
+const tables = ref(props.tables.map((t) => ({ ...t })))
+const error = ref('')
+const busy = ref(false)
+
+// Icon search: the suggested icons until something is typed; then every Lucide icon, loaded with the first search.
+const search = ref('')
+const loadingIcons = ref(false)
+const iconError = ref('')
+async function onSearch() {
+  if (iconNodes.value || loadingIcons.value) return
+  loadingIcons.value = true
+  try {
+    await loadIcons()
+  } catch {
+    iconError.value = 'Couldn’t load the icons. Check the connection and type again.'
+  } finally {
+    loadingIcons.value = false
+  }
+}
+const results = computed(() => (iconNodes.value, searchIcons(search.value)))
+
+function setIconColor(hex) {
+  iconColor.value = iconHex.value = hex
+}
+function onIconHex(value) {
+  iconHex.value = value
+  const h = hexColor(value)
+  if (h) iconColor.value = h
+}
+function setBackground(hex) {
+  background.value = hex
+  bgHex.value = hex ?? ''
+}
+function onBgHex(value) {
+  bgHex.value = value
+  if (!value.trim()) background.value = null
+  const h = hexColor(value)
+  if (h) background.value = h
+}
+// The previews' page colours: the app's own when the base has none.
+const lightBg = computed(() => background.value ?? '#f4f2ec')
+const darkBg = computed(() => (background.value ? darkBackground(background.value) : '#161616'))
+
+// --- Tables ----------------------------------------------------------------
+function uniqueName(base) {
+  let n = base
+  for (let i = 2; tables.value.some((t) => t.name.trim().toLowerCase() === n.toLowerCase()); i++) n = `${base} ${i}`
+  return n
+}
+async function addTables() {
+  const picked = await pickPath('', { pick: 'tables', multi: true })
+  if (picked === null) return
+  for (const path of pathValues(picked))
+    if (isTable(path) && !tables.value.some((t) => t.path === path)) tables.value.push({ id: null, name: uniqueName(nameFromPath(path)), path })
+}
+async function changePath(t) {
+  const picked = await pickPath(t.path, { pick: 'tables' })
+  const path = picked === null ? '' : pathValues(picked)[0]
+  if (path && isTable(path)) t.path = path
+}
+function move(i, by) {
+  const [t] = tables.value.splice(i, 1)
+  tables.value.splice(i + by, 0, t)
+}
+
+async function submit() {
+  error.value = ''
+  if (!name.value.trim()) return (error.value = 'The base needs a name.')
+  let known = isIcon(icon.value)
+  if (known === null) {
+    await loadIcons().catch(() => {})
+    known = isIcon(icon.value)
+  }
+  if (!known) return (error.value = `There is no Lucide icon called “${icon.value}”. Pick one from the list.`)
+  if (!hexColor(iconHex.value)) return (error.value = 'The icon colour has to be a hex colour, like #1f49a6.')
+  if (bgHex.value.trim() && !hexColor(bgHex.value)) return (error.value = 'The background has to be a hex colour, like #e2ecf5, or empty.')
+  for (const [i, t] of tables.value.entries()) {
+    const problem = tableNameProblem(t.name, tables.value.filter((_, j) => j !== i).map((x) => x.name))
+    if (problem) return (error.value = problem)
+  }
+  busy.value = true
+  try {
+    await props.action({
+      name: name.value.trim(),
+      icon: icon.value,
+      iconColor: iconColor.value,
+      background: background.value,
+      tables: tables.value.map((t) => ({ id: t.id, name: t.name.trim(), path: t.path })),
+    })
+    dialog.value.close()
+  } catch (e) {
+    error.value = `Not saved: ${e.message}.`
+  } finally {
+    busy.value = false
+  }
+}
+
+onMounted(() => dialog.value.showModal())
+</script>
+
+<template>
+  <dialog ref="dialog" class="details" aria-labelledby="details-title" @close="emit('close')">
+    <form @submit.prevent="submit">
+      <div class="head">
+        <h2 id="details-title">Edit base</h2>
+        <span class="path mono">{{ baseKey }}</span>
+      </div>
+      <div class="scroll">
+        <div class="top">
+          <label class="field grow">
+            <span>Name</span>
+            <input id="base-name" v-model="name" v-bind="NO_FILL" name="base-name" spellcheck="false" />
+          </label>
+          <div class="previews" aria-label="Preview">
+            <span class="preview" :style="{ background: lightBg, color: '#141414' }">
+              <BaseIcon :icon="icon" :color="iconColor" theme="light" class="tile" />{{ name || 'Untitled' }}
+            </span>
+            <span class="preview" :style="{ background: darkBg, color: '#d8d4cb' }">
+              <BaseIcon :icon="icon" :color="iconColor" theme="dark" class="tile" />{{ name || 'Untitled' }}
+            </span>
+          </div>
+        </div>
+
+        <fieldset class="field">
+          <legend>Icon <span class="mono muted">{{ icon }}</span></legend>
+          <input
+            id="icon-search"
+            v-model="search"
+            v-bind="NO_FILL"
+            name="icon-search"
+            type="search"
+            placeholder="Search all Lucide icons (lucide.dev/icons)…"
+            aria-label="Search icons"
+            spellcheck="false"
+            @input="onSearch"
+          />
+          <div class="icons" role="listbox" aria-label="Icons">
+            <button
+              v-for="n in results"
+              :key="n"
+              type="button"
+              role="option"
+              class="icon-choice"
+              :class="{ on: n === icon }"
+              :aria-selected="n === icon"
+              :title="n"
+              @click="icon = n"
+            >
+              <BaseIcon :icon="n" color="#ffffff" theme="light" class="glyph" />
+            </button>
+            <p v-if="search.trim() && loadingIcons" class="muted">Loading icons…</p>
+            <p v-else-if="iconError" class="bad">{{ iconError }}</p>
+            <p v-else-if="search.trim() && !results.length" class="muted">No icon matches “{{ search.trim() }}”.</p>
+          </div>
+        </fieldset>
+
+        <fieldset class="field">
+          <legend>Icon colour</legend>
+          <div class="swatches">
+            <button
+              v-for="c in ICON_COLORS"
+              :key="c.hex"
+              type="button"
+              class="swatch"
+              :class="{ on: c.hex === iconColor }"
+              :style="{ background: c.hex }"
+              :title="c.name"
+              :aria-label="c.name"
+              @click="setIconColor(c.hex)"
+            />
+            <input :value="iconColor" type="color" class="color-input" aria-label="Any icon colour" @input="setIconColor($event.target.value)" />
+            <input :value="iconHex" v-bind="NO_FILL" name="icon-color" class="hex mono" spellcheck="false" aria-label="Icon colour, hex" @input="onIconHex($event.target.value)" />
+          </div>
+        </fieldset>
+
+        <fieldset class="field">
+          <legend>Background <span class="muted">— the page’s, while the base is open; the dark theme’s is worked out from it</span></legend>
+          <div class="swatches">
+            <button type="button" class="swatch none" :class="{ on: !background }" title="CSV Haus’s own" aria-label="CSV Haus’s own background" @click="setBackground(null)" />
+            <button
+              v-for="c in BACKGROUNDS"
+              :key="c.hex"
+              type="button"
+              class="swatch"
+              :class="{ on: c.hex === background }"
+              :style="{ background: c.hex }"
+              :title="c.name"
+              :aria-label="c.name"
+              @click="setBackground(c.hex)"
+            />
+            <input :value="background ?? '#f4f2ec'" type="color" class="color-input" aria-label="Any background" @input="setBackground($event.target.value)" />
+            <input :value="bgHex" v-bind="NO_FILL" name="background" class="hex mono" spellcheck="false" placeholder="default" aria-label="Background, hex" @input="onBgHex($event.target.value)" />
+          </div>
+        </fieldset>
+
+        <fieldset class="field">
+          <legend>Tables <span class="muted">— the name is the tab’s, and what SQL reports call the table</span></legend>
+          <ol v-if="tables.length" class="tables">
+            <li v-for="(t, i) in tables" :key="t.path" class="table">
+              <span class="arrows">
+                <button type="button" class="small-icon" :disabled="i === 0" :aria-label="`Move ${t.name} up`" title="Move up" @click="move(i, -1)"><span class="arrow up" /></button>
+                <button type="button" class="small-icon" :disabled="i === tables.length - 1" :aria-label="`Move ${t.name} down`" title="Move down" @click="move(i, 1)"><span class="arrow down" /></button>
+              </span>
+              <input v-model="t.name" v-bind="NO_FILL" :name="`table-${i}`" class="table-name" spellcheck="false" :aria-label="`Name of ${t.path}`" />
+              <button type="button" class="file" :title="`${t.path} — click to pick another file`" @click="changePath(t)">
+                <Icon :name="isCsvy(t.path) ? 'file-csvy' : 'file-csv'" class="kind" /><span class="mono">{{ t.path }}</span>
+              </button>
+              <button type="button" class="small-icon remove" :aria-label="`Take ${t.name} out of the base`" title="Take out of the base (the file stays)" @click="tables.splice(i, 1)">
+                <Icon name="close" />
+              </button>
+            </li>
+          </ol>
+          <p v-else class="muted">No tables yet.</p>
+          <div><button type="button" class="add" @click="addTables">Add tables…</button></div>
+        </fieldset>
+      </div>
+      <p v-if="error" class="error" role="alert"><span class="dot" />{{ error }}</p>
+      <div class="actions">
+        <button type="button" @click="dialog.close()">Cancel</button>
+        <button type="submit" class="primary" :disabled="busy">{{ busy ? 'Saving…' : 'Save' }}</button>
+      </div>
+    </form>
+  </dialog>
+</template>
+
+<style scoped>
+.details {
+  width: min(640px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border: 2px solid var(--edge);
+  background: var(--surface);
+  color: var(--ink);
+}
+.details::backdrop { background: color-mix(in srgb, var(--bg) 60%, transparent); }
+form { display: flex; flex-direction: column; gap: 10px; max-height: calc(100vh - 52px); padding: 16px 18px 18px; }
+.head { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+h2 { margin: 0; font-size: 16px; font-weight: 600; white-space: nowrap; }
+.path { overflow: hidden; color: var(--muted-2); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.scroll { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow: auto; padding-right: 4px; }
+.top { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.grow { flex: 1 1 220px; }
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; padding: 0; border: none; font-size: 13px; }
+.field > span, legend { padding: 0; margin-bottom: 4px; font-weight: 600; }
+legend .muted { font-weight: 400; }
+input:not([type='color']) {
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+input:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
+.previews { display: flex; gap: 6px; }
+.preview { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 7px; border: 1px solid var(--line); font-weight: 600; white-space: nowrap; }
+.preview .tile { font-size: 22px; }
+.icons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+  gap: 4px;
+  height: 172px;
+  align-content: start;
+  overflow: auto;
+  padding: 2px;
+}
+.icons p { grid-column: 1 / -1; margin: 4px 0; }
+.icon-choice { display: grid; place-items: center; height: 38px; padding: 0; border: 1px solid transparent; background: transparent; color: var(--ink); }
+.icon-choice:hover { background: var(--hover); }
+.icon-choice.on { border-color: var(--edge); background: var(--hover); }
+/* The glyph alone, in the text colour: its tile here is transparent. */
+.glyph { font-size: 28px; background: none !important; color: var(--ink) !important; }
+.swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.swatch { width: 26px; height: 26px; padding: 0; border: 1px solid var(--line); }
+.swatch.on { outline: 2px solid var(--edge); outline-offset: 2px; }
+.swatch.none { background: linear-gradient(135deg, #f4f2ec 50%, #161616 50%); }
+.color-input { width: 34px; height: 28px; padding: 0 2px; border: 1px solid var(--line); background: var(--surface); }
+.hex { width: 96px; font-size: 12.5px; }
+.tables { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.table { display: flex; align-items: center; gap: 6px; }
+.arrows { display: flex; flex: none; }
+.table-name { flex: 0 1 170px; font-weight: 600; }
+.file { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; padding: 5px 8px; border: 1px solid var(--line); background: transparent; text-align: left; }
+.file:hover { background: var(--hover); border-color: var(--edge); }
+.file .mono { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.kind { font-size: 15px; color: var(--muted-2); }
+.small-icon { display: grid; place-items: center; width: 26px; height: 28px; padding: 0; border: none; background: transparent; color: var(--muted-2); }
+.small-icon:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.small-icon:disabled { opacity: 0.35; cursor: default; }
+.remove:hover:not(:disabled) { color: var(--red); }
+.arrow { width: 9px; height: 7px; background: currentColor; }
+.arrow.up { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.arrow.down { clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.add { padding: 5px 12px; border: 1px solid var(--edge); background: transparent; }
+.add:hover { background: var(--hover); }
+.muted { color: var(--muted-2); }
+.bad { color: var(--red); }
+.mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+.error { display: flex; gap: 8px; margin: 0; color: var(--red); font-size: 13px; line-height: 1.4; }
+.dot { flex: none; width: 10px; height: 10px; margin-top: 4px; background: var(--red); }
+button { color: var(--ink); font: inherit; }
+.actions { display: flex; justify-content: flex-end; gap: 8px; }
+.actions button { padding: 6px 16px; border: 1px solid var(--edge); background: transparent; }
+.actions button:hover:not(:disabled) { background: var(--hover); }
+.actions .primary { font-weight: 600; background: var(--fill); border-color: var(--fill); color: var(--fill-ink); }
+.actions .primary:hover:not(:disabled) { background: var(--red); border-color: var(--red); color: #fff; }
+.actions button:disabled { opacity: 0.6; cursor: default; }
+</style>
