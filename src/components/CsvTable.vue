@@ -966,6 +966,12 @@ function typeToEdit(e) {
 function deselect() {
   const ranges = table?.modules.selectRange
   if (!ready || !ranges?.getActiveCell()) return
+  selectNothing(ranges)
+  // Keys go back to the page rather than to a grid with nothing to act on.
+  if (host.value.contains(document.activeElement)) document.activeElement.blur()
+}
+/** deselect's ranges part, without its checks and the blur. */
+function selectNothing(ranges) {
   ranges.clearRanges()
   // Bounds are settled on a timer; until then the range would cover the first cell. With a row
   // header Tabulator starts it in the first column, which kept that column's header highlighted.
@@ -976,8 +982,6 @@ function deselect() {
   ranges.layoutElement(true)
   // The active-cell outline is only moved, never hidden, while there is no active cell.
   ranges.overlay.style.visibility = 'hidden'
-  // Keys go back to the page rather than to a grid with nothing to act on.
-  if (host.value.contains(document.activeElement)) document.activeElement.blur()
 }
 
 /**
@@ -1891,21 +1895,39 @@ function setColumnVisible(field, visible) {
   const col = table?.getColumn(field)
   if (!col) return
   const title = titles.get(field)
-  if (visible) {
-    col.show()
-    hidden.delete(title)
-  } else {
-    col.hide()
-    hidden.add(title)
-  }
+  keepingSelection(() => (visible ? col.show() : col.hide()))
+  if (visible) hidden.delete(title)
+  else hidden.add(title)
   visibilityChanged()
 }
 
 function showAllColumns() {
   if (!table) return
-  for (const field of fieldsInOrder()) table.getColumn(field).show()
+  keepingSelection(() => {
+    for (const field of fieldsInOrder()) table.getColumn(field).show()
+  })
   hidden.clear()
   visibilityChanged()
+}
+
+/**
+ * Hide or show columns (change) with the selection kept on its cells. Tabulator keeps a selection by its place
+ * among the shown columns, and lays it out again when a column's width changes but not when one is hidden or
+ * shown: the selection moved onto the cells that took its place, and the active cell's outline stayed where its
+ * cell had been. Past the end of a narrower table, that outline kept the body scrollable further than the
+ * header, so the two no longer lined up. A selection whose first or last column is hidden is cleared.
+ */
+function keepingSelection(change) {
+  const ranges = table.modules.selectRange
+  const range = ready && ranges?.getActiveCell() ? ranges.activeRange : null
+  const start = range?.getStartCell()
+  const end = range?.getEndCell()
+  change()
+  if (!ranges) return
+  if (start?.column.visible && end?.column.visible) return range.setBounds(start, end)
+  if (range) selectNothing(ranges)
+  // With nothing selected the outline isn't laid out again: put it where it can't widen the table.
+  Object.assign(ranges.activeRangeCellElement.style, { left: '0px', width: '0px' })
 }
 
 function visibilityChanged() {
