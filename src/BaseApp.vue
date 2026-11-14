@@ -507,6 +507,7 @@ watch(tables, (list) => {
         :table-key="t.path"
         :table-tab="t.id === firstId ? urlView : ''"
         :table-name="t.name"
+        :base-tables="tables"
         :active="t.id === activeId"
         :class="{ offstage: offstage(t) }"
         :offstage="offstage(t)"

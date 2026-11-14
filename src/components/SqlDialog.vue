@@ -27,6 +27,9 @@ const props = defineProps({
   // A base's report (BaseApp): () → its tables, [{ name, source }], source() giving a table as source does (it throws
   // saying why when the table can't be read). There is no data then: a query names the tables.
   tables: { type: Function, default: null },
+  // A base table's own report (App in base mode): the base's other tables, [{ name, path }], which it can't read by
+  // name; a query naming one says where that works.
+  baseTables: { type: Array, default: () => [] },
   // (columns, samples, files) → Copy prompt for AI's text, columns being what columns() gave.
   prompt: { type: Function, default: sqlPrompt },
 })
@@ -188,7 +191,7 @@ async function runQuery() {
           data: false,
           known: props.tables().map((t) => t.name),
         })
-      : sqlLib.run(prepared.query, data, names, prepared.tables)
+      : sqlLib.run(prepared.query, data, names, prepared.tables, { base: props.baseTables })
     error.value = ''
     outcome.value = { rows: res.rows.length, ms: res.ms }
     show(res)

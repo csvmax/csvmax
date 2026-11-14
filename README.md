@@ -869,7 +869,9 @@ CSVY files, its **tables**, to open together. Bases are for server files only.
   its whole file as it is in the base, unsaved edits and formula columns too,
   typed as a file's own reports type it; there is no `data`. Server files in
   brackets (`[sales/2026.csv]`) work as in a file's reports. Each table's own
-  SQL reports stay as they were, in its toolbar.
+  SQL reports stay as they were, in its toolbar: they read `data`, not the
+  base's tables by name, and a query there naming one (`[Authors]`) says so
+  and gives its file's path (`[books/Authors.csvy]`, the saved file).
 - **URL**: `/f/<base path>?table=<table name>`, plus `&view=gallery` or
   `&view=text` for that view, for example
   `/f/watch.base.yaml?table=TV+Shows&view=gallery`; a reload opens that

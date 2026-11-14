@@ -146,9 +146,10 @@ const what = (n) => n?.constructor?.name ?? typeof n
 
 /**
  * Throws, saying what, when the statements use something a report may not (see above). tables: the names FROM may
- * use; without data among them they are a base's tables (see run).
+ * use; without data among them they are a base's tables (see run). base: a base table's own report's base tables,
+ * [{ name, path }], which it can't read by name (see run).
  */
-function checkSafe(statements, tables, known = tables) {
+function checkSafe(statements, tables, known = tables, base = []) {
   const all = [...nodes(statements)]
   const allowed = new Set(tables)
   for (const n of all) if (n instanceof yy.WithSelect) for (const w of n.withs ?? []) allowed.add(w.name)
@@ -161,6 +162,11 @@ function checkSafe(statements, tables, known = tables) {
     if (s instanceof yy.Select) return tableName(s.as, 'subquery')
     if (!(s instanceof yy.Table) || s.databaseid || !allowed.has(s.tableid)) {
       const shown = s instanceof yy.Table ? (s.databaseid ? `${s.databaseid}.` : '') + s.tableid : s instanceof yy.FuncValue ? `${s.funcid}(…)` : 'that'
+      const other = s instanceof yy.Table && !s.databaseid && base.find((t) => t.name === s.tableid)
+      if (other)
+        throw new Error(
+          `${other.name} is a table of this base: base table names work in the base's own SQL reports (base menu → SQL reports). Here, name its file instead: [${other.path}] reads the saved file.`
+        )
       throw new Error(
         tables.includes('data')
           ? `${where} can only read data, a server file in brackets ([sales/2026.csv]) or a WITH table, not ${shown}.`
@@ -286,10 +292,11 @@ export function tableNames(query) {
 /**
  * Run a query over the rows, whose columns are names. tables are more tables it may use, [{ table, names, rows }]
  * (server files, see sqlfiles.js; a base's tables, by their names), there for this run only. With data false there is
- * no data table: a base's report reads only its tables, known being all of their names (for messages). Throws with
- * AlaSQL's message on a bad query.
+ * no data table: a base's report reads only its tables, known being all of their names (for messages). base: for a
+ * base table's own report, the base's tables, [{ name, path }]: it reads only data, and a query naming one of them
+ * is told where that works. Throws with AlaSQL's message on a bad query.
  */
-export function run(query, rows, names = [], tables = [], { data = true, known = [] } = {}) {
+export function run(query, rows, names = [], tables = [], { data = true, known = [], base = [] } = {}) {
   let ast
   try {
     ast = alasql.parse(query)
@@ -306,7 +313,7 @@ export function run(query, rows, names = [], tables = [], { data = true, known =
   const last = statements.findLastIndex(Boolean)
   if (last < 0) throw new Error(`Type a query, e.g. SELECT * FROM ${data ? 'data' : known[0] ? `[${known[0]}]` : '[Table]'}`)
   if (!statements.filter(Boolean).every(readOnly)) throw new Error('Only SELECT queries can run here; the file is read-only.')
-  checkSafe(statements, [...(data ? ['data'] : []), ...tables.map((t) => t.table)], known)
+  checkSafe(statements, [...(data ? ['data'] : []), ...tables.map((t) => t.table)], known, base)
   checkColumns(statements, names, tables.flatMap((t) => t.names))
   useOwnMinMax(statements)
   db.tables.data.data = rows

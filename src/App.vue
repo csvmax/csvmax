@@ -48,6 +48,8 @@ const props = defineProps({
   offstage: Boolean,
   layers: { type: Array, default: () => [] },
   stackDepth: { type: Number, default: 0 },
+  // In base mode: the base's tables, [{ name, path }] (for the toolbar's SQL reports, which can't read them by name).
+  baseTables: { type: Array, default: () => [] },
 })
 // open-base (key, { create }): open that base (create: a new one, not on the server yet), after this file saved what
 // was waiting. In base mode: tab (the table's view, for the URL), moved (from, to: Rename / Move… or the Gone dialog
@@ -1976,6 +1978,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
       :delimiter="dialect.delimiter || ','"
       :columns="sqlColumns"
       :file-key="serverKey"
+      :base-tables="baseTables.filter((t) => t.path !== tableKey).map(({ name, path }) => ({ name, path }))"
       :server-save="serverKey && server.isCsvy(serverKey) ? { state: saveState, error: saveError } : null"
       @save="saveReport"
       @close="sqlReport = null"
