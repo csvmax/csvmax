@@ -225,6 +225,17 @@ Remove an item when it is fixed; add new ones as they come up.
 
 ## Bases
 
+- Bug reported by the owner, for the next batch (data loss, do first):
+  making a Link column in Книги (Books) showed the paired column Книги with
+  its values in Авторы's (Authors') table, but Авторы's Text tab has no such
+  column, so the paired column and its values likely never reached Авторы's
+  file. The hub writes the other side quietly (linkApi in CsvTable, "the file
+  saves" after quiet writes); a column added there while the table was
+  hidden may not reach its text or its save. Reproduce against a local
+  Highland: check the other table's Text tab, its file on the server, and a
+  reload, for a new Link column and for one converted from text. Likely the
+  same root as the two table-switch bugs below.
+
 - Bug reported by the owner, for the next batch: after switching tables in a
   base, scrolling the table leaves a large blank gap. The header stays at the
   top, the body is empty for most of the view, and rows (14–17 of an Authors
