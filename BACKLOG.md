@@ -225,6 +225,12 @@ Remove an item when it is fixed; add new ones as they come up.
 
 ## Bases
 
+- Field settings → Link lists only the base's CSVY tables, so a plain CSV
+  table is silently missing from the list (the owner hit this: Авторы was a
+  .csv). Show why, and offer a way to convert it (owner to choose: greyed
+  with a note, or "Convert to CSVY and link" that saves a CSVY copy and
+  updates the base's path).
+
 - Bug reported by the owner, for the next batch: after switching tables in a
   base, scrolling the table leaves a large blank gap. The header stays at the
   top, the body is empty for most of the view, and rows (14–17 of an Authors
