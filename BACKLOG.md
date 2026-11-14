@@ -225,12 +225,6 @@ Remove an item when it is fixed; add new ones as they come up.
 
 ## Bases
 
-- Field settings → Link lists only the base's CSVY tables, so a plain CSV
-  table is silently missing from the list (the owner hit this: Авторы was a
-  .csv). Show why, and offer a way to convert it (owner to choose: greyed
-  with a note, or "Convert to CSVY and link" that saves a CSVY copy and
-  updates the base's path).
-
 - Bug reported by the owner, for the next batch: after switching tables in a
   base, scrolling the table leaves a large blank gap. The header stays at the
   top, the body is empty for most of the view, and rows (14–17 of an Authors
@@ -239,6 +233,12 @@ Remove an item when it is fixed; add new ones as they come up.
   (tables in a link are kept built while hidden, e33076c); a redraw when the
   table is shown may be the fix. Find the real cause. Check tables with and
   without links, at each row height, in the Table and Gallery tabs.
+- Bug reported by the owner, for the next batch (likely the same cause as
+  the gap above): the paired link column created automatically in the other
+  table (e.g. Книги in Авторы) has a header narrower than its body column
+  after switching to that tab. The header cell and "+" end well before the
+  column's cells do, so header and body don't line up. Check columns created
+  while their table was hidden, and after reload.
 
 - The base file merges a change made elsewhere by its top-level parts (name,
   icon, icon colour, background, tables, reports, unknown keys): two changes to
