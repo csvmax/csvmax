@@ -5,6 +5,15 @@ Remove an item when it is fixed; add new ones as they come up.
 
 ## SQL reports
 
+- Owner's request for the next batch: in a base, a table's own SQL report
+  (toolbar) that names another table of the base (`[Авторы]`) fails with
+  "JOIN can only read data, a server file in brackets ([sales/2026.csv]) or
+  a WITH table, not Авторы." (`checkSafe` in sql.js). When the name is one of
+  the open base's tables, say so instead: base table names work in the
+  base's own SQL reports (base menu → SQL reports), or name the file's path
+  here (`[folder/Авторы.csv]`, which reads the saved file). Keep toolbar
+  reports per-table; only the message changes.
+
 - The "wrong result until scrolled" report (Страны авторов in books.csvy)
   didn't reproduce: every first run on a fresh open gave the full JOIN. A
   stale AlaSQL join index on `data` was fixed meanwhile (`run` in `sql.js`);
