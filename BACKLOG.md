@@ -73,8 +73,9 @@ Remove an item when it is fixed; add new ones as they come up.
 - No locking: the check before each save narrows the window, but a write from
   another device between that check and the save is overwritten (last write
   wins), without asking.
-- Changes from elsewhere are only noticed when the page gets the focus back or
-  before a save, not while you look at it.
+- Changes from elsewhere are only noticed when the page gets the focus back,
+  before a save, or (a base's table) when its tab is picked, not while you look
+  at it.
 - Edits made in the second before closing the page are lost if you leave
   anyway; the page only warns, it can't save while closing.
 - Rename, move and delete are for one file at a time: folders can't be
@@ -224,9 +225,14 @@ Remove an item when it is fixed; add new ones as they come up.
 
 ## Bases
 
-- The base file has no change check: Edit details and base SQL reports write it
-  as it is here, over a change made from another tab or device meanwhile (last
-  write wins). Its tables' files have the usual check.
+- The base file merges a change made elsewhere by its top-level parts (name,
+  icon, icon colour, background, tables, reports, unknown keys): two changes to
+  the same part (two tables lists, two reports lists) aren't combined, this
+  page's wins. A base file deleted elsewhere comes back with the next change
+  made here. An open SQL report whose place in the list is gone after a merge
+  closes.
+- A table with unsaved edits that changed on the server while hidden only asks
+  (the conflict dialog) once it is shown; its tab has the red square meanwhile.
 - Every table of a base is downloaded when the base opens, all at once; a base
   of many large files is that many downloads before the first one shows.
 - A base SQL report reads a table's formula columns only once that table has

@@ -61,6 +61,30 @@ export async function readBase(text, key) {
   }
 }
 
+const json = (x) => JSON.stringify(x)
+/** A copy of plain data (YAML's) that shares nothing with it, Vue's reactive objects included. */
+export const copy = (x) => JSON.parse(json(x))
+/** What a base's file holds (fields as readBase gives them, its tables as [{ name, path }]), as a copy. */
+export const snapshot = (b, tables) =>
+  copy({
+    name: b.name,
+    icon: b.icon,
+    iconColor: b.iconColor,
+    background: b.background ?? null,
+    tables: tables.map(({ name, path }) => ({ name, path })),
+    reports: b.reports.map(({ title, query }) => ({ title, query })),
+    rest: b.rest,
+  })
+export const same = (a, b) => json(a) === json(b)
+
+/**
+ * Two changes to one base file (snapshots) since base: each key takes the change made to it, mine where both changed
+ * it. The keys are whole: two tables lists or two reports lists changed on both sides aren't combined.
+ */
+export function merge(base, mine, theirs) {
+  return Object.fromEntries(Object.keys(mine).map((k) => [k, same(mine[k], base?.[k]) ? theirs[k] : mine[k]]))
+}
+
 /** The base as its file's text: the keys in a fixed order, then the ones kept from the file. */
 export function writeBase(base) {
   return toYaml({

@@ -14,7 +14,7 @@ import OpenDialog from './components/OpenDialog.vue'
 import ServerPathDialog from './components/ServerPathDialog.vue'
 import * as server from './server.js'
 import { theme, toggleTheme } from './theme.js'
-import { readBase, writeBase, renameTable } from './base.js'
+import { readBase, writeBase, renameTable, snapshot, merge, same, copy } from './base.js'
 import { darkBackground, faviconFor } from './base-icons.js'
 import { baseSqlPrompt } from './prompts.js'
 
@@ -56,15 +56,23 @@ let firstId = null
 
 // The base file's own save: { state: 'saved' | 'saving' | 'error', error }.
 const saveState = ref({ state: 'saved', error: '' })
+// The base file's reads and writes, one at a time.
 let saving = Promise.resolve()
 let reportsTimer
+// The base file as this page last read or wrote it: its server entry ({ size, uploaded }) and its content (snapshot).
+// A change made elsewhere since is merged with the one here against it (merge): on focus, and before each write.
+let remote = null
+let ancestor = null
 
 async function load() {
   loading.value = true
   error.value = ''
   try {
+    // The list first: the text read after it is never older than the entry.
+    remote = props.create ? null : ((await server.listFiles()).find((f) => f.key === props.baseKey) ?? null)
     const text = props.create ? '' : await server.readFile(props.baseKey)
     const { tables: list, ...rest } = await readBase(text, props.baseKey)
+    ancestor = snapshot(rest, list)
     base.value = rest
     tables.value = list.map((t) => ({ id: nextId++, ...t }))
     firstId = activeId.value = (tables.value.find((t) => t.name === urlTable) ?? tables.value[0])?.id ?? null
@@ -83,23 +91,78 @@ async function load() {
 }
 load()
 
-/** Write the base file as it is now (or as next and nextTables); one write at a time, rejects when it fails. */
+/** fn after the base file's last read or write is done. */
+function queue(fn) {
+  saving = saving.catch(() => {}).then(fn)
+  return saving
+}
+
+/** The server's base file when it changed since this page last read or wrote it, as { entry, snap }; else null. */
+async function serverBase() {
+  const entry = (await server.listFiles()).find((f) => f.key === props.baseKey)
+  // Gone (deleted elsewhere): the next write puts it back.
+  if (!entry || (remote && entry.size === remote.size && entry.uploaded === remote.uploaded)) return null
+  const { tables: list, ...rest } = await readBase(await server.readFile(props.baseKey), props.baseKey)
+  return { entry, snap: snapshot(rest, list) }
+}
+
+/**
+ * Write the base file as it is now (or as next and nextTables), merged with a change made elsewhere meanwhile; one
+ * write at a time, rejects when it fails. Resolves to what was written when that merge changed it, else null.
+ */
 function saveBase(next = base.value, nextTables = tables.value) {
-  const text = writeBase({ ...next, tables: nextTables })
+  const mine = snapshot(next, nextTables)
   clearTimeout(reportsTimer)
   saveState.value = { state: 'saving', error: '' }
-  saving = saving
-    .catch(() => {})
-    .then(async () => {
-      try {
-        await server.writeFile(props.baseKey, await text)
-        saveState.value = { state: 'saved', error: '' }
-      } catch (e) {
-        saveState.value = { state: 'error', error: e.message }
-        throw e
-      }
-    })
-  return saving
+  return queue(async () => {
+    try {
+      const theirs = await serverBase()
+      const out = theirs ? merge(ancestor, mine, theirs.snap) : mine
+      remote = await server.writeFile(props.baseKey, await writeBase(out))
+      ancestor = out
+      saveState.value = { state: 'saved', error: '' }
+      return theirs ? out : null
+    } catch (e) {
+      saveState.value = { state: 'error', error: e.message }
+      throw e
+    }
+  })
+}
+/** Save the base as it is here now; a change from elsewhere the save merged in shows here too. */
+const saveLive = () => {
+  const mine = snapshot(base.value, tables.value)
+  return saveBase().then((out) => out && show(merge(mine, snapshot(base.value, tables.value), out)))
+}
+
+/** Back on this page: a change made to the base file elsewhere shows here, merged with any here not saved yet. */
+function syncBase() {
+  if (!base.value || document.visibilityState !== 'visible') return
+  queue(async () => {
+    const theirs = await serverBase()
+    if (!theirs) return
+    const before = ancestor
+    remote = theirs.entry
+    ancestor = theirs.snap
+    await show(merge(before, snapshot(base.value, tables.value), theirs.snap))
+  }).catch(() => {}) // Offline or refused: the next save says so.
+}
+
+/**
+ * Show snap (the base's content) here: a table keeps its App while its file stays the same; one that left the
+ * base saves what's waiting first.
+ */
+async function show(snap) {
+  if (same(snap, snapshot(base.value, tables.value))) return
+  const old = new Map(tables.value.map((t) => [t.path, t.id]))
+  const list = snap.tables.map((t) => ({ ...t, id: old.get(t.path) ?? nextId++ }))
+  const kept = new Set(list.map((t) => t.id))
+  for (const t of tables.value) if (!kept.has(t.id)) await apps.get(t.id)?.leave()
+  // A copy: the snapshots stay as they were when the base here changes.
+  const { tables: _, ...fields } = copy(snap)
+  base.value = fields
+  tables.value = list
+  if (!kept.has(activeId.value)) activeId.value = list[0]?.id ?? null
+  if (sqlReport.value?.index >= fields.reports.length) sqlReport.value = null
 }
 
 // --- Tables ----------------------------------------------------------------
@@ -110,7 +173,7 @@ function onMoved(id, to) {
   const t = tables.value.find((x) => x.id === id)
   if (!t || t.path === to) return
   t.path = to
-  saveBase().catch(() => {})
+  saveLive().catch(() => {})
 }
 
 /** Every table saves what's waiting (or asks), and the base file too: false when one should stay open. */
@@ -141,7 +204,8 @@ async function applyDetails(next) {
     if (was && was !== t.name) reports = reports.map((r) => ({ ...r, query: renameTable(r.query, was, t.name) }))
   }
   const nextBase = { ...base.value, ...fields, reports }
-  await saveBase(nextBase, list)
+  const merged = await saveBase(nextBase, list)
+  if (merged) return show(merged)
   base.value = nextBase
   tables.value = list
   if (!kept.has(activeId.value)) activeId.value = list[0]?.id ?? null
@@ -163,7 +227,7 @@ function saveReport(report) {
 function saveReportsSoon() {
   saveState.value = { state: 'saving', error: '' }
   clearTimeout(reportsTimer)
-  reportsTimer = setTimeout(() => saveBase().catch(() => {}), 800)
+  reportsTimer = setTimeout(() => saveLive().catch(() => {}), 800)
 }
 function deleteReport(i) {
   base.value.reports.splice(i, 1)
@@ -258,9 +322,13 @@ watchEffect(() => {
 
 const onBeforeUnload = (e) => saveState.value.state !== 'saved' && e.preventDefault()
 addEventListener('beforeunload', onBeforeUnload)
+addEventListener('focus', syncBase)
+document.addEventListener('visibilitychange', syncBase)
 onUnmounted(() => {
   clearTimeout(reportsTimer)
   removeEventListener('beforeunload', onBeforeUnload)
+  removeEventListener('focus', syncBase)
+  document.removeEventListener('visibilitychange', syncBase)
   if (owner !== me) return
   owner = null
   favicon.remove()

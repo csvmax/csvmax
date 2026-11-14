@@ -830,7 +830,17 @@ CSVY files, its **tables**, to open together. Bases are for server files only.
   and saving, as a single file has them: switch to another table and back and
   nothing is lost. A table whose edits are on their way to the server has a
   ring on its tab (a red square when they couldn't be saved). Leaving the base
-  saves what's waiting first, or asks.
+  saves what's waiting first, or asks. Each table's file is checked for changes
+  made elsewhere as a single file is (when the page gets the focus back, every
+  table, shown or not), and also each time its tab is picked: a newer version
+  loads, or, with unsaved edits in it, the table asks which one stays when it
+  shows.
+- **The base file** is checked the same way: when the page gets the focus back
+  and before each save of it. A change made elsewhere (another tab, device or
+  person) shows here, and one made here meanwhile is kept with it: each part of
+  the file (name, icon, icon colour, background, tables, SQL reports, keys
+  csvhaus doesn't know) takes the side that changed it, this page's where both
+  did. Nothing asks.
 - **Looks**: the base's background replaces the page's (`--bg`) while it is
   open, and the dark theme's is worked out from it (same hue, darkened and
   muted); its icon is drawn on a tile of the icon colour (lifted off the page

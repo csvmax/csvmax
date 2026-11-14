@@ -1217,8 +1217,17 @@ async function pull() {
   noteTimer = setTimeout(() => (serverNote.value = ''), 6000)
 }
 
-/** Back in this tab: has the file changed on the server meanwhile? Then load it, or ask when edits here aren't saved. */
-async function checkServer() {
+/**
+ * Back in this tab (or, in base mode, this table shown again): has the file changed on the server meanwhile? Then
+ * load it, or ask when edits here aren't saved. Focus and visibilitychange both come when the tab is shown again:
+ * a check already under way is the one for both.
+ */
+let checking = null
+function checkServer() {
+  checking ??= serverCheck().finally(() => (checking = null))
+  return checking
+}
+async function serverCheck() {
   if (!serverKey.value || busy.value || conflict.value || gone.value || saving || settling || relocating || document.visibilityState !== 'visible')
     return
   const key = serverKey.value
@@ -1403,6 +1412,8 @@ function closeOpenDialog() {
 }
 
 const onFocus = () => checkServer()
+// A base's table shown again may have changed on the server while another one showed (the page kept the focus).
+if (inBase) watch(() => props.active, (on) => on && checkServer())
 const onOnline = () => saveState.value === 'error' && !conflict.value && !gone.value && saveNow()
 const onBeforeUnload = (e) => {
   if (serverKey.value && (saveState.value === 'saving' || saveState.value === 'error')) e.preventDefault()
