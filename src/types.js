@@ -48,6 +48,20 @@ export const TYPES = [
   { value: 'time', label: 'Time' },
   { value: 'duration', label: 'Duration' },
   { value: 'formula', label: 'Formula' },
+  { value: 'link', label: 'Link' },
+  { value: 'lookup', label: 'Lookup' },
+  { value: 'rollup', label: 'Rollup' },
+]
+// Types only a CSVY table in a base has: links to another of its tables, and what is read through them.
+export const LINK_TYPES = ['link', 'lookup', 'rollup']
+// A rollup's functions over the linked rows.
+export const ROLLUPS = [
+  { value: 'count', label: 'Count' },
+  { value: 'sum', label: 'Sum' },
+  { value: 'average', label: 'Average' },
+  { value: 'min', label: 'Min' },
+  { value: 'max', label: 'Max' },
+  { value: 'list', label: 'List' },
 ]
 
 export const typeLabel = (type) => TYPES.find((t) => t.value === type)?.label ?? 'Text'
@@ -60,6 +74,7 @@ export const FAMILIES = [
   { value: 'date', label: 'Date & time', heading: true, types: ['date', 'datetime', 'time'] },
   { value: 'duration', label: 'Duration', heading: false, types: ['duration'] },
   { value: 'formula', label: 'Computed', heading: true, types: ['formula'] },
+  { value: 'link', label: 'Links', heading: true, types: LINK_TYPES },
 ]
 /** The family of a type name ('number', 'date', 'duration'), or 'text'. */
 export const familyOf = (type) => FAMILIES.find((f) => f.types.includes(type))?.value ?? 'text'
@@ -152,6 +167,10 @@ const strings = (x) => (Array.isArray(x) ? [...new Set(x.filter((v) => typeof v 
  *             editing a cell opens the uploader instead of the picker
  *   formula   { type, formula, format (a value type, or null for results as they are), after (the column
  *             left of it, null when first) }
+ *   link      { type, table, field }: links to rows of another table of the base (its name), whose column field
+ *             links back; the base file's links say which columns are links, this only lets the table know alone
+ *   lookup    { type, link, field, after }: the linked rows' cells in field, through the link column link
+ *   rollup    { type, link, field, fn (ROLLUPS), after }: fn over the linked rows' cells in field
  *   number …  a value type (fieldType)
  */
 export function columnType(x) {
@@ -178,6 +197,17 @@ export function columnType(x) {
         uploadFolder: typeof x.uploadFolder === 'string' ? x.uploadFolder.trim().replace(/^\/+|\/+$/g, '') : '',
         uploadFirst: x.uploadFirst === true,
       }
+    case 'link':
+      return typeof x.table === 'string' && typeof x.field === 'string' ? { type: 'link', table: x.table, field: x.field } : null
+    case 'lookup':
+    case 'rollup': {
+      const fn = ROLLUPS.some((r) => r.value === x.fn) ? x.fn : 'count'
+      if (typeof x.link !== 'string' || (typeof x.field !== 'string' && !(x.type === 'rollup' && fn === 'count'))) return null
+      const after = typeof x.after === 'string' ? x.after : null
+      return x.type === 'lookup'
+        ? { type: 'lookup', link: x.link, field: x.field, after }
+        : { type: 'rollup', link: x.link, field: typeof x.field === 'string' ? x.field : '', fn, after }
+    }
     case 'formula':
       return typeof x.formula === 'string'
         ? { type: 'formula', formula: x.formula, format: fieldType(x.format), after: typeof x.after === 'string' ? x.after : null }
@@ -191,6 +221,8 @@ export function columnType(x) {
 export function defaultEntry(type) {
   if (type === 'chips') return { type, multi: false, open: true, extra: [] }
   if (type === 'formula') return { type, formula: '', format: null, after: null }
+  if (type === 'lookup' || type === 'rollup') return { type, link: '', field: '', fn: 'count', after: null }
+  if (type === 'link') return { type, table: '', field: '' }
   return DEFAULTS[type] ? defaultsOf(type) : columnType({ type })
 }
 
@@ -801,5 +833,8 @@ export function describe(field) {
   if (field.type === 'serverpath')
     return `Server path · ${[PATH_PICKS.find((p) => p.value === field.pick).label.toLowerCase(), field.multi && 'multiple', field.public && 'public URLs', field.uploadFirst && 'uploader first'].filter(Boolean).join(', ')}`
   if (field.type === 'chips') return `Chips · ${field.multi ? 'multi-select' : 'single select'}${field.open === false ? ', fixed list' : ''}`
+  if (field.type === 'link') return `Link · rows of ${field.table}`
+  if (field.type === 'lookup') return `Lookup · ${field.field} through ${field.link}`
+  if (field.type === 'rollup') return `Rollup · ${ROLLUPS.find((r) => r.value === field.fn).label}${field.fn === 'count' ? '' : ` of ${field.field}`} through ${field.link}`
   return typeLabel(field.type)
 }

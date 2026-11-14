@@ -67,6 +67,12 @@ const PATHS = {
     '<path d="M3 9h5.859"/><path d="M8 2v3"/><circle cx="16" cy="16" r="6"/>',
   'type-time': '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>', // clock
   'type-duration': '<path d="M10 2h4"/><path d="m12 14 3-3"/><circle cx="12" cy="14" r="8"/>', // timer
+  'type-link': '<path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/>', // arrow-right-left
+  'type-lookup': '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>', // search
+  'type-rollup': '<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/>' + // layers
+    '<path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
+  // A chip's remove button.
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>', // x
   'type-formula': '<path d="M18 7V5a1 1 0 0 0-1-1H6.5a.5.5 0 0 0-.4.8l4.5 6a2 2 0 0 1 0 2.4l-4.5 6a.5.5 0 0 0 .4.8H17a1 1 0 0 0 1-1v-2"/>', // sigma
 }
 

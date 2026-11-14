@@ -1,9 +1,9 @@
 <script setup>
-import { ref, computed, onMounted, nextTick } from 'vue'
+import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import FormatFields from './FormatFields.vue'
 import ChipFields from './ChipFields.vue'
 import FormulaFields from './FormulaFields.vue'
-import { TYPES, PATH_PICKS, describe, defaultEntry, kindOf, typeLabel } from '../types.js'
+import { TYPES, LINK_TYPES, ROLLUPS, PATH_PICKS, describe, defaultEntry, kindOf, typeLabel } from '../types.js'
 import { NO_FILL } from '../pickers.js'
 import { pickPath } from '../server.js'
 import { Icon } from '../icons.js'
@@ -44,6 +44,10 @@ const props = defineProps({
   formulaReady: { type: Boolean, default: false },
   previewFormula: { type: Function, required: true },
   examples: { type: Function, required: true },
+  // In a base's CSVY table (CsvTable linkInfo), else null and no Link, Lookup or Rollup: { me (this table), tables
+  // (the others a link can name), columnsOf(table), links ([{ field, table }]: this table's link columns), first
+  // (the column is the first, which names the rows), preview(table) → { count, samples }: rows a link creates there }.
+  linkInfo: { type: Object, default: null },
 })
 const emit = defineEmits(['save', 'close', 'load-formulas'])
 
@@ -67,6 +71,53 @@ const sidebar = computed({
 const start = (type) => (props.entry?.type === type ? props.entry : props.current?.type === type ? props.current : null)
 const chipStart = start('chips') ?? { ...defaultEntry('chips'), multi: props.multiGuess }
 const formulaStart = start('formula') ?? defaultEntry('formula')
+// The types offered: Link, Lookup and Rollup only in a base's CSVY table.
+// A new Link, Lookup or Rollup column ("+") picks among those three.
+const types =
+  props.isNew ? TYPES.filter((t) => LINK_TYPES.includes(t.value)) : props.linkInfo ? TYPES : TYPES.filter((t) => !LINK_TYPES.includes(t.value))
+// A new column from "+" is a formula (its formula alone) or one of the link types (with the list).
+const newFormula = props.isNew && props.entry?.type === 'formula'
+
+// Link: the other table and the paired column there (named after this table, its rows). Lookup and Rollup: the link
+// column, the other table's column read through it, and a rollup's function.
+const linkStart = start('link') ?? defaultEntry('link')
+const linkTable = ref(linkStart.table || props.linkInfo?.tables[0] || '')
+const linkField = ref(linkStart.field || props.linkInfo?.me || '')
+// Bumped once the other table's grid is built (prepare: a table not linked yet isn't), so its rows and columns are known.
+const builtTick = ref(0)
+watch(
+  () => kind.value === 'link' && linkTable.value,
+  async (t) => {
+    if (t && props.linkInfo && (await props.linkInfo.prepare(t))) builtTick.value++
+  },
+  { immediate: true }
+)
+const linkPreview = computed(() => (builtTick.value, kind.value === 'link' && linkTable.value && props.current?.type !== 'link' ? props.linkInfo.preview(linkTable.value) : null))
+const readStart = start('lookup') ?? start('rollup') ?? defaultEntry('rollup')
+const readLink = ref(readStart.link || props.linkInfo?.links[0]?.field || '')
+const readField = ref(readStart.field || '')
+const readFn = ref(start('rollup')?.fn ?? 'count')
+const readColumns = computed(() => {
+  const l = props.linkInfo?.links.find((x) => x.field === readLink.value)
+  return l ? props.linkInfo.columnsOf(l.table) : []
+})
+const linkProblem = computed(() => {
+  const info = props.linkInfo
+  if (!info) return ''
+  if (kind.value === 'link') {
+    if (info.first) return 'The first column names this table’s rows, so it can’t be a link. Pick another column.'
+    if (!info.tables.length) return 'A link names rows of another CSVY table of this base, and it has none yet. Add one in Edit details.'
+    if (!linkField.value.trim()) return `Name the column in ${linkTable.value} that links back.`
+    builtTick.value
+    const taken = props.current?.type === 'link' && props.current.table === linkTable.value ? [] : info.columnsOf(linkTable.value)
+    if (taken.includes(linkField.value.trim())) return `${linkTable.value} already has a column “${linkField.value.trim()}”. Pick another name.`
+  }
+  if (kind.value === 'lookup' || kind.value === 'rollup') {
+    if (!info.links.length) return 'Lookups and rollups read through a link column of this table, and it has none yet. Make one first.'
+    if ((kind.value === 'lookup' || readFn.value !== 'count') && !readField.value) return 'Pick the column to read.'
+  }
+  return ''
+})
 // Server path: which files its picker offers.
 const pathStart = start('serverpath') ?? defaultEntry('serverpath')
 const pathPick = ref(pathStart.pick)
@@ -88,12 +139,12 @@ const result = computed(() => (isValue(kind.value) && !wasFormula.value ? props.
 // Making a column Auto-number needs every filled cell a whole number, each in one row; a formula column's
 // results go through Number first.
 const toAuto = computed(() => kind.value === 'autonumber' && props.current?.type !== 'autonumber')
-const refused = computed(() => toAuto.value && (wasFormula.value || !!result.value?.problems.length))
+const refused = computed(() => (toAuto.value && (wasFormula.value || !!result.value?.problems.length)) || !!linkProblem.value)
 const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`
 
 const nameError = computed(() => {
   if (!props.renamable) return ''
-  if (!name.value.trim() && kind.value === 'formula') return 'Give the column a name.'
+  if (!name.value.trim() && (kind.value === 'formula' || props.isNew)) return 'Give the column a name.'
   if (name.value !== props.name && props.taken.includes(name.value)) return 'Another column has this name.'
   return ''
 })
@@ -106,6 +157,9 @@ const ABOUT = {
   url: 'Cells show as links that open in a new tab: web addresses (a bare example.com gets https://) and email addresses. Text that isn’t one is marked.',
   email: 'Cells are email addresses, shown as mailto: links. Text that isn’t one address is marked.',
   autonumber: 'Whole numbers csvhaus writes: each new row gets the column’s largest number + 1 (1 when it has none). Cells can’t be edited; to change them, make the column a Number again.',
+  link: 'Rows of another table of this base, by its first column, one per line. Its column there links back: a link made or removed on one side is on both.',
+  lookup: 'The linked rows’ cells in a column of the other table, joined with commas. Worked out, not in the file.',
+  rollup: 'A number or list worked out over the linked rows: Count, Sum, Average, Min, Max, or their cells as a list. Not in the file.',
   serverpath: 'A path to a file on your server, from its root (personal/books/notes/dune.md), shown as its name. Edited in a file picker or typed. A Markdown file can be an opened card’s main content, an image its main image.',
 }
 
@@ -128,6 +182,9 @@ function save() {
       uploadFolder: uploadFolder.value.trim().replace(/^\/+|\/+$/g, ''),
       uploadFirst: uploadFirst.value,
     }
+  else if (kind.value === 'link') entry = { type: 'link', table: linkTable.value, field: linkField.value.trim() }
+  else if (kind.value === 'lookup') entry = { type: 'lookup', link: readLink.value, field: readField.value, after: null }
+  else if (kind.value === 'rollup') entry = { type: 'rollup', link: readLink.value, field: readFn.value === 'count' ? '' : readField.value, fn: readFn.value, after: null }
   else if (kind.value !== 'text') entry = { type: kind.value }
   const label = name.value || props.name || 'untitled'
   if (!props.isNew && props.current?.type !== 'formula' && kind.value === 'formula') {
@@ -146,6 +203,20 @@ function save() {
     question = {
       message: `Make ${n} public? Each gets a public link on the server, and its URL replaces its path in “${label}”. Anyone with a link can open the file, without a key. ⌘Z puts the paths back, but the files stay public (turn links off on the server).`,
       button: `Make ${n} public`,
+    }
+  }
+  const computedNow = props.current?.type === 'formula' || props.current?.type === 'lookup' || props.current?.type === 'rollup'
+  if (!props.isNew && !computedNow && (kind.value === 'lookup' || kind.value === 'rollup') && props.current?.type !== 'link') {
+    question = {
+      message: `Make “${label}” a ${typeLabel(kind.value)} column? The column leaves the CSV file${props.filled ? `, with its ${plural(props.filled, 'filled cell')}` : ''}, and its cells are worked out through ${readLink.value}. ⌘Z brings it back.`,
+      button: `Make ${typeLabel(kind.value).toLowerCase()}`,
+    }
+  }
+  if (linkPreview.value?.count) {
+    const n = plural(linkPreview.value.count, 'row')
+    question = {
+      message: `Make “${label}” a link to ${linkTable.value}? ${n} for values it doesn’t have yet ${linkPreview.value.count === 1 ? 'is' : 'are'} created there, and its column “${linkField.value.trim()}” links back. One ⌘Z undoes it all.`,
+      button: `Create ${n} and link`,
     }
   }
   const payload = { name: props.renamable ? name.value : props.name, entry, edit }
@@ -171,7 +242,7 @@ onMounted(async () => {
   if (kind.value === 'formula') emit('load-formulas')
   await nextTick()
   // A new formula column starts in its formula; showModal() put the focus on the first field.
-  if (props.isNew) dialog.value.querySelector('#formula-text')?.focus()
+  if (newFormula) dialog.value.querySelector('#formula-text')?.focus()
   else if (props.renamable) {
     nameInput.value.focus()
     nameInput.value.select()
@@ -189,7 +260,7 @@ onMounted(async () => {
   >
     <form method="dialog" @submit.prevent="save">
       <div class="head">
-        <h2 id="field-dialog-title">{{ isNew ? 'New formula column' : 'Field settings' }}</h2>
+        <h2 id="field-dialog-title">{{ newFormula ? 'New formula column' : isNew ? 'New column' : 'Field settings' }}</h2>
         <input
           id="field-name"
           ref="nameInput"
@@ -208,7 +279,7 @@ onMounted(async () => {
 
       <!-- A new formula column has only the one type: its formula, without the type list. -->
       <FormulaFields
-        v-if="isNew"
+        v-if="newFormula"
         ref="formulaPanel"
         :formula="formulaStart.formula"
         :format="formulaStart.format"
@@ -220,7 +291,7 @@ onMounted(async () => {
         :examples="examples"
         @submit="save"
       />
-      <FormatFields v-else v-model="sidebar" :types="TYPES" layout="sidebar">
+      <FormatFields v-else v-model="sidebar" :types="types" layout="sidebar">
         <div class="panel">
           <p v-if="ABOUT[kind]" class="about"><strong>{{ typeLabel(kind) }}</strong> · {{ ABOUT[kind] }}</p>
           <ChipFields v-if="kind === 'chips'" ref="chipPanel" :settings="chipStart" :saved="current?.type === 'chips' ? current : null" :counts="counts" :usage="usage" />
@@ -271,6 +342,49 @@ onMounted(async () => {
                 that isn’t Highland, the picker opens as before.
               </span>
             </label>
+          </div>
+          <div v-else-if="kind === 'link'" class="picks link-fields">
+            <label class="row-field">
+              <span class="caption">Rows of</span>
+              <select v-model="linkTable" v-bind="NO_FILL" name="link-table" :disabled="!linkInfo.tables.length">
+                <option v-for="t in linkInfo.tables" :key="t" :value="t">{{ t }}</option>
+              </select>
+            </label>
+            <label class="row-field">
+              <span class="caption">Its column that links back</span>
+              <input v-model="linkField" v-bind="NO_FILL" name="link-field" spellcheck="false" :disabled="current?.type === 'link' && current.table === linkTable" />
+            </label>
+            <p v-if="linkProblem" class="bad"><span class="dot" />{{ linkProblem }}</p>
+            <template v-else-if="linkPreview">
+              <p v-if="linkPreview.count">
+                Saving creates {{ plural(linkPreview.count, 'row') }} in {{ linkTable }} for values it doesn’t have yet<template v-if="linkPreview.samples.length">,
+                like <span class="mono">{{ linkPreview.samples.join(', ') }}</span></template>.
+              </p>
+              <p v-else class="muted">Every value already names a row of {{ linkTable }}.</p>
+              <p class="muted">Cells are written one value per line (a multi-select Chips column’s values too), and {{ linkTable }} gets the column “{{ linkField.trim() }}”. One ⌘Z undoes it all.</p>
+            </template>
+          </div>
+          <div v-else-if="kind === 'lookup' || kind === 'rollup'" class="picks link-fields">
+            <label class="row-field">
+              <span class="caption">Through</span>
+              <select v-model="readLink" v-bind="NO_FILL" name="read-link" :disabled="!linkInfo.links.length">
+                <option v-for="l in linkInfo.links" :key="l.field" :value="l.field">{{ l.field }} ({{ l.table }})</option>
+              </select>
+            </label>
+            <label v-if="kind === 'rollup'" class="row-field">
+              <span class="caption">Function</span>
+              <select v-model="readFn" v-bind="NO_FILL" name="read-fn">
+                <option v-for="r in ROLLUPS" :key="r.value" :value="r.value">{{ r.label }}</option>
+              </select>
+            </label>
+            <label v-if="kind === 'lookup' || readFn !== 'count'" class="row-field">
+              <span class="caption">Column</span>
+              <select v-model="readField" v-bind="NO_FILL" name="read-field" :disabled="!readColumns.length">
+                <option value="" disabled>Pick a column</option>
+                <option v-for="c in readColumns" :key="c" :value="c">{{ c }}</option>
+              </select>
+            </label>
+            <p v-if="linkProblem" class="bad"><span class="dot" />{{ linkProblem }}</p>
           </div>
           <p v-else-if="toAuto && wasFormula" class="effect bad">
             <span class="dot" />A formula’s results can’t become Auto-numbers here: make the column a Number first, then Auto-number.
@@ -383,6 +497,12 @@ button { border: none; background: transparent; color: var(--ink); }
 .check { display: flex; align-items: flex-start; gap: 8px; margin-top: 6px; padding: 6px 8px; border: 1px solid var(--line); font-size: 13px; line-height: 1.4; cursor: pointer; }
 .check input { margin: 3px 0 0; accent-color: var(--blue); }
 .check strong { margin-right: 4px; }
+.row-field { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.row-field .caption { flex: 0 0 170px; margin: 0; font-weight: 600; }
+.row-field select, .row-field input { flex: 1; min-width: 0; padding: 5px 8px; border: 1px solid var(--edge); background: var(--surface); color: var(--ink); font-size: 13px; }
+.row-field input:focus, .row-field select:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
+.link-fields { gap: 8px; }
+.link-fields p { margin: 0; font-size: 13px; }
 .upload-folder { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
 .folder-row { display: flex; gap: 6px; }
 .folder-row input { flex: 1; min-width: 0; padding: 5px 8px; border: 1px solid var(--edge); background: var(--surface); color: var(--ink); font-size: 12.5px; }

@@ -257,6 +257,36 @@ Remove an item when it is fixed; add new ones as they come up.
 - The installed app's `theme-color` comes from the page; the manifest's own
   `theme_color` and `background_color` (the splash screen) stay #161616.
 
+## Links between a base's tables
+
+- ⌘Z follows the table where a step was made: a link edit, a × or a row deleted
+  in a stacked popup of another table is undone in that table (its tab, or its
+  popup on top), not from whichever table is shown. There is no undo across a
+  base's tables in the order things were done.
+- The two files of a link save one after the other, each as it always does: if
+  one can't be saved (offline, a conflict), the other side is already saved.
+  The next time the base opens, the two sides are brought together again
+  (a link either side has goes on both), so a link taken out on one side only
+  comes back.
+- Duplicate first-column values are one row for links: a link goes to the
+  first such row. Undoing an added row takes out the links to it, including a
+  value that named it before it was added (once an orphan).
+- A link to a row whose first column is empty can't be made; renaming a
+  first-column value to one another row has keeps both rows' links where they
+  are.
+- A table in a link builds its grid while hidden, so a base whose tables are
+  all linked builds every grid when it opens. A table shown in its Text view
+  has no grid: link changes reach it when it shows a table again.
+- Lookups and rollups show `#BASE!` (with error marks) when their table is
+  opened outside its base. A Lookup's commas join every linked row's cell,
+  repeats included.
+- The base file is written in `Table: Column` pairs; one written as
+  `[Table.Column, Table.Column]` is read, and rewritten as pairs the next time
+  csvhaus saves the base.
+- Field settings is fetched with the first table's grid, not with the page
+  (it left the first download for links' panels): on a slow connection the
+  first double-click on a header may wait for it.
+
 ## Other
 
 - An edit doesn't re-run filters: a row that stops matching the quick filter

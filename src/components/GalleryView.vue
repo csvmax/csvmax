@@ -34,6 +34,9 @@ const props = defineProps({
   width: { type: Number, default: 240 },
   // The card popup's size and zoom (see CardPopup), not the cards'.
   display: { type: Object, required: true },
+  // In a base: the table's name for the popup's title, and how many popups the base stacks on it (CardPopup).
+  context: { type: String, default: '' },
+  depth: { type: Number, default: 0 },
 })
 // Customize popup in the card popup changed the title, main content or main image (App's setCard), or its size
 // or zoom (App's setPopupDisplay).
@@ -413,7 +416,7 @@ async function addCard(top = false) {
   await nextTick()
   reveal(top ? 0 : list.value.length)
 }
-defineExpose({ addCard })
+defineExpose({ addCard, openRow: () => open.value })
 
 // --- Deleting and duplicating ----------------------------------------------
 
@@ -665,6 +668,8 @@ const bindRow = (row) => (el) => el && (el.__row = row)
     :tick="tick"
     :settings="settings"
     :display="display"
+    :context="context"
+    :depth="depth"
     @customize="(patch) => emit('customize', patch)"
     @display="(patch) => emit('display', patch)"
     @go="(row) => (open = row)"

@@ -1,5 +1,30 @@
+<script>
+import { HistoryModule as History } from 'tabulator-tables'
+
+// Tabulator's step replays (HistoryModule.undoers and redoers) are one set for every table, but the ones CsvTable
+// adds close over its own grid. In a base several CsvTables are open at once, so each keeps its own (claimReplays,
+// as it is set up) and a step replays with those of the table it was made in (this.table: the step's Tabulator).
+const replaysOf = new WeakMap()
+const CORE = new Set(['cellEdit', 'rowAdd', 'rowDelete', 'rowMove'])
+function claimReplays() {
+  const mine = { undo: {}, redo: {} }
+  for (const [kind, replays] of [['undo', History.undoers], ['redo', History.redoers]]) {
+    for (const [type, fn] of Object.entries(replays)) {
+      if (CORE.has(type) || fn.dispatch) continue
+      mine[kind][type] = fn
+      const dispatch = function (action) {
+        return replaysOf.get(this.table)?.[kind][type]?.call(this, action)
+      }
+      dispatch.dispatch = true
+      replays[type] = dispatch
+    }
+  }
+  return mine
+}
+</script>
+
 <script setup>
-import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { ref, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import {
   Tabulator,
   AccessorModule,
@@ -28,7 +53,7 @@ import { formulaPrompt, samplesOf } from '../prompts.js'
 import * as summary from '../summary.js'
 import { tableToSvg } from '../svg.js'
 import { compile } from '../filter.js'
-import { ONE_COLOR, chipParts, joinParts, looksMulti, wordColor } from '../chips.js'
+import { ONE_COLOR, chipParts, joinParts, looksMulti, wordColor, linkValues, joinLinks } from '../chips.js'
 import * as types from '../types.js'
 import * as cleanup from '../cleanup.js'
 import { typedField, mountPopup, noFill } from '../pickers.js'
@@ -38,13 +63,16 @@ import { icon } from '../icons.js'
 import { shiftHeld } from '../shift.js'
 import { Reader, loadReader, mountReader } from '../reader.js'
 import { connection, pickPath, readValue, pathValues, isUrlValue, publicUrl, isImageKey, isMarkdownKey, baseName } from '../server.js'
-import FieldDialog from './FieldDialog.vue'
 import SuggestionsDialog from './SuggestionsDialog.vue'
 import FindReplaceDialog from './FindReplaceDialog.vue'
 import SplitColumnDialog from './SplitColumnDialog.vue'
 import DedupeDialog from './DedupeDialog.vue'
 import AddColumnPopover from './AddColumnPopover.vue'
 import PasteDialog from './PasteDialog.vue'
+// Field settings, with every type's settings (and Link, Lookup and Rollup's): not in the first download, fetched
+// once the grid is built (so a double-click on a header and typing finds it there).
+const loadFieldDialog = () => import('./FieldDialog.vue')
+const FieldDialog = defineAsyncComponent(loadFieldDialog)
 
 Tabulator.registerModule([
   AccessorModule,
@@ -111,12 +139,17 @@ const props = defineProps({
   lines: { type: Number, default: 1 },
   // Field types (formula columns too), hidden, sized, frozen and summarized columns, dismissed type suggestions and the sort from last time, as the view event gives them. Read once, when mounted.
   saved: { type: Object, default: null },
+  // In a base, this table's link fields (BaseApp's linkContext, over linkhub.js); null outside one, where link
+  // columns only show (their file names the other table) and lookups and rollups can't be worked out.
+  links: { type: Object, default: null },
 })
 // rows: the rows, their cells or how they show changed, for the gallery (see Gallery below); it reads them again.
 // open: a row (Tabulator's internal one) to open in the card popup: its expand icon, Expand row, or Shift+Space.
 // note: a short line for the status bar after a copy, cut, paste or clear ("Pasted 12 cells").
 // filter: Filter this value's rules for a cell, [{ field, op, value }], to add to the column filters.
-const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view', 'suggestions', 'rows', 'renamed', 'open', 'note', 'filter'])
+// open-link: (table, id, onTop) a link chip clicked, to open that row of the other table in a popup.
+// built: the grid is built (again), for the base's link hub.
+const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view', 'suggestions', 'rows', 'renamed', 'open', 'note', 'filter', 'open-link', 'built'])
 
 const host = ref(null)
 let table = null
@@ -188,6 +221,20 @@ let markdownLib = null
 let markdownLoad = null
 
 /** Take on a view as the view event gives it, forgetting the one before. Takes effect on the next build. */
+/**
+ * A lookup's or rollup's column as a formula column's def (it is worked out the same way, see compileLinked): kind,
+ * the link column it reads through, the other table's column and the rollup's function.
+ */
+const linkedDef = (name, { type, link, field, fn = null, after = null }) => ({ name, kind: type, link, field, fn, formula: '', format: null, after })
+/** A computed column's entry: a formula's, or a lookup's or rollup's. */
+const defEntry = (def) =>
+  def.kind === 'lookup'
+    ? { type: 'lookup', link: def.link, field: def.field, after: def.after }
+    : def.kind === 'rollup'
+      ? { type: 'rollup', link: def.link, field: def.field, fn: def.fn, after: def.after }
+      : { type: 'formula', formula: def.formula, format: def.format ?? null, after: def.after }
+const isComputed = (entry) => ['formula', 'lookup', 'rollup'].includes(entry?.type)
+
 function restore(view) {
   // Another file: its widths are its own, never moved over from this one's columns.
   builtHeader = null
@@ -202,6 +249,7 @@ function restore(view) {
   formulaDefs = []
   for (const [title, entry] of view?.types ?? []) {
     if (entry.type === 'formula') formulaDefs.push({ name: title, formula: entry.formula, format: entry.format ?? null, after: entry.after ?? null })
+    else if (entry.type === 'lookup' || entry.type === 'rollup') formulaDefs.push(linkedDef(title, entry))
     else kinds.set(title, entry)
   }
   for (const [title, width] of view?.widths ?? []) widths.set(title, width)
@@ -219,11 +267,10 @@ const csvFields = () => fieldsInOrder().filter((f) => !isFormula(f))
 /** A file column's type entry (types.js columnType), or null for Text; a formula column's as its def says. */
 function entryOf(field) {
   if (!isFormula(field)) return kinds.get(titles.get(field)) ?? null
-  const { def } = formulas.get(field)
-  return { type: 'formula', formula: def.formula, format: def.format ?? null, after: def.after ?? null }
+  return defEntry(formulas.get(field).def)
 }
 /** A column's type name: 'text', 'longtext', 'chips', 'currency'…, 'formula'. */
-const typeName = (field) => (isFormula(field) ? 'formula' : kinds.get(titles.get(field))?.type ?? 'text')
+const typeName = (field) => (isFormula(field) ? formulas.get(field).def.kind ?? 'formula' : kinds.get(titles.get(field))?.type ?? 'text')
 /** A file column's value type (types.js fieldType: Number, Currency, Date…), or null for the text types. */
 const typeOf = (field) => {
   const e = isFormula(field) ? null : kinds.get(titles.get(field))
@@ -236,8 +283,14 @@ const isEmail = (field) => typeName(field) === 'email'
 const isLong = (field) => typeName(field) === 'longtext'
 const isServerPath = (field) => typeName(field) === 'serverpath'
 const isAuto = (field) => typeName(field) === 'autonumber'
+const isLink = (field) => typeName(field) === 'link'
+/** A link column's other side, { field, table, other }, while the table is in its base; null where it only shows. */
+const pairOf = (field) => (props.links && isLink(field) ? props.links.linksOf().find((l) => l.field === titles.get(field)) ?? null : null)
+/** Whether the table is in a link pair: its first column names its rows there, so it stays first. */
+const linked = () => !!props.links?.linksOf().length
+const FIRST_STAYS = 'The first column names this table’s rows for its links, so it stays first'
 /** Columns whose cells csvhaus writes and nobody edits: formula results and Auto-numbers. */
-const isFixed = (field) => isFormula(field) || isAuto(field)
+const isFixed = (field) => isFormula(field) || isAuto(field) || (isLink(field) && !pairOf(field))
 /** A chips column's settings, { multi, open, extra } or { multi, open: false, dictionary }, with oneColor when on. */
 const settingsOf = (field) => (isChips(field) ? kinds.get(titles.get(field)) : CHIP_DEFAULTS)
 
@@ -317,12 +370,20 @@ function textEditor(cell, onRendered, success, cancel, multiline = true) {
  */
 function chipField(field, { value, anchor = null, bounds = null, query = '', lines = Infinity, save, cancel, navigate = null }) {
   const start = String(value ?? '')
-  const { multi, open } = settingsOf(field)
-  const options = chipOptions(table, field)
+  // A link column (in its base) picks rows of the other table: several, one per line; a value it doesn't have
+  // yet ("Add “X” to Authors") is created there when the edit saves, as part of its step.
+  const link = pairOf(field)
+  const { multi, open } = link ? { multi: true, open: true } : settingsOf(field)
+  const options = link ? props.links.ids(link.table).map((v) => [v, 0]) : chipOptions(table, field)
+  const parse = (text) => (link ? linkValues(text) : chipParts(text, multi))
+  const join = (list) => (link ? joinLinks(list) : multi ? joinParts(list) : list[0] ?? '')
+  const chip = (v) => (link ? linkChip(v, null) : chipNode(v, chipColor(table, field, v)))
   // The cell's values. A multi-select cell's values no option has (outside the dictionary) are listed to untick.
-  let current = chipParts(start, multi)
+  let current = parse(start)
   const has = (list, v) => list.some((x) => chipKey(x) === chipKey(v))
   if (multi) for (const v of current) if (!has(options.map(([o]) => o), v)) options.push([v, 0])
+  // Values the field holds that the other table doesn't have yet: made there on save.
+  const known = link ? new Set(options.map(([o]) => o)) : null
 
   const face = document.createElement('div')
   face.className = 'chip-face'
@@ -330,15 +391,27 @@ function chipField(field, { value, anchor = null, bounds = null, query = '', lin
   shown.className = 'chip-face-value'
   face.append(shown)
   face.insertAdjacentHTML('beforeend', icon('chevron-down', 'chip-caret'))
+  // While editing, a multi-select or link field's chips each have a × that takes the value out at once.
+  const untick = (v) => {
+    current = current.filter((x) => chipKey(x) !== chipKey(v))
+    showValue()
+    render(v)
+  }
   const showValue = () =>
-    shown.replaceChildren(...(current.length ? [chipsNode(table, field, multi ? joinParts(current) : current[0], lines)] : []))
+    shown.replaceChildren(
+      ...(!current.length
+        ? []
+        : link
+          ? [linksNode(field, joinLinks(current), lines, untick, known)]
+          : [chipsNode(table, field, multi ? joinParts(current) : current[0], lines, multi ? untick : null)])
+    )
   showValue()
 
   const search = noFill(document.createElement('input'))
   search.className = 'chip-search'
   search.name = 'chip-filter'
   search.spellcheck = false
-  search.placeholder = open ? 'Find or add a value' : 'Find a value'
+  search.placeholder = link ? `Find or add a row of ${link.table}` : open ? 'Find or add a value' : 'Find a value'
   search.value = query
   search.setAttribute('role', 'combobox')
   search.setAttribute('aria-autocomplete', 'list')
@@ -374,15 +447,21 @@ function chipField(field, { value, anchor = null, bounds = null, query = '', lin
       } else if (row.kind === 'add') {
         const label = document.createElement('span')
         label.className = 'add-label'
-        label.textContent = 'Add option:'
-        item.append(label, ...(multi ? chipParts(row.value, true) : [row.value]).map((v) => chipNode(v, chipColor(table, field, v))))
+        label.textContent = link ? 'Add' : 'Add option:'
+        item.append(label, ...(multi && !link ? chipParts(row.value, true) : [row.value]).map(chip))
+        if (link) {
+          const to = document.createElement('span')
+          to.className = 'add-label'
+          to.textContent = `to ${link.table}`
+          item.append(to)
+        }
       } else {
         const picked = has(current, row.value)
         item.setAttribute('aria-selected', String(picked))
         const n = document.createElement('span')
         n.className = 'count'
         n.textContent = row.count || ''
-        item.append(chipNode(row.value, chipColor(table, field, row.value)), n)
+        item.append(chip(row.value), n)
         item.insertAdjacentHTML('beforeend', picked ? icon('check', 'chip-check') : '<span class="chip-check"></span>')
       }
       item.addEventListener('mousemove', () => i !== active && highlight(i))
@@ -418,7 +497,7 @@ function chipField(field, { value, anchor = null, bounds = null, query = '', lin
       current = []
       return finish(true, nav)
     }
-    const values = row.kind === 'add' && multi ? chipParts(row.value, true) : [row.value]
+    const values = row.kind === 'add' && multi && !link ? chipParts(row.value, true) : [row.value]
     if (!multi) {
       current = values
       return finish(true, nav)
@@ -439,11 +518,16 @@ function chipField(field, { value, anchor = null, bounds = null, query = '', lin
     if (done) return
     done = true
     popup?.close()
-    const next = multi ? joinParts(current) : current[0] ?? ''
+    const next = join(current)
     // An untouched multi-select cell keeps its text as it was, "a,b" not "a, b".
-    const same = multi ? next === joinParts(chipParts(start, true)) : next === start
+    const same = next === join(parse(start))
     if (nav) navigate?.(nav.row, nav.col)
-    keep && !same ? save(next) : cancel()
+    if (!keep || same) return cancel()
+    // Rows for new names first, so the edit links them; its step takes them out again on ⌘Z.
+    const created = link ? props.links.ensure(link.table, current.filter((v) => !known.has(v))) : []
+    const before = lastStep()
+    save(next)
+    keepCreated(created, before)
   }
   // Closing without a pick: multi-select keeps what was ticked, single select had nothing to keep.
   const dismiss = () => finish(multi)
@@ -500,11 +584,24 @@ function chipField(field, { value, anchor = null, bounds = null, query = '', lin
   }
 }
 
+/** The history's last step (undone ones aside), or null. */
+const lastStep = () => (table ? table.modules.history.history[table.modules.history.index] ?? null : null)
+/**
+ * Rows a link edit created in another table (linkhub ensure) go on the step it made (the last one, if it isn't
+ * before any more): undoing it takes them out again, redoing makes them again. See HistoryModule.prototype.undo below.
+ */
+function keepCreated(created, before) {
+  const step = lastStep()
+  if (!created.length || !step || step === before) return
+  step.linkRows = [...(step.linkRows ?? []), ...created]
+  step.links = props.links
+}
+
 /** chipField as the grid's cell editor, under the cell; a key typed on the cell to start it is its filter. */
 function chipEditor(cell, onRendered, success, cancel) {
   const start = String(cell.getValue() ?? '')
-  // A one-line input would drop the line breaks.
-  if (start.includes('\n')) return lineEditor(cell, onRendered, success, cancel)
+  // A one-line input would drop the line breaks (a link cell has one value per line).
+  if (start.includes('\n') && !isLink(cell.getField())) return lineEditor(cell, onRendered, success, cancel)
   // Keys go back to the grid, unless the press that ended it put the focus somewhere else.
   const back = () => setTimeout(() => (document.activeElement ?? document.body) === document.body && table?.rowManager.element.focus({ preventScroll: true }))
   const editing = cell._cell
@@ -642,24 +739,89 @@ function chipColors(t, field) {
 const chipColor = (t, field, value) =>
   settingsOf(field).oneColor ? ONE_COLOR : wordColor(value) ?? chipColors(t, field).get(value) ?? hue(hashColor(value))
 
-/** A value as a coloured chip. Built as text: CSV is untrusted. */
-function chipNode(value, color) {
+/** A value as a coloured chip; with remove, a × that calls remove(value). Built as text: CSV is untrusted. */
+function chipNode(value, color, remove = null) {
   const chip = document.createElement('span')
   chip.className = 'chip'
   chip.style.setProperty('--hue', color.hue)
   chip.style.setProperty('--sat', color.sat)
   chip.textContent = value
+  if (remove) chip.append(chipX(value, remove))
   return chip
 }
 
-/** A chips column's cell: one chip, or in a multi-select column one per part, in a row (wrapping in taller rows). */
-function chipsNode(t, field, value, lines = props.lines) {
+/**
+ * A chip's ×, which takes its value out (remove(value)): only in the card popup and while a cell is being edited.
+ * The press keeps the focus where it is (an editor's filter box), and the click goes no further (no editor opens).
+ */
+function chipX(value, remove) {
+  const x = document.createElement('button')
+  x.type = 'button'
+  x.className = 'chip-x'
+  x.title = `Remove ${value}`
+  x.setAttribute('aria-label', `Remove ${value}`)
+  x.innerHTML = icon('x')
+  x.addEventListener('mousedown', (e) => (e.preventDefault(), e.stopPropagation()))
+  x.addEventListener('click', (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    remove(value)
+  })
+  return x
+}
+
+/**
+ * A chips column's cell: one chip, or in a multi-select column one per part, in a row (wrapping in taller rows).
+ * remove gives a multi-select column's chips a × (see chipX).
+ */
+function chipsNode(t, field, value, lines = props.lines, remove = null) {
   if (!settingsOf(field).multi) return chipNode(value, chipColor(t, field, value))
   const list = document.createElement('span')
   // Taller rows wrap the chips onto as many lines as they show.
   list.className = lines > 1 ? 'chip-list wrap' : 'chip-list'
-  list.append(...chipParts(value, true).map((part) => chipNode(part, chipColor(t, field, part))))
+  list.append(...chipParts(value, true).map((part) => chipNode(part, chipColor(t, field, part), remove)))
   return list
+}
+
+/**
+ * A link column's cell: a chip per linked row (a value per line), squarer than a chips column's and all one quiet
+ * colour. In its base, a chip naming no row of the other table is an orphan, struck through; a click on a chip
+ * opens its row (open-link). remove gives each a × (see chipX). Built as text: CSV is untrusted.
+ */
+function linksNode(field, value, lines = props.lines, remove = null, known = null) {
+  const link = pairOf(field)
+  const list = document.createElement('span')
+  list.className = lines > 1 ? 'chip-list link-list wrap' : 'chip-list link-list'
+  // While editing (known: the other table's rows as the picker opened), a value typed in is no orphan: it is made there on save.
+  list.append(...linkValues(value).map((v) => linkChip(v, known && !known.has(v) ? null : link, remove)))
+  return list
+}
+function linkChip(value, link, remove = null) {
+  const chip = document.createElement('span')
+  chip.className = 'chip link-chip'
+  chip.textContent = value
+  if (link && props.links.ready(link.table)) {
+    if (props.links.exists(link.table, value)) {
+      chip.dataset.link = value
+      chip.title = `${value} in ${link.table}: click to open`
+    } else {
+      chip.classList.add('orphan')
+      chip.title = `Not in ${link.table}: no row is called “${value}”`
+    }
+  }
+  if (remove) chip.append(chipX(value, remove))
+  return chip
+}
+/** A click on a link chip (in a cell, or a popup's field with onTop): its row opens in a popup. */
+function openLinkChip(e, field, onTop) {
+  // Tabulator's Enter-to-edit calls cellClick without an event.
+  const chip = e?.target?.closest?.('.link-chip[data-link]')
+  const link = chip && pairOf(field)
+  // Not a chip in a cell being edited (the picker's field): its × and clicks are the editor's.
+  if (!link || (!onTop && (table?.modules.edit?.currentCell || chip.closest('.chip-face')))) return false
+  e.stopPropagation()
+  emit('open-link', link.table, chip.dataset.link, onTop)
+  return true
 }
 
 /** Draw a column's cells again, after its chips or settings changed. */
@@ -730,6 +892,7 @@ function markdownNode(value, lines = props.lines) {
  * gallery cards; null for text shown as it is. lines is how many lines it has room for (Infinity on a card).
  */
 function valueNode(t, field, value, lines) {
+  if (value && isLink(field)) return linksNode(field, value, lines)
   if (value && isChips(field)) return chipsNode(t, field, value, lines)
   if (markdownLib && isMarkdown(field)) return markdownNode(value, lines)
   if (value && isUrl(field) && linkOf(value)) return linkNode(value)
@@ -1091,7 +1254,7 @@ function column(field) {
       const type = typeName(field)
       const editor = typeOf(field)
         ? typedEditor
-        : type === 'chips'
+        : type === 'chips' || type === 'link'
           ? chipEditor
           : type === 'serverpath'
             ? pathEditor
@@ -1100,9 +1263,12 @@ function column(field) {
               : lineEditor
       return editor(cell, onRendered, success, cancel)
     },
-    // Auto-numbers are written by csvhaus only (see Auto-number).
-    editable: () => !isAuto(field),
-    cellClick: (e) => (isUrl(field) || isEmail(field)) && openLink(e),
+    // Auto-numbers are written by csvhaus only (see Auto-number); a link column only in its base.
+    editable: () => {
+      if (isLink(field) && !pairOf(field)) emit('note', `${titles.get(field)} links to rows of ${kinds.get(titles.get(field)).table}: open the base to edit it`)
+      return !isFixed(field)
+    },
+    cellClick: (e) => (isUrl(field) || isEmail(field) ? openLink(e) : isLink(field) && openLinkChip(e, field, false)),
     cellDblClick: cancelLink,
     // Text columns: Tabulator's, guessed from the cells. See typeChanged.
     sorter: typeOf(field) ? typedSorter : undefined,
@@ -1249,8 +1415,12 @@ function renameColumn(field, name) {
   const col = table.getColumn(field)
   if (!col || name === titles.get(field)) return
   const names = csvFields().map((f) => titles.get(f))
-  renameFormulaRefs(new Map([[titles.get(field), name]]), names)
-  retitle(titles.get(field), name)
+  const was = titles.get(field)
+  renameFormulaRefs(new Map([[was, name]]), names)
+  // Lookups and rollups here name their link column; the base's links and other tables' lookups follow too.
+  for (const def of formulaDefs) if (def.kind && def.link === was) def.link = name
+  props.links?.renamed(was, name)
+  retitle(was, name)
   titles.set(field, name)
   retitleHeader(field)
   // A column the user sized keeps its width.
@@ -1264,6 +1434,7 @@ function renameColumn(field, name) {
 
 /** Insert column left or right: an empty Text column next to this one, one step ⌘Z undoes (see columnAdd). */
 async function insertColumn(col, before) {
+  if (before && linked() && col.getField() === csvFields()[0]) return emit('note', FIRST_STAYS)
   const field = addTitle('')
   const at = col.getField()
   await addAt(field, null, at, before)
@@ -1279,6 +1450,7 @@ async function insertColumn(col, before) {
  */
 async function deleteColumn(col, record = true, keepRefs = false) {
   const field = col.getField()
+  if (record && linked() && field === csvFields()[0]) return emit('note', FIRST_STAYS)
   if (!isFormula(field)) {
     const texts = formulaDefs.map((d) => [d, d.formula])
     const out = await removeColumn(field)
@@ -1446,7 +1618,8 @@ async function refreshFormulas() {
   if (!formulaLib || t !== table || !ready) return
   const { fields, names } = refFields()
   for (const f of formulas.values()) {
-    f.compiled = formulaLib.compile(f.def.formula, names)
+    f.compiled = f.def.kind ? compileLinked(f.def, names) : formulaLib.compile(f.def.formula, names)
+    f.format = f.def.kind ? props.links?.formatOf(f.def) ?? null : null
     f.inputs = (f.compiled.refs ?? []).map((i) => fields[i])
   }
   orderFormulas()
@@ -1491,7 +1664,7 @@ function recompute(some = null) {
     for (const [field, f] of list) {
       const value = f.compiled.error ?? f.compiled.evaluate(inputsOf(f.inputs, data))
       res[field] = value
-      const text = showResult(value, f.def.format)
+      const text = showResult(value, f.format ?? f.def.format)
       if (value instanceof Error && !f.problems.has(text)) f.problems.set(text, value.message)
       if (data[field] === text) continue
       changed = true
@@ -1582,7 +1755,8 @@ async function saveNewFormula({ name, entry }) {
   if (!table || !d) return
   const fields = fieldsInOrder()
   const anchor = fields.indexOf(d.anchor)
-  const field = await addFormulaAt({ name, formula: entry.formula, format: entry.format, after: null }, anchor < 0 ? fields.length : anchor + 1)
+  const def = entry.type === 'formula' ? { name, formula: entry.formula, format: entry.format, after: null } : linkedDef(name, entry)
+  const field = await addFormulaAt(def, anchor < 0 ? fields.length : anchor + 1)
   table.modules.history.action('formulaAdd', table.getColumn(field)._column, { field })
   // Its cells have values from the start, so refreshFormulas sizes it to them (and its name), not NEW_WIDTH.
   await refreshFormulas()
@@ -1601,8 +1775,8 @@ async function updateFormula(field, { name, entry }) {
     def.name = name
     retitleHeader(field)
   }
-  def.formula = entry.formula
-  def.format = entry.format
+  if (entry.type === 'formula') Object.assign(def, { kind: undefined, formula: entry.formula, format: entry.format })
+  else Object.assign(def, linkedDef(def.name, entry), { after: def.after })
   await refreshFormulas()
   const col = table.getColumn(field)
   if (col && !col._column.widthFixed) refit(col)
@@ -1638,6 +1812,8 @@ async function takeOutColumn(field) {
     frozen: frozenTo === title,
   }
   if (out.frozen) frozenTo = fields[out.index - 1] ? titles.get(fields[out.index - 1]) : null
+  // A link column leaving takes its pair out of the base (the other column keeps its text); back, it puts it in again.
+  if (out.entry?.type === 'link' && pairOf(field)) out.unpaired = props.links.unpair(title)
   await table.getColumn(field)?.delete()
   titles.delete(field)
   for (const [row] of out.cells) delete row.data[field]
@@ -1647,7 +1823,7 @@ async function takeOutColumn(field) {
 }
 
 /** Put a file column taken out back, or a new one, at index with its cells: for an undo or redo, or a Formula → data. */
-async function putColumn({ field, title, index, entry, cells, width, summary, hidden: wasHidden, dismissed: wasDismissed, frozen }) {
+async function putColumn({ field, title, index, entry, cells, width, summary, hidden: wasHidden, dismissed: wasDismissed, frozen, unpaired = null }) {
   // Without a header row names are places: the columns from here on are a letter further along once it is
   // in, so its settings wait under a name of its own until relabel (columnsChanged) gives it its letter.
   const name = props.doc.header ? title : `\u0000${field}`
@@ -1667,6 +1843,7 @@ async function putColumn({ field, title, index, entry, cells, width, summary, hi
   if (entry && typeOf(field)) typeChanged(field)
   if (entry?.type === 'markdown') loadMarkdownLib()
   columnsChanged()
+  if (unpaired) props.links?.repair(unpaired)
 }
 
 /** Take a file column out (see takeOutColumn) and let everything follow; formulas that use it get #REF!. putColumn undoes it. */
@@ -1697,7 +1874,7 @@ HistoryModule.redoers.columnDelete = async ({ data }) => {
 /** A file column becomes a formula column of the same name, in its place. */
 async function dataToFormula(field, { name, entry }) {
   const data = await takeOutColumn(field)
-  data.def = { name, formula: entry.formula, format: entry.format, after: null }
+  data.def = entry.type === 'formula' ? { name, formula: entry.formula, format: entry.format, after: null } : linkedDef(name, entry)
   data.formulaField = await addFormulaAt(data.def, data.index)
   columnsChanged()
   table.modules.history.action('toFormula', table.getColumn(data.formulaField)._column, data)
@@ -1844,7 +2021,7 @@ function formulaView() {
       return def
     })
   }
-  return formulaDefs.map(({ name, formula, format, after }) => [name, { type: 'formula', formula, format: format ?? null, after }])
+  return formulaDefs.map((def) => [def.name, defEntry(def)])
 }
 
 /** Every column in order, for the Hide columns list. */
@@ -2136,9 +2313,9 @@ function openField(col, entry = undefined) {
 }
 
 /** The dialog for a new formula column right of col (the last column when there is none). */
-function newFormula(col = table.getColumn(fieldsInOrder().at(-1)), name = 'Formula') {
+function newFormula(col = table.getColumn(fieldsInOrder().at(-1)), name = 'Formula', type = 'formula') {
   loadFormulaLib()
-  fieldDialog.value = { field: null, anchor: col?.getField() ?? null, name: freeName(name), entry: types.defaultEntry('formula') }
+  fieldDialog.value = { field: null, anchor: col?.getField() ?? null, name: freeName(name), entry: types.defaultEntry(type) }
 }
 
 /**
@@ -2148,10 +2325,11 @@ function newFormula(col = table.getColumn(fieldsInOrder().at(-1)), name = 'Formu
 async function saveField({ name, entry, edit = null }) {
   const d = fieldDialog.value
   if (!table || !ready || !d) return
-  if (!d.field) return saveNewFormula({ name, entry })
+  if (!d.field) return entry?.type === 'link' ? saveLinkType(null, name, entry) : saveNewFormula({ name, entry })
   const field = d.field
   if (!titles.has(field)) return
-  const toFormula = entry?.type === 'formula'
+  if (!isFormula(field) && (entry?.type === 'link' || isLink(field))) return saveLinkType(field, name, entry)
+  const toFormula = isComputed(entry)
   if (isFormula(field)) {
     if (toFormula) return updateFormula(field, { name, entry })
     return formulaToData(field, { name, entry })
@@ -2353,6 +2531,24 @@ for (const replays of [HistoryModule.undoers, HistoryModule.redoers]) {
     if (!cell.row.cells.includes(cell) || cell.column !== col) action.component = cell.row.getCell(col) || cell
     cellEdit.call(this, action)
   }
+}
+// A step that created rows in another table of the base (keepCreated): its undo takes them out after the step's
+// own cells went back (their links went with them), and its redo makes them again before its cells link them.
+if (!HistoryModule.prototype.undo.linked) {
+  const undoStep = HistoryModule.prototype.undo
+  HistoryModule.prototype.undo = function () {
+    const step = this.history[this.index]
+    const done = undoStep.call(this)
+    if (done && step?.linkRows) step.links.unmake(step.linkRows)
+    return done
+  }
+  const redoStep = HistoryModule.prototype.redo
+  HistoryModule.prototype.redo = function () {
+    const step = this.history[this.index + 1]
+    if (step?.linkRows) step.links.remake(step.linkRows)
+    return redoStep.call(this)
+  }
+  HistoryModule.prototype.undo.linked = true
 }
 // Undoing a row's delete brings it back as a new row; the type changes' cells follow it there.
 const rebindRow = HistoryModule.prototype._rebindRow
@@ -2945,6 +3141,13 @@ function columnMoved(col) {
   const to = fieldsInOrder().indexOf(field)
   // Dropped back where it started.
   if (from === to) return
+  // In a linked table the first file column stays first: a move that changes it goes back.
+  if (!replaying && linked() && csvFields()[0] !== order.find((f) => !isFormula(f))) {
+    replaying = true
+    moveTo(col, from)
+    replaying = false
+    return emit('note', FIRST_STAYS)
+  }
   if (!replaying) table.modules.history.action('columnMove', col._column, { from, to })
   // Moves stay on their side of the freeze line, but the last frozen column may have changed.
   if (frozenTo !== null) {
@@ -3215,6 +3418,8 @@ function clearSelection(quiet = false) {
  * Null when the column refuses it, as its editor does: a value outside the dictionary.
  */
 function pastedText(field, text) {
+  const link = pairOf(field)
+  if (link) return joinLinks(linkParts(link, text))
   const type = typeOf(field)
   if (type) {
     const r = types.normalize(text, type)
@@ -3228,6 +3433,28 @@ function pastedText(field, text) {
   const resolved = parts.map((p) => known.get(chipKey(p)))
   if (resolved.includes(undefined)) return null
   return multi ? joinParts(resolved) : (resolved[0] ?? '')
+}
+
+/**
+ * Pasted text as a link cell's values: one per line, in the other table's spelling where it has the name in another
+ * case. A single line of commas ("Dune, Emma", as a lookup or a chips cell copies) is several values when every part
+ * names a row; else it is one name.
+ */
+function linkParts(link, text) {
+  const ids = new Map(props.links.ids(link.table).map((v) => [chipKey(v), v]))
+  let values = linkValues(text)
+  const parts = values.length === 1 ? chipParts(values[0], true) : []
+  if (parts.length > 1 && parts.every((p) => ids.has(chipKey(p)))) values = parts
+  return [...new Set(values.map((v) => ids.get(chipKey(v)) ?? v))]
+}
+/** Rows a paste of link cells (writes: [{ field, text }]) names that the other tables don't have yet, made now. */
+function makeLinked(writes) {
+  const out = []
+  for (const { field, text } of writes) {
+    const link = pairOf(field)
+    if (link) out.push(...props.links.ensure(link.table, linkValues(text)))
+  }
+  return out
 }
 
 /** Ask about a paste bigger than the table: 'add', 'skip', or null (Escape: no paste). */
@@ -3327,13 +3554,16 @@ async function pasteText(text) {
     }
     // At the end of the file, as + Add row adds them.
     const blanks = blankRows(fresh.length)
+    const created = makeLinked([...writes, ...fresh.flatMap((cells) => Object.entries(cells).map(([field, text]) => ({ field, text })))])
     const freshRows = fresh.length ? (await table.addData(fresh.map((cells, i) => ({ ...blanks[i], ...cells })), false)).map((r) => r._getSelf()) : []
     const changes = writeRows(writes)
     // The rows just added are in the history one step each: they go into the paste's.
     const steps = history.history.filter((a) => !before.has(a))
     history.history = history.history.filter((a) => before.has(a))
     history.index = history.history.length - 1
+    const prior = lastStep()
     recordPaste(table.getColumn(start)._column, changes, steps, added.map((field) => ({ field, out: null })))
+    keepCreated(created, prior)
     if (fresh.length) {
       fitRowHeader()
       resortSoon()
@@ -3360,7 +3590,10 @@ function fill(cells, raw) {
     if (text === null) refused++
     else writes.push({ row: c.row, field, text })
   }
+  const created = makeLinked(writes)
+  const before = lastStep()
   recordPaste(cells[0].column, writeRows(writes))
+  keepCreated(created, before)
   emit('note', `Filled ${cellsText(writes.length)}${refusedNote(refused)}`)
 }
 
@@ -3550,7 +3783,7 @@ function openAddColumn(e) {
 async function addColumnEnd({ name, kind }) {
   adding.value = null
   if (!table || !ready) return
-  if (kind === 'formula') return newFormula(undefined, name)
+  if (kind === 'formula' || types.LINK_TYPES.includes(kind)) return newFormula(undefined, name, kind)
   const field = addTitle(props.doc.header ? name : '')
   const type = types.defaultEntry(kind)
   await addAt(field, type)
@@ -3899,6 +4132,273 @@ HistoryModule.redoers.rowOrder = function (action) {
   reorder(action.data.from.map((was) => rows[was]))
 }
 
+// --- Link fields -------------------------------------------------------------
+//
+// In a base, a link column holds rows of another of its tables by their first-column values, one per line, and
+// that table's paired column holds this one's rows back (linkhub.js keeps the two in step). The base file says
+// which columns are links; each also gets a link entry ({ type: 'link', table, field }) in this file's types, so the
+// table opened alone shows them (read-only). linkApi is how the hub reads and writes this table, quietly: no step
+// in this table's history (the edit that caused it has the step, in the table where it was made).
+
+// Column name → field, read again with each pass over the rows.
+let byName = new Map()
+let idField = null
+const linkApi = {
+  ready: () => !!table && ready,
+  rows() {
+    if (!table || !ready) return []
+    byName = new Map([...titles].map(([f, t]) => [t, f]))
+    idField = csvFields()[0] ?? null
+    return table.rowManager.rows
+  },
+  idOf: (row) => (idField ? String(row.data[idField] ?? '').trim() : ''),
+  /** The column names, in order (the file's and computed ones), for Field settings' lookups elsewhere. */
+  names: () => (table && ready ? fieldsInOrder().map((f) => titles.get(f)) : []),
+  has: (name) => !!table && ready && [...titles.values()].includes(name),
+  text: (row, name) => String(row.data[byName.get(name)] ?? ''),
+  /** A cell's value for a rollup: a typed column's, a formula's number, else a number written plainly. */
+  value(row, name) {
+    const field = byName.get(name)
+    if (isFormula(field)) {
+      const v = results.get(row.data)?.[field]
+      return typeof v === 'number' ? v : null
+    }
+    const text = String(row.data[field] ?? '')
+    const type = typeOf(field)
+    if (type) return types.read(text, type)
+    const v = cellValue(text)
+    return typeof v === 'number' ? v : null
+  },
+  typeOf: (name) => {
+    const field = [...titles].find(([, t]) => t === name)?.[0]
+    return field ? (isFormula(field) ? formulas.get(field).def.format ?? null : typeOf(field)) : null
+  },
+  write(row, name, text) {
+    const field = byName.get(name)
+    const cell = row.cells.find((c) => c.column.getField() === field)
+    if (cell) cell.setValueActual(text)
+    else row.data[field] = text
+    markDirty(row)
+  },
+  /** A row at the end named id (its first column), Auto-numbers numbered on. */
+  add(id) {
+    return quietly(() => table.addRow({ ...blankRow(), [csvFields()[0]]: id }, false))
+  },
+  remove(row) {
+    quietly(() => table.deleteRow(row.getComponent()))
+  },
+  /** After quiet writes: rows measured again, summaries and sort, and the file saves. */
+  done() {
+    if (!table || !ready) return
+    if (props.lines > 1) table.rowManager.normalizeHeight(true)
+    for (const field of fieldsInOrder().filter(isLink)) relayout(field)
+    table.recalc()
+    resortSoon()
+    touch()
+    report()
+    // 'link': the hub wrote here, so the other tables needn't hear of it again.
+    emit('change', 'link')
+  },
+  /** The base's link columns here ([{ field, table, other }]): their entries follow it, and a column it doesn't name stops being one. */
+  setLinks(list) {
+    if (!table || !ready) return
+    let changed = false
+    for (const field of csvFields()) {
+      const title = titles.get(field)
+      const l = list.find((x) => x.field === title)
+      const want = l ? { type: 'link', table: l.table, field: l.other } : null
+      const have = kinds.get(title) ?? null
+      if (want ? JSON.stringify(want) === JSON.stringify(have) : have?.type !== 'link') {
+        if (want) relayout(field)
+        continue
+      }
+      setEntry(field, want)
+      changed = true
+    }
+    if (changed) emitView()
+    else for (const field of fieldsInOrder().filter(isLink)) relayout(field)
+  },
+  /** Lookups and rollups worked out again: the tables they read changed. */
+  recompute() {
+    if (![...formulas.values()].some((f) => f.def.kind)) return
+    clearTimeout(lookupTimer)
+    lookupTimer = setTimeout(() => {
+      if (!table || !ready || !formulaLib) return
+      for (const [field, f] of formulas) if (f.def.kind) f.format = props.links?.formatOf(f.def) ?? null
+      recompute()
+      for (const [field, f] of formulas) if (f.def.kind) relayout(field)
+      touch()
+    })
+  },
+  /** A column of the other table a lookup or rollup here reads was renamed. */
+  renameLookups(link, from, to) {
+    let changed = false
+    for (const f of formulas.values()) if (f.def.kind && f.def.link === link && f.def.field === from) (f.def.field = to), (changed = true)
+    if (changed) emitView()
+  },
+  /** A file column at the end, empty: the paired column a new link makes. Quiet; dropColumn takes it out. */
+  async addColumn(name) {
+    const field = addTitle(name)
+    for (const row of table.rowManager.rows) row.data[field] = ''
+    await table.addColumn(column(field), false, fieldsInOrder().at(-1))
+    columnsChanged()
+    refit(table.getColumn(field))
+    startWide(table.getColumn(field))
+  },
+  async dropColumn(name) {
+    const field = [...titles].find(([, t]) => t === name)?.[0]
+    return field ? removeColumn(field) : null
+  },
+  async putColumn(out) {
+    if (out && !titles.has(out.field)) await putColumn(out)
+  },
+}
+let lookupTimer
+
+/**
+ * What Field settings needs for the Link, Lookup and Rollup types, in a base's CSVY table (else null): the other
+ * CSVY tables and their columns, this table's link columns, and what making the column a link to a table would
+ * create there ({ count, samples }).
+ */
+function linkInfo() {
+  const links = props.links
+  const d = fieldDialog.value
+  if (!links || !d) return null
+  const field = d.field && !isFormula(d.field) ? d.field : null
+  return {
+    me: links.name,
+    tables: links.tables(),
+    columnsOf: (t) => links.columnsOf(t),
+    prepare: (t) => links.prepare(t),
+    links: links.linksOf().map(({ field: f, table: t }) => ({ field: f, table: t })),
+    first: field === csvFields()[0],
+    preview(t) {
+      if (!field) return { count: 0, samples: [] }
+      const multi = isChips(field) && settingsOf(field).multi
+      const have = new Set(links.ids(t))
+      const missing = [...new Set(table.rowManager.rows.flatMap((r) => (multi ? chipParts(String(r.data[field] ?? ''), true) : linkValues(r.data[field]))))].filter((v) => !have.has(v))
+      return { count: missing.length, samples: missing.slice(0, 3) }
+    },
+  }
+}
+
+/** fn, without the steps it leaves in this table's history (a row the hub adds or takes out). */
+function quietly(fn) {
+  const history = table.modules.history
+  const before = new Set(history.history)
+  // Tabulator adds and deletes rows synchronously; only its promise resolves later. An added row is the last.
+  fn()
+  history.history = history.history.filter((a) => before.has(a))
+  history.index = history.history.length - 1
+  return table.rowManager.rows.at(-1)
+}
+
+/**
+ * A lookup's or rollup's compiled form, as formula columns have theirs: refs (the link column's place among
+ * fields) and evaluate([link cell text]), which the base's hub works out. Outside the base there is nothing to read.
+ */
+function compileLinked(def, names) {
+  const at = names.indexOf(def.link)
+  const error = (code, message) => ({ error: new formulaLib.FormulaError(code, message) })
+  if (!props.links) return error('#BASE!', 'A lookup or rollup reads another table of its base: open the base to see it')
+  if (at < 0) return error('#REF!', `No column “${def.link}”`)
+  return {
+    refs: [at],
+    evaluate: ([text]) => {
+      const v = props.links.compute(def, String(text ?? ''))
+      return v && typeof v === 'object' ? new formulaLib.FormulaError(v.error, v.message) : v
+    },
+  }
+}
+
+/**
+ * Field settings' Save for a link column, or one becoming or stopping being one: entry is the column's new type.
+ * Becoming a link to table (entry { type: 'link', table, field: the paired column there }): rows its values name
+ * that table doesn't have are created, the paired column is added there and filled, its cells are written one
+ * value per line, and the base file gets the pair. Stopping: the pair leaves the base file, both columns keep
+ * their text. Either is one step ⌘Z undoes on both tables. field is null for a new column ("+").
+ */
+async function saveLinkType(field, name, entry) {
+  const links = props.links
+  if (!links || !table || !ready) return
+  // The other table's grid, built if it wasn't (a table not linked yet, hidden).
+  if (entry?.type === 'link' && !(await links.prepare(entry.table))) {
+    emit('note', `${entry.table} isn’t open as a table yet: show it once, then try again`)
+    return
+  }
+  let added = false
+  if (!field) {
+    field = addTitle(props.doc.header ? name : '')
+    await addAt(field, null)
+    added = true
+  } else if (props.doc.header) renameColumn(field, name)
+  const title = titles.get(field)
+  const from = kinds.get(title) ?? null
+  // The same link: a rename alone (done above).
+  if (from?.type === 'link' && entry?.type === 'link' && from.table === entry.table && from.field === entry.field) return focusGrid()
+  // The paired column's name, made unique there.
+  if (entry?.type === 'link') {
+    const taken = links.columnsOf(entry.table)
+    let other = entry.field
+    for (let i = 2; taken.includes(other); i++) other = `${entry.field} ${i}`
+    entry = { ...entry, field: other }
+  }
+  const step = { field, from, to: entry, added, changes: [], created: [], pair: null, unpaired: null, other: null }
+  if (from?.type === 'link') step.unpaired = links.unpair(title)
+  if (entry?.type === 'link') {
+    // Each cell's values: a multi-select chips column's parts, else its lines.
+    const multi = isChips(field) && settingsOf(field).multi
+    for (const row of table.rowManager.rows) {
+      const text = String(row.data[field] ?? '')
+      const values = multi ? chipParts(text, true) : linkValues(text)
+      const next = joinLinks(values)
+      if (next !== text) step.changes.push({ row, from: text, to: next })
+    }
+    step.created = links.ensure(entry.table, [...new Set(table.rowManager.rows.flatMap((r) => (multi ? chipParts(String(r.data[field] ?? ''), true) : linkValues(r.data[field]))))])
+    await links.addColumn(entry.table, entry.field)
+    step.other = { table: entry.table, field: entry.field }
+    writeCells(field, step.changes, 'to')
+    setEntry(field, entry)
+    step.pair = links.pair(title, entry.table, entry.field)
+  } else {
+    const { changes } = conversion(field, types.kindOf(entry) ? entry : null)
+    step.changes = changes
+    writeCells(field, changes, 'to')
+    setEntry(field, entry)
+  }
+  table.modules.history.action('linkType', table.getColumn(field)._column, step)
+  emit('change')
+  links.changed()
+  focusGrid()
+}
+HistoryModule.undoers.linkType = async ({ data }) => {
+  const links = props.links
+  if (!table || !titles.has(data.field) || !links) return
+  const title = titles.get(data.field)
+  if (data.pair) links.unpair(title)
+  writeCells(data.field, data.changes, 'from')
+  setEntry(data.field, data.from)
+  if (data.other) data.other.out = await links.dropColumn(data.other.table, data.other.field)
+  links.unmake(data.created)
+  if (data.unpaired) links.repair(data.unpaired)
+  if (data.added) data.out = await removeColumn(data.field)
+  emit('change')
+}
+HistoryModule.redoers.linkType = async ({ data }) => {
+  const links = props.links
+  if (!table || !links) return
+  if (data.added && data.out && !titles.has(data.field)) await putColumn(data.out)
+  if (!titles.has(data.field)) return
+  if (data.unpaired) links.unpair(titles.get(data.field))
+  links.remake(data.created)
+  if (data.other?.out) await links.putColumn(data.other.table, data.other.out)
+  writeCells(data.field, data.changes, 'to')
+  setEntry(data.field, data.to)
+  if (data.pair) links.repair(data.pair)
+  emit('change')
+  links.changed()
+}
+
 // --- Gallery -------------------------------------------------------------
 //
 // App's Gallery tab shows the rows as cards and edits them in a popup; this is
@@ -3913,7 +4413,7 @@ function touch() {
   galleryTimer = setTimeout(() => emit('rows'))
 }
 
-/** How a field is edited: 'formula' and 'autonumber' (never), 'typed', or its type: 'chips', 'markdown', 'url', 'email', 'longtext', 'serverpath' or 'text'. */
+/** How a field is edited: 'formula', 'lookup', 'rollup' and 'autonumber' (never), 'typed', or its type: 'chips', 'link', 'markdown', 'url', 'email', 'longtext', 'serverpath' or 'text'. */
 const kindOf = (field) => (isAuto(field) ? 'autonumber' : typeOf(field) ? 'typed' : typeName(field))
 
 const galleryApi = {
@@ -3930,6 +4430,8 @@ const galleryApi = {
           visible: table.getColumn(field).isVisible(),
           multi: (isChips(field) && settingsOf(field).multi) || (isServerPath(field) && kinds.get(titles.get(field)).multi),
           pick: isServerPath(field) ? kinds.get(titles.get(field)).pick : null,
+          // Written by csvhaus, or (a link column outside its base) not here: shown, never edited.
+          fixed: isFixed(field),
         }))
       : [],
   /** The rows the filters pass, in the order shown (sorted, else file order). */
@@ -3955,9 +4457,11 @@ const galleryApi = {
   sorted: () => sorted,
   /**
    * A cell as the grid shows it: chips, typed text, rendered Markdown, a link, a formula's result, in a
-   * .card-value box marked .cell-invalid with the reason as its title. lines is the room it has.
+   * .card-value box marked .cell-invalid with the reason as its title. lines is the room it has. In a popup
+   * (popup), a multi-select or link field's chips each have a × that takes the value out at once (one ⌘Z), and a
+   * click on a link chip opens its row on top (open-link).
    */
-  value(row, field, lines = Infinity) {
+  value(row, field, lines = Infinity, popup = false) {
     const text = String(row.data[field] ?? '')
     const box = document.createElement('div')
     box.className = 'card-value'
@@ -3966,7 +4470,14 @@ const galleryApi = {
       box.classList.add('cell-invalid')
       box.title = problem
     }
-    const node = valueNode(table, field, text, lines)
+    const editable = popup && !isFixed(field)
+    const without = (parts, join) => (v) => galleryApi.edit(row, field, join(parts(String(row.data[field] ?? '')).filter((x) => x !== v)))
+    let node
+    if (popup && text && isLink(field)) {
+      node = linksNode(field, text, lines, editable ? without(linkValues, joinLinks) : null)
+      node.addEventListener('click', (e) => openLinkChip(e, field, true))
+    } else if (editable && text && multiChips(field)) node = chipsNode(table, field, text, lines, without((t) => chipParts(t, true), joinParts))
+    else node = valueNode(table, field, text, lines)
     if (node) box.append(node)
     else box.textContent = text
     return box
@@ -3977,6 +4488,7 @@ const galleryApi = {
    */
   editor(row, field, { anchor, bounds = null, save, cancel }) {
     const value = String(row.data[field] ?? '')
+    if (pairOf(field)) return chipField(field, { value, anchor, bounds, save, cancel })
     if (value.includes('\n')) return null
     const kind = kindOf(field)
     if (kind === 'typed') return typedField({ value, type: typeOf(field), anchor, bounds, save, cancel })
@@ -4431,6 +4943,7 @@ function build() {
     // Select a column by its header, then drag it.
     movableColumns: true,
   })
+  replaysOf.set(table, replays)
 
   // Rows and columns being deleted: their cells' edits leave the history (see clearComponentHistory).
   table.eventBus.subscribe('row-deleting', (row) => goneRows.add(row))
@@ -4507,6 +5020,8 @@ function build() {
     // Extra chip values cells use go.
     if (pruneExtras() || renamed) emitView()
     if (renamed?.size) emit('renamed', [...renamed])
+    setTimeout(() => loadFieldDialog().catch(() => {}), 1000)
+    emit('built')
   })
   table.on('dataChanged', () => {
     recolorChips()
@@ -4620,6 +5135,8 @@ onMounted(() => {
   document.addEventListener('copy', onCopyEvent, true)
   for (const type of ['pointerdown', 'mousedown', 'touchstart']) host.value.addEventListener(type, onGutterPress, true)
   host.value.addEventListener('click', onGutterClick, true)
+  // A double-click on a link chip in a cell is two clicks on it (its row opens), not an edit under the popup.
+  host.value.addEventListener('dblclick', (e) => e.target.closest?.('.tabulator-cell .link-chip[data-link]') && e.stopPropagation(), true)
   document.addEventListener('pointerdown', clickAway)
   rebuild()
 })
@@ -4635,6 +5152,9 @@ onUnmounted(() => {
   stopShift?.()
   table?.destroy()
 })
+
+// This table's own step replays (see claimReplays), once every one above is set.
+const replays = claimReplays()
 
 defineExpose({
   /** Header (when there is one) and data, in table order, for serializing. Sorting is view-only. */
@@ -4658,6 +5178,8 @@ defineExpose({
   },
   addRow,
   gallery: galleryApi,
+  // For the base's link hub (linkhub.js).
+  link: linkApi,
   toSvg,
   /**
    * The table as shown, as a Markdown table (mdtable.js), for Copy as Markdown: the rows and columns of a
@@ -4726,6 +5248,7 @@ defineExpose({
     :taken="[...titles].filter(([f]) => f !== fieldDialog.field).map(([, t]) => t)"
     :filled="fieldDialog.field && !isFormula(fieldDialog.field) ? table.rowManager.rows.filter((r) => String(r.data[fieldDialog.field] ?? '') !== '').length : 0"
     :private-paths="fieldDialog.field && !isFormula(fieldDialog.field) ? privatePaths(fieldDialog.field).length : 0"
+    :link-info="linkInfo()"
     :preview="previewType"
     :counts="chipCounts"
     :usage="dictionaryUsage"
@@ -4762,6 +5285,7 @@ defineExpose({
     :anchor="adding.anchor"
     :name="adding.name"
     :header="!!doc?.header"
+    :links="!!links"
     @add="addColumnEnd"
     @close="adding = null"
   />

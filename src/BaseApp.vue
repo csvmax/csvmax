@@ -7,14 +7,15 @@ let owner = null
 </script>
 
 <script setup>
-import { ref, computed, watch, watchEffect, onUnmounted, defineAsyncComponent } from 'vue'
+import { ref, shallowRef, computed, watch, watchEffect, onUnmounted, defineAsyncComponent } from 'vue'
 import App from './App.vue'
 import BaseHeader from './components/BaseHeader.vue'
 import OpenDialog from './components/OpenDialog.vue'
 import ServerPathDialog from './components/ServerPathDialog.vue'
 import * as server from './server.js'
 import { theme, toggleTheme } from './theme.js'
-import { readBase, writeBase, renameTable, snapshot, merge, same, copy } from './base.js'
+import { readBase, writeBase, renameTable, renameLinks, snapshot, merge, same, copy } from './base.js'
+import { createHub } from './linkhub.js'
 import { darkBackground, faviconFor } from './base-icons.js'
 import { baseSqlPrompt } from './prompts.js'
 
@@ -159,10 +160,13 @@ async function show(snap) {
   for (const t of tables.value) if (!kept.has(t.id)) await apps.get(t.id)?.leave()
   // A copy: the snapshots stay as they were when the base here changes.
   const { tables: _, ...fields } = copy(snap)
+  renameAttached(list)
   base.value = fields
   tables.value = list
   if (!kept.has(activeId.value)) activeId.value = list[0]?.id ?? null
   if (sqlReport.value?.index >= fields.reports.length) sqlReport.value = null
+  rowStack.value = rowStack.value.filter((l) => kept.has(l.id))
+  hub.relink()
 }
 
 // --- Tables ----------------------------------------------------------------
@@ -183,6 +187,146 @@ async function leaveAll() {
   return true
 }
 
+// --- Links -------------------------------------------------------------------
+// Link fields between the base's CSVY tables (linkhub.js): the base file's links name the pairs of columns, and
+// the hub keeps both sides of each in step as tables change. Each CSVY table's App gets a context (contextOf) for its
+// CsvTable: what it needs of the hub and the base. A table in a pair stays laid out while another one shows
+// (offstage), so its grid is built and the hub can read and write it; the others stay hidden as before.
+const hub = createHub({
+  tables: () => tables.value,
+  links: () => base.value?.links ?? [],
+  open: (name, row, onTop) => openLinked(name, row, onTop),
+})
+const isCsvy = (path) => /\.csvy$/i.test(path)
+// Tables a link is being made to (Field settings): laid out until it is made.
+const wanted = ref(new Set())
+const paired = computed(() => new Set((base.value?.links ?? []).flat().map((s) => s.table)))
+const offstage = (t) => t.id !== activeId.value && isCsvy(t.path) && (paired.value.has(t.name) || wanted.value.has(t.name))
+
+/** Tables renamed in Edit details or elsewhere stay attached to the hub under their new names. */
+function renameAttached(list) {
+  for (const t of tables.value) {
+    const next = list.find((x) => x.id === t.id)
+    if (next && next.name !== t.name) hub.rename(t.name, next.name)
+  }
+}
+
+/** The base's links with fn's change to them, saved. */
+function setLinks(fn) {
+  base.value.links = fn(base.value.links ?? [])
+  hub.relink()
+  saveLive().catch(() => {})
+}
+const sameSide = (a, b) => a.table === b.table && a.field === b.field
+
+const contexts = new Map()
+/** A table's link context (CsvTable's links prop): null for a CSV table, which can't have links. */
+function contextOf(t) {
+  if (!isCsvy(t.path)) return null
+  if (contexts.has(t.id)) return contexts.get(t.id)
+  const id = t.id
+  const name = () => tables.value.find((x) => x.id === id)?.name ?? ''
+  const pairOf = (field) => (base.value.links ?? []).find((p) => p.some((s) => sameSide(s, { table: name(), field })))
+  let waiting = false
+  const c = {
+    get name() {
+      return name()
+    },
+    attach: (api) => hub.attach(name(), api),
+    detach: (api) => hub.detach(name(), api),
+    linksOf: () => hub.linksOf(name()),
+    /** The table's cells changed: the other sides follow, once for a burst (a paste writes cell by cell). */
+    changed() {
+      hub.forget(name())
+      if (waiting) return
+      waiting = true
+      queueMicrotask(() => {
+        waiting = false
+        hub.changed(name())
+      })
+    },
+    ready: (other) => hub.ready(other),
+    exists: (other, value) => hub.exists(other, value),
+    ids: (other) => hub.ids(other),
+    ensure: (other, values) => hub.ensure(other, values),
+    unmake: (created) => hub.unmake(created),
+    remake: (created) => hub.remake(created),
+    compute: (def, text) => hub.compute(name(), def, text),
+    formatOf: (def) => hub.formatOf(name(), def),
+    open: (other, value, onTop) => hub.open(other, value, onTop),
+    /** The base's other CSVY tables, which a link here can name. */
+    tables: () => tables.value.filter((x) => x.id !== id && isCsvy(x.path)).map((x) => x.name),
+    /** A table's column names, once its grid is built (prepare). */
+    columnsOf: (other) => hub.api(other)?.names() ?? [],
+    /** Lay out the table other so its grid builds; resolves to whether it did. */
+    async prepare(other) {
+      if (hub.ready(other)) return true
+      wanted.value = new Set([...wanted.value, other])
+      for (let i = 0; i < 100 && !hub.ready(other); i++) await new Promise((r) => setTimeout(r, 50))
+      return hub.ready(other)
+    },
+    /** A column here renamed: lookups elsewhere that read it follow, and the base's link names it anew if it is one. */
+    renamed(from, to) {
+      const me = name()
+      // Lookups and rollups in the other tables, through their links to this one.
+      for (const [a, b] of base.value.links ?? [])
+        for (const [mine, theirs] of [[a, b], [b, a]])
+          if (theirs.table === me) hub.api(mine.table)?.renameLookups(mine.field, from, to)
+      if (!(base.value.links ?? []).some((p) => p.some((s) => sameSide(s, { table: me, field: from })))) return
+      setLinks((links) => links.map((p) => p.map((s) => (sameSide(s, { table: me, field: from }) ? { ...s, field: to } : s))))
+    },
+    /** The column field here stops being a link: its pair leaves the base, which is returned (for repair). */
+    unpair(field) {
+      const pair = pairOf(field)
+      if (pair) setLinks((links) => links.filter((p) => p !== pair))
+      return pair ? copy(pair) : null
+    },
+    /** A pair put back (an undo). */
+    repair(pair) {
+      if (!pair || (base.value.links ?? []).some((p) => p.some((s) => pair.some((x) => sameSide(s, x))))) return
+      setLinks((links) => [...links, copy(pair)])
+    },
+    /** The column field here becomes a link to other's column otherField: the new pair. */
+    pair(field, other, otherField) {
+      const pair = [{ table: name(), field }, { table: other, field: otherField }]
+      setLinks((links) => [...links.filter((p) => !p.some((s) => pair.some((x) => sameSide(s, x)))), pair])
+      wanted.value.delete(other)
+      return copy(pair)
+    },
+    addColumn: (other, column) => hub.api(other)?.addColumn(column),
+    dropColumn: (other, column) => hub.api(other)?.dropColumn(column) ?? null,
+    putColumn: (other, out) => hub.api(other)?.putColumn(out),
+  }
+  contexts.set(id, c)
+  return c
+}
+
+// --- Stacked popups -------------------------------------------------------------
+// A linked row opened from a popup goes on top of it (Diamant's rowStack): [{ key, id: its table's id, row }]. A
+// table's App shows its own popup (a row opened from its grid or Gallery) under them, and the layers in its table.
+// Shallow: the rows are Tabulator's own, compared by identity.
+const rowStack = shallowRef([])
+let nextLayer = 1
+function openLinked(name, row, onTop) {
+  const t = tables.value.find((x) => x.name === name)
+  if (!t) return
+  const top = rowStack.value.at(-1)
+  if (onTop) {
+    // A link to the row already on top does nothing.
+    if (top ? top.row === row : apps.get(activeId.value)?.topRow() === row) return
+    rowStack.value = [...rowStack.value, { key: nextLayer++, id: t.id, row }]
+  } else {
+    // From a table cell: a fresh stack.
+    rowStack.value = [{ key: nextLayer++, id: t.id, row }]
+  }
+}
+/** Close a layer: Esc or its ×, only the top one; a row deleted in it, or gone. */
+const closeLayer = (key) => (rowStack.value = rowStack.value.filter((l) => l.key !== key))
+const goLayer = (key, row) => (rowStack.value = rowStack.value.map((l) => (l.key === key ? { ...l, row } : l)))
+// A table's layers, each with how many are on it.
+const layersOf = (id) =>
+  rowStack.value.map((l, i) => ({ ...l, depth: rowStack.value.length - 1 - i, stacked: i > 0 || !!apps.get(activeId.value)?.topRow() })).filter((l) => l.id === id)
+
 // --- Edit details ------------------------------------------------------------
 const details = ref(false)
 /**
@@ -199,16 +343,25 @@ async function applyDetails(next) {
     if (!kept.has(t.id) && apps.has(t.id) && !(await apps.get(t.id).leave())) throw new Error(`${t.path} has changes that aren’t saved`)
   const { tables: _, ...fields } = next
   let reports = base.value.reports
+  let links = base.value.links
   for (const t of list) {
     const was = old.get(t.id)?.name
-    if (was && was !== t.name) reports = reports.map((r) => ({ ...r, query: renameTable(r.query, was, t.name) }))
+    if (!was || was === t.name) continue
+    reports = reports.map((r) => ({ ...r, query: renameTable(r.query, was, t.name) }))
+    links = renameLinks(links, was, t.name)
   }
-  const nextBase = { ...base.value, ...fields, reports }
+  // Links to a table taken out of the base go with it.
+  const names = new Set(list.map((t) => t.name))
+  links = links.filter((pair) => pair.every((s) => names.has(s.table)))
+  const nextBase = { ...base.value, ...fields, reports, links }
   const merged = await saveBase(nextBase, list)
   if (merged) return show(merged)
+  renameAttached(list)
   base.value = nextBase
   tables.value = list
   if (!kept.has(activeId.value)) activeId.value = list[0]?.id ?? null
+  rowStack.value = rowStack.value.filter((l) => kept.has(l.id))
+  hub.relink()
 }
 
 // --- SQL reports -------------------------------------------------------------
@@ -348,18 +501,27 @@ watch(tables, (list) => {
     <template v-if="base && tables.length">
       <App
         v-for="t in tables"
-        v-show="t.id === activeId"
+        v-show="t.id === activeId || offstage(t)"
         :key="t.id"
         :ref="(el) => setApp(t.id, el)"
         :table-key="t.path"
         :table-tab="t.id === firstId ? urlView : ''"
+        :table-name="t.name"
         :active="t.id === activeId"
+        :class="{ offstage: offstage(t) }"
+        :offstage="offstage(t)"
+        :links="contextOf(t)"
+        :layers="layersOf(t.id)"
+        :stack-depth="rowStack.length"
         @tab="(view) => (tabs[t.id] = view)"
         @state="(s) => (states[t.id] = s)"
         @moved="(from, to) => onMoved(t.id, to)"
         @edit-base="details = true"
         @open-dialog="openDialog = true"
         @disconnect="disconnect"
+        @close-layer="closeLayer"
+        @go-layer="goLayer"
+        @own-row="rowStack = []"
       >
         <template #header>
           <BaseHeader
@@ -452,7 +614,9 @@ watch(tables, (list) => {
 </template>
 
 <style scoped>
-.base-app { height: 100%; }
+.base-app { position: relative; height: 100%; }
+/* A linked table while another shows: laid out (its grid builds and keeps up), never seen or reached. */
+.base-app > .offstage { position: absolute; inset: 0; z-index: -1; visibility: hidden; pointer-events: none; }
 .shell { display: flex; flex-direction: column; height: 100%; background: var(--bg); }
 header {
   display: flex;

@@ -40,11 +40,20 @@ const props = defineProps({
   // In base mode, whether this table is the one shown: the others don't build their grid or listen for keys.
   active: { type: Boolean, default: true },
   blank: Boolean,
+  // In base mode: the table's name (popup titles), its link context (BaseApp contextOf, null for a CSV table),
+  // whether it is laid out while another shows (offstage: a linked table, whose grid builds so links can reach it),
+  // the base's stacked popups in this table ([{ key, row, depth, stacked }]) and how many popups the base stacks.
+  tableName: { type: String, default: '' },
+  links: { type: Object, default: null },
+  offstage: Boolean,
+  layers: { type: Array, default: () => [] },
+  stackDepth: { type: Number, default: 0 },
 })
 // open-base (key, { create }): open that base (create: a new one, not on the server yet), after this file saved what
 // was waiting. In base mode: tab (the table's view, for the URL), moved (from, to: Rename / Move… or the Gone dialog
-// moved its file), state (saveState), edit-base (Edit details…), open-dialog (Open file) and disconnect.
-const emit = defineEmits(['open-base', 'tab', 'moved', 'state', 'edit-base', 'open-dialog', 'disconnect'])
+// moved its file), state (saveState), edit-base (Edit details…), open-dialog (Open file) and disconnect; for the
+// base's stacked popups, close-layer (key), go-layer (key, row) and own-row (a row opened here: a new stack).
+const emit = defineEmits(['open-base', 'tab', 'moved', 'state', 'edit-base', 'open-dialog', 'disconnect', 'close-layer', 'go-layer', 'own-row'])
 const inBase = !!props.tableKey
 // Where toolbar items that don't fit go ("⋯ More"): one per table in base mode.
 const overflowId = inBase ? `toolbar-overflow-${Math.random().toString(36).slice(2, 8)}` : 'toolbar-overflow'
@@ -362,7 +371,9 @@ function onText(value) {
 // Table edits go the other way: the text is rewritten from the table, never re-parsed.
 let tableTimer
 let tablePending = false
-function onTableChange() {
+function onTableChange(kind) {
+  // The base's other tables follow a change here, unless it was them writing here (a link's other side).
+  if (kind !== 'link') props.links?.changed()
   edited.value = true
   changed()
   tablePending = true
@@ -486,10 +497,19 @@ function deleteRow(row) {
 // The open row is gone (an undo took an added one away, another file opened): close it.
 watch([galleryTick, doc], () => {
   if (openRow.value && !table.value?.gallery.has(openRow.value)) openRow.value = null
+  for (const l of props.layers) if (!table.value?.gallery.has(l.row)) emit('close-layer', l.key)
 })
+// A row opened from this table's grid starts a new stack of popups.
+watch(openRow, (row) => row && emit('own-row'))
+// The rows the base's stacked popups here step through: the table's, as it shows them.
+const layerRows = computed(() => (galleryTick.value, props.layers.length && table.value ? table.value.gallery.rows() : []))
+/** The popup this table shows itself under the base's stacked ones: its row, or null. */
+const topRow = () => openRow.value ?? galleryView.value?.openRow() ?? null
 // ⌘Z and ⌘Y (or ⇧⌘Z) undo and redo while the popup has the keys, outside its text boxes, as in the table.
 function onRowUndoKey(e) {
-  if (!openRow.value || !props.active || !(e.metaKey || e.ctrlKey) || e.altKey || e.defaultPrevented) return
+  // The top popup's table: a stacked one here, or this table's own with none on it.
+  const top = props.layers.some((l) => !l.depth) || (openRow.value && props.active && !props.stackDepth)
+  if (!top || !(e.metaKey || e.ctrlKey) || e.altKey || e.defaultPrevented) return
   if (e.target.closest?.('input, textarea, select, [contenteditable], .tabulator')) return
   const k = e.key.toLowerCase()
   const api = table.value.gallery
@@ -941,6 +961,8 @@ let remote = null
 let baseline = null
 // While a file loads, the view it brings in isn't a change.
 let settling = false
+// In a base, the table's link API while it is attached to the base's link hub (see onBuilt).
+let attached = null
 // While the open file is moved or deleted from here, its absence isn't news.
 let relocating = false
 let lastMeta = ''
@@ -1100,6 +1122,7 @@ function lose(movedTo, edited) {
 async function applyServer(key, content, entry, { keepTab = false, tab: asked = null } = {}) {
   clearTimeout(saveTimer)
   settling = true
+  detachLinks()
   pendingKey.value = ''
   serverKey.value = key
   missing.value = false
@@ -1120,6 +1143,7 @@ async function applyServer(key, content, entry, { keepTab = false, tab: asked = 
   settling = false
   saveState.value = entry ? 'saved' : 'new'
   saveError.value = ''
+  onBuilt()
 }
 
 /** Back to a local file: nothing saves to the server any more, and the URL is the root again. */
@@ -1486,7 +1510,25 @@ defineExpose({
     return sqlSource()
   },
   sqlColumns: () => (serverKey.value ? sqlColumns() : []),
+  topRow,
 })
+
+// --- Links (base mode) ---------------------------------------------------------
+// The table's grid joins the base's link hub once built (and again when built anew: the file read again), and
+// leaves it when this table closes.
+// Not while the file loads (settling): what the hub wrote into it then would be taken for the file as loaded, and
+// never saved.
+function onBuilt() {
+  if (!props.links || !table.value || settling || !table.value.link.ready()) return
+  attached = table.value.link
+  props.links.attach(attached)
+}
+function detachLinks() {
+  if (attached) props.links?.detach(attached)
+  attached = null
+}
+onUnmounted(detachLinks)
+const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
 </script>
 
 <template>
@@ -1780,7 +1822,8 @@ defineExpose({
           :doc="doc"
           :filter="filter"
           :rules="rules"
-          :active="tab !== 'text' && active"
+          :active="tab !== 'text' && (active || offstage)"
+          :links="links"
           :scale="tableZoom"
           :lines="lines"
           :saved="savedView.columns"
@@ -1795,6 +1838,8 @@ defineExpose({
           @note="showGridNote"
           @filter="addCellFilters"
           @open="(row) => (openRow = row)"
+          @open-link="openLink"
+          @built="onBuilt"
         />
         <CardPopup
           v-if="openRow && table && active"
@@ -1804,6 +1849,8 @@ defineExpose({
           :tick="galleryTick"
           :settings="cardSettings"
           :display="popupDisplay"
+          :context="inBase ? tableName : ''"
+          :depth="stackDepth"
           noun="row"
           @customize="setCard"
           @display="setPopupDisplay"
@@ -1811,6 +1858,28 @@ defineExpose({
           @delete="deleteRow"
           @close="closeRow"
         />
+        <!-- The base's stacked popups in this table: linked rows opened from a popup. -->
+        <template v-if="table">
+          <CardPopup
+            v-for="l in layers"
+            :key="l.key"
+            :api="table.gallery"
+            :row="l.row"
+            :rows="layerRows"
+            :tick="galleryTick"
+            :settings="cardSettings"
+            :display="popupDisplay"
+            :context="tableName"
+            :depth="l.depth"
+            :stacked="l.stacked"
+            noun="row"
+            @customize="setCard"
+            @display="setPopupDisplay"
+            @go="(row) => emit('go-layer', l.key, row)"
+            @delete="(row) => (emit('close-layer', l.key), table.gallery.delete(row))"
+            @close="emit('close-layer', l.key)"
+          />
+        </template>
         <GalleryView
           v-if="tab === 'gallery' && doc && table && active"
           ref="galleryView"
@@ -1820,6 +1889,8 @@ defineExpose({
           :scale="galleryZoom"
           :width="cardWidth"
           :display="popupDisplay"
+          :context="inBase ? tableName : ''"
+          :depth="stackDepth"
           @customize="setCard"
           @display="setPopupDisplay"
         />

@@ -59,6 +59,13 @@ const props = defineProps({
   // { size: 'small' | 'medium' | 'large', zoom, zooms: the zoom steps }, App's for every file: Customize popup's
   // Size and Zoom ('display' with { size } or { zoom }).
   display: { type: Object, required: true },
+  // In a base, the table the row is in: the title reads "Authors · Terry Pratchett".
+  context: { type: String, default: '' },
+  // Popups stacked on this one (a linked row opened from it, BaseApp's rowStack): a covered popup moves up and
+  // shrinks a little per layer, peeking out behind the top one, and takes no clicks or keys.
+  depth: { type: Number, default: 0 },
+  // Opened on top of another popup.
+  stacked: Boolean,
 })
 const emit = defineEmits(['go', 'delete', 'close', 'customize', 'display'])
 
@@ -80,7 +87,7 @@ const fields = computed(() => {
     .filter((c) => c !== main.value)
     .map((c) => {
       const text = props.api.text(props.row, c.field)
-      return { ...c, text, node: text ? props.api.value(props.row, c.field) : null }
+      return { ...c, text, node: text ? props.api.value(props.row, c.field, Infinity, true) : null }
     })
 })
 watch(
@@ -270,10 +277,11 @@ const vNode = {
 }
 
 /** Typed and chips fields edit in the grid's own editor; others (and text with line breaks) in a text box. */
-// Formula and Auto-number fields only show: csvhaus writes them.
-const fixed = (c) => c.kind === 'formula' || c.kind === 'autonumber'
+// Formula and Auto-number fields only show: csvhaus writes them. So does a link field outside its base (fixed).
+const fixed = (c) => c.kind === 'formula' || c.kind === 'autonumber' || c.fixed
 
-const domEditor = (c) => (c.kind === 'typed' || c.kind === 'chips') && !props.api.text(props.row, c.field).includes('\n')
+// A link field's values are one per line: its picker takes them all.
+const domEditor = (c) => c.kind === 'link' || ((c.kind === 'typed' || c.kind === 'chips') && !props.api.text(props.row, c.field).includes('\n'))
 
 async function startEdit(c, e) {
   if (fixed(c) || editing.value === c.field) return
@@ -384,7 +392,7 @@ function go(step) {
 }
 
 function onKey(e) {
-  if (e.defaultPrevented) return
+  if (e.defaultPrevented || props.depth) return
   if (full.value) {
     if (e.key === 'Escape') {
       e.preventDefault()
@@ -415,6 +423,12 @@ watch(
   }
 )
 
+// Uncovered again (the popup on it closed): the keys come back here.
+watch(
+  () => props.depth,
+  (d) => !d && nextTick(() => dialog.value?.focus({ preventScroll: true }))
+)
+
 // The width changes how a box's text wraps.
 const resized = () => fit()
 onMounted(() => {
@@ -435,19 +449,19 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
 
 <template>
   <Teleport to="body">
-    <div class="card-popup-backdrop" @mousedown.self="close">
+    <div class="card-popup-backdrop" :class="{ stacked, 'in-stack': stacked || depth > 0 }" :inert="depth > 0" @mousedown.self="close">
       <div
         ref="dialog"
         class="card-popup"
         :class="[`size-${display.size}`, { reader: !!main, 'with-image': !main && !!image }]"
-        :style="{ '--pz': display.zoom }"
+        :style="{ '--pz': display.zoom, transform: depth ? `translateY(${-36 * depth}px) scale(${1 - 0.06 * depth})` : '' }"
         role="dialog"
         aria-modal="true"
         :aria-label="heading"
         tabindex="-1"
       >
         <header>
-          <h2>{{ heading }}</h2>
+          <h2><template v-if="context"><span class="context">{{ context }}</span> · </template>{{ heading }}</h2>
           <span class="pos">{{ index >= 0 ? `${(index + 1).toLocaleString()} of ${rows.length.toLocaleString()}` : 'Not shown by the filters' }}</span>
           <button class="nav" :title="`Previous ${noun} (←)`" :aria-label="`Previous ${noun}`" :disabled="index <= 0" @click="go(-1)"><Icon name="chevron-left" /></button>
           <button class="nav" :title="`Next ${noun} (→)`" :aria-label="`Next ${noun}`" :disabled="index < 0 || index >= rows.length - 1" @click="go(1)"><Icon name="chevron-right" /></button>
@@ -685,6 +699,12 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
   padding: 24px;
   background: color-mix(in srgb, var(--bg) 60%, transparent);
 }
+.card-popup-backdrop .card-popup { transition: transform 0.15s ease; transform-origin: top center; }
+/* Popups in a stack line up at the top, so each covered one peeks out above the one on it. */
+.card-popup-backdrop.in-stack { place-items: start center; padding-top: 72px; }
+/* A popup on another one: its lighter backdrop dims the ones under it, a little more per layer (they add up). */
+.card-popup-backdrop.stacked { background: color-mix(in srgb, var(--bg) 35%, transparent); }
+.context { color: var(--muted-2); }
 .card-popup {
   display: flex;
   flex-direction: column;

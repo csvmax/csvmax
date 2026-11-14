@@ -60,3 +60,8 @@ const isList = (value) => !/^[\d\s.,+-]*$/.test(value) && chipParts(value, true)
 
 /** Multi-select fits a column when some of its values are comma-separated lists. */
 export const looksMulti = (values) => values.some(isList)
+
+/** A link cell's values (link fields, linkhub.js): one per line, trimmed, blank lines and repeats left out. */
+export const linkValues = (text) => [...new Set(String(text ?? '').split(/\r?\n/).map((v) => v.trim()).filter(Boolean))]
+/** Link values written back as a cell's text. */
+export const joinLinks = (values) => values.join('\n')

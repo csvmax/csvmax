@@ -5,7 +5,7 @@ import { DEFAULT_ICON, DEFAULT_ICON_COLOR, hexColor } from './base-icons.js'
 import { isTable, pathKey } from './server.js'
 
 // Keys this version reads and writes; any other key in the file is kept as it is when the base is saved.
-const KNOWN = ['name', 'icon', 'iconColor', 'background', 'tables', 'reports']
+const KNOWN = ['name', 'icon', 'iconColor', 'background', 'tables', 'reports', 'links']
 
 /** The name a base file starts with: its file name without .base.yaml. */
 export const nameFromKey = (key) => key.split('/').at(-1).replace(/\.base\.yaml$/i, '')
@@ -57,6 +57,7 @@ export async function readBase(text, key) {
     reports: (Array.isArray(raw.reports) ? raw.reports : [])
       .filter((r) => r && typeof r.query === 'string')
       .map((r) => ({ title: typeof r.title === 'string' ? r.title : '', query: r.query })),
+    links: readLinks(raw.links, tables.map((t) => t.name)),
     rest: Object.fromEntries(Object.entries(raw).filter(([k]) => !KNOWN.includes(k))),
   }
 }
@@ -73,6 +74,7 @@ export const snapshot = (b, tables) =>
     background: b.background ?? null,
     tables: tables.map(({ name, path }) => ({ name, path })),
     reports: b.reports.map(({ title, query }) => ({ title, query })),
+    links: b.links ?? [],
     rest: b.rest,
   })
 export const same = (a, b) => json(a) === json(b)
@@ -94,6 +96,7 @@ export function writeBase(base) {
     ...(base.background ? { background: base.background } : {}),
     tables: base.tables.map(({ name, path }) => ({ name, path })),
     ...(base.reports.length ? { reports: base.reports.map(({ title, query }) => ({ title, query })) } : {}),
+    ...(base.links?.length ? { links: base.links.map(([a, b]) => ({ [a.table]: a.field, [b.table]: b.field })) } : {}),
     ...base.rest,
   })
 }
@@ -107,3 +110,32 @@ export function renameTable(query, from, to) {
   const re = new RegExp(`'(?:[^']|'')*'|--[^\\n]*|/\\*[\\s\\S]*?\\*/|\\[${esc}\\]|\\b(FROM|JOIN)(\\s+)${esc}\\b`, 'gi')
   return query.replace(re, (m, word, gap) => (word ? `${word}${gap}[${to}]` : m.startsWith('[') ? `[${to}]` : m))
 }
+
+/**
+ * The base file's links: each a mapping of two table names to a column of each, the pair of link columns
+ * (Books: Authors, Authors: Books), or a list of two "Table.Column" names ([Books.Authors, Authors.Books]), as
+ * [[{ table, field }, { table, field }]]. One that isn't two different tables with a column name each, or repeats a
+ * column already linked, is left out. names: the base's table names, so a dotted name splits after the table's.
+ */
+function readLinks(list, names) {
+  const dotted = (s) => {
+    if (typeof s !== 'string') return null
+    const t = names.filter((n) => s.startsWith(`${n}.`)).sort((a, b) => b.length - a.length)[0] ?? s.slice(0, Math.max(s.indexOf('.'), 0))
+    return [t, t ? s.slice(t.length + 1) : '']
+  }
+  const out = []
+  const used = new Set()
+  for (const item of Array.isArray(list) ? list : []) {
+    const sides = Array.isArray(item) ? item.map(dotted) : item && typeof item === 'object' ? Object.entries(item) : []
+    if (sides.length !== 2 || sides.some((s) => !s || typeof s[0] !== 'string' || !s[0].trim() || typeof s[1] !== 'string' || !s[1].trim())) continue
+    const pair = sides.map(([table, field]) => ({ table: table.trim(), field: field.trim() }))
+    const ids = pair.map((s) => `${s.table.toLowerCase()}\u0001${s.field}`)
+    if (pair[0].table.toLowerCase() === pair[1].table.toLowerCase() || ids.some((id) => used.has(id))) continue
+    ids.forEach((id) => used.add(id))
+    out.push(pair)
+  }
+  return out
+}
+
+/** Links with a table renamed (Edit details). */
+export const renameLinks = (links, from, to) => links.map((pair) => pair.map((s) => (s.table === from ? { ...s, table: to } : s)))

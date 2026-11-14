@@ -671,6 +671,48 @@ body.row-dragging * {
 }
 .chip-list.wrap .chip { max-width: 100%; }
 
+/* A link cell's chips (linksNode): squarer, and one quiet colour for every value (they name rows, not
+   categories). A click on one opens its row; one naming no row (orphan) is striped and struck through. */
+.chip.link-chip {
+  border-radius: calc(2px * var(--gs, 1));
+  background: #e2e9f6;
+  color: var(--blue);
+}
+.chip.link-chip[data-link] { cursor: pointer; }
+.chip.link-chip[data-link]:hover { background: #d3def2; }
+.chip.link-chip.orphan {
+  background: repeating-linear-gradient(135deg, #eeeae4 0 5px, #e3ded6 5px 10px);
+  color: var(--muted-2);
+  text-decoration: line-through;
+}
+[data-theme='dark'] .chip.link-chip { background: #26324a; color: #a9bfec; }
+[data-theme='dark'] .chip.link-chip[data-link]:hover { background: #2f3d59; }
+[data-theme='dark'] .chip.link-chip.orphan {
+  background: repeating-linear-gradient(135deg, #2c2b29 0 5px, #353331 5px 10px);
+  color: var(--muted-2);
+}
+
+/* A chip's × (chipX): in the card popup, and in the chip editor while a cell is edited. */
+.chip:has(.chip-x) { display: inline-flex; align-items: center; gap: 2px; padding-right: calc(2px * var(--gs, 1)); }
+.chip .chip-x {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.15em;
+  height: 1.15em;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 2px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.55;
+  cursor: pointer;
+}
+.chip .chip-x:hover { opacity: 1; background: color-mix(in srgb, currentColor 16%, transparent); }
+.chip .chip-x svg { width: 0.8em; height: 0.8em; }
+
 /* The chip editor (chipField in CsvTable): the field keeps its chips, with a caret, while the popup is open. */
 .tabulator-row .tabulator-cell .chip-face,
 .chip-face {

@@ -282,6 +282,8 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   - Date & time: **Date**, **Date & time**, **Time**.
   - **Duration**.
   - Computed: **Formula**.
+  - Links (a base's CSVY tables only): **Link**, **Lookup**, **Rollup** (see
+    [Links between tables](#links-between-tables)).
 
   Changing the type is one step ⌘Z undoes (Field settings saves the name and
   the type together). Types are part of the view, follow a column when it is
@@ -897,6 +899,80 @@ listed twice, or not a CSV or CSVY file, is left out. Colours are `#rrggbb`
 (`#rgb` is read too). A table's name can't hold brackets, a backslash, quotes or a backtick, be `data` or
 `file1`, `file2`… (SQL reports use those), or repeat another's in any case;
 a file with such names gets them changed when it is read.
+
+### Links between tables
+
+A base's CSVY tables can link to each other's rows, both ways, as Airtable
+does: linking Dune to Frank Herbert in Books' **Authors** column also puts Dune
+in Frank Herbert's **Books** column in Authors.
+
+- **A row is named by its first column.** A link cell holds the other table's
+  rows by their first-column values, one per line. The first column of a table
+  in a link stays first (it can't be moved, or have a column put left of it).
+- **Making a link**: Field settings → **Link** (in a base's CSVY table) asks
+  for the other table and the name of its column that links back (this
+  table's name to start with). Saving adds that column there, fills it, and
+  writes the pair to the base file. A text column becoming a link has its cells
+  written one value per line (a multi-select Chips column's values too), and
+  values naming no row of the other table are made there as new rows: Field
+  settings says how many first. **+** at the end of the headers offers Link…,
+  Lookup… and Rollup… too. Making a column stop being a link takes the pair out
+  of the base file; both columns keep their text. Each is one ⌘Z, on both
+  tables and the base file.
+- **Editing**: a link cell edits in the chips picker, listing the other table's
+  rows; typing a name it doesn't have offers **Add “X” to Authors**, which makes
+  that row there when the edit saves. Pasting or filling a link cell works the
+  same way. Every change (an edit, a paste, a × on a chip, a row deleted or put
+  back, a first-column value renamed) shows on the other side at once, and both
+  files save. One ⌘Z in the table where it was made undoes it on both sides,
+  rows it made included.
+- **Chips**: link chips are squarer than a Chips column's and all one quiet
+  blue. A value that names no row (a hand edit, or a row deleted while the base
+  wasn't open) is struck through on stripes and links nothing; deleting a row
+  in the base takes its links out of the other table instead. Clicking a link
+  chip opens that row's popup. In the row and Gallery popups and while a cell
+  is edited, link chips and multi-select Chips chips have a × that takes the
+  value out at once (one ⌘Z).
+- **Stacked popups**: a link chip clicked in a popup opens the linked row's
+  popup on top of it; the ones under it move up and shrink a little per layer,
+  dimmed, and take no clicks or keys. Esc or × closes the top one; the one
+  under it shows the change. A popup's title names its table ("Authors · Terry
+  Pratchett"), and each uses its own table's popup settings. A link chip in a
+  table cell starts a new stack.
+- **Lookups and rollups** (Field settings, or **+**): a **Lookup** shows the
+  linked rows' cells in a column of the other table, joined with commas
+  ("Author's country"); a **Rollup** works out **Count**, **Sum**, **Average**,
+  **Min** or **Max** over them, or lists them (**List**). They are worked out,
+  like formula columns, and kept in the CSVY file's view.
+- **The base file is the source of truth.** Each link column also gets a `link`
+  entry in its CSVY file's `types`, so a table opened on its own shows its
+  links as chips, read-only (an edit says to open the base); lookups and
+  rollups show `#BASE!` there. When the two disagree, the base file wins: its
+  links set the entries when the base opens. When the base opens, a pair's two
+  sides are brought together: a link either side has (edited by hand, or saved
+  from elsewhere) goes on both. A table read again from the server while the
+  base is open (changed elsewhere) passes its changes to the other side.
+- Only CSVY tables of the same base link (a plain CSV has no `types` to say
+  so). A table in a link keeps its grid built while another one shows, so the
+  other side can be written at once.
+
+```yaml
+links:                    # pairs of link columns: table name → its column
+  - Books: Authors        # Books' Authors column holds rows of Authors…
+    Authors: Books        # …and Authors' Books column holds rows of Books
+  - [Authors.Country, Countries.Authors]   # read too: "Table.Column" pairs
+```
+
+csvhaus writes each pair as a mapping. A pair naming a table that isn't in
+the base, the same table twice, or a column already in another pair is left
+out. In each CSVY file, the paired column's entry (written by csvhaus):
+
+```yaml
+types:
+  Authors: { type: link, table: Authors, field: Books }   # in books.csvy
+  Author's country: { type: lookup, link: Authors, field: Country, after: Authors }
+  Number of books: { type: rollup, link: Books, field: '', fn: count, after: Books }   # in authors.csvy
+```
 
 ## Your file server
 

@@ -1,6 +1,6 @@
 <script setup>
 import { ref, onMounted, onUnmounted } from 'vue'
-import { TYPES } from '../types.js'
+import { TYPES, LINK_TYPES } from '../types.js'
 import { NO_FILL } from '../pickers.js'
 import { Icon } from '../icons.js'
 
@@ -10,11 +10,15 @@ const props = defineProps({
   // The name it suggests ("Column 5"); without a header row the name is the next letter and can't be changed.
   name: { type: String, required: true },
   header: { type: Boolean, default: true },
+  // A base's CSVY table: Link, Lookup and Rollup are offered too (each opens Field settings).
+  links: Boolean,
 })
 // add: { name, kind }, kind a types.js type name ('formula' opens the Field settings dialog for one).
 const emit = defineEmits(['add', 'close'])
 
-const KINDS = TYPES.map((t) => (t.value === 'formula' ? { ...t, label: 'Formula…' } : t))
+const KINDS = TYPES.filter((t) => props.links || !LINK_TYPES.includes(t.value)).map((t) =>
+  t.value === 'formula' || LINK_TYPES.includes(t.value) ? { ...t, label: `${t.label}…` } : t
+)
 const root = ref(null)
 const input = ref(null)
 const name = ref(props.name)
