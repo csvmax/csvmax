@@ -216,9 +216,11 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   pasted onto several selected cells fills them all. Pasted text is read as
   typed text is: a Number or Date column's in its format (text it can't read
   is kept and flagged), a chips dictionary's in its spelling, and a value
-  outside a closed dictionary is skipped. ⌘X cuts (copy, then clear) and
-  Delete clears. Each paste, fill, cut or clear is one ⌘Z, with the rows and
-  columns it added, and the status bar says what happened ("Pasted 12 cells").
+  outside a closed dictionary is skipped. ⌘X cuts (copy, then clear), and
+  Delete or Backspace (the Mac's delete key) clears, whole columns selected by
+  their headers too; while a cell is edited they delete text. Each paste,
+  fill, cut or clear is one ⌘Z, with the rows and columns it added, and the
+  status bar says what happened ("Pasted 12 cells").
 - **Rows and columns**: right-click a row to insert, add (at the end) or delete rows (or every
   selected or ticked row at once; one ⌘Z brings them all back). A header's
   right-click menu has Edit field…, Hide, Clean up, Freeze, Insert ▸ (Column

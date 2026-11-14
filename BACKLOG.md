@@ -217,15 +217,6 @@ Remove an item when it is fixed; add new ones as they come up.
 
 ## Clipboard and keys
 
-- Owner's request for the next batch: Backspace on selected cells should
-  clear them, as Delete does (and as Diamant and Airtable do). Today only
-  Delete clears (Tabulator's `selectableRangeClearCells`, whose rangeClear
-  keybinding is the Delete key, code 46); on a Mac keyboard the key labelled
-  delete sends Backspace, so there is no clear key at all. Same rules as
-  Delete: one ⌘Z, read-only cells (Auto-number, formulas, links outside the
-  base) refused the same way, not while a cell is being edited, and the
-  Clear cells menu label shows the key that works.
-
 - Copy puts only plain text on the clipboard (no HTML table), so a paste into
   Docs or Word gives tab-separated text, not a table.
 - Paste from the cell menu needs the browser's clipboard permission; where it

@@ -3627,6 +3627,18 @@ function clipKeys(e) {
   copySelection(key === 'x')
 }
 
+/**
+ * Delete or Backspace with whole columns selected: a header click leaves the keys with the header, where Tabulator's
+ * own clearing (see guardClear) doesn't listen. Not in the header's inputs, nor while a cell is edited.
+ */
+function clearKeys(e) {
+  if ((e.key !== 'Delete' && e.key !== 'Backspace') || e.metaKey || e.ctrlKey || e.altKey || !table) return
+  if (!e.target.closest?.('.tabulator-header') || e.target.closest('input, textarea, select, [contenteditable="true"]')) return
+  if (table.modules.edit?.currentCell || !selectedCells()) return
+  e.preventDefault()
+  clearSelection()
+}
+
 /** A menu label with its shortcut on the right. */
 function keyLabel(text, keys) {
   const label = document.createElement('span')
@@ -3648,7 +3660,7 @@ function clipboardItems() {
     { label: keyLabel('Cut', '⌘X'), disabled: !files.length, action: () => copySelection(true) },
     { label: keyLabel('Paste', '⌘V'), disabled: !navigator.clipboard?.readText, action: pasteFromMenu },
     {
-      label: keyLabel('Clear cells', 'Delete'),
+      label: keyLabel('Clear cells', '⌫'),
       disabled: !files.some((c) => String(c.getValue() ?? '') !== ''),
       action: () => clearSelection(),
     },
@@ -4931,7 +4943,7 @@ function build() {
     // Clicking a header selects the column; only its arrow sorts.
     headerSortClickElement: 'icon',
     rowContextMenu: rowMenu,
-    // Spreadsheet behaviour: click selects, Enter or double-click edits, Delete clears.
+    // Spreadsheet behaviour: click selects, Enter or double-click edits, Delete or Backspace clears.
     selectableRange: 1,
     selectableRangeColumns: true,
     selectableRangeRows: true,
@@ -5100,7 +5112,7 @@ function build() {
 }
 
 /**
- * Delete clears the selected cells, as one step (see clearSelection): formula cells keep their results.
+ * Delete and Backspace clear the selected cells, as one step (see clearSelection): formula cells keep their results.
  * Tabulator's ranges' class isn't exported, so this reaches it through the first range.
  */
 function guardClear() {
@@ -5130,6 +5142,7 @@ onMounted(() => {
   host.value.addEventListener('keydown', reselect, true)
   host.value.addEventListener('keydown', editKeys, true)
   host.value.addEventListener('keydown', clipKeys)
+  host.value.addEventListener('keydown', clearKeys)
   host.value.addEventListener('keydown', typeToEdit)
   host.value.addEventListener('paste', onPaste)
   document.addEventListener('copy', onCopyEvent, true)
