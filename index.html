@@ -3,13 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>CSV Haus</title>
-    <link rel="icon" href="/favicon/favicon.ico" sizes="any" />
-    <link rel="icon" type="image/svg+xml" href="/favicon/favicon.svg" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon/favicon-32x32.png" />
-    <link rel="icon" type="image/png" sizes="16x16" href="/favicon/favicon-16x16.png" />
-    <link rel="apple-touch-icon" href="/favicon/apple-touch-icon.png" />
-    <link rel="manifest" href="/favicon/site.webmanifest" />
+    <title>csvmax</title>
+    <link rel="icon" href="%BASE_URL%favicon/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="%BASE_URL%favicon/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="%BASE_URL%favicon/favicon-16x16.png" />
+    <link rel="apple-touch-icon" href="%BASE_URL%favicon/apple-touch-icon.png" />
+    <link rel="manifest" href="%BASE_URL%favicon/site.webmanifest" />
     <!-- Set to the page's background below, and kept so by src/theme.js (the app's theme, or a base's background). -->
     <meta name="theme-color" content="#f4f2ec" />
     <meta name="description" content="A quick CSV viewer and editor — open or paste a file, browse it as a table, edit cells, download it again." />
@@ -17,11 +17,24 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
     <script>
-      // Apply the theme before first paint to avoid a flash: the saved choice,
-      // or the OS preference when nothing (or the old 'auto') is saved.
       (function () {
         try {
-          var pref = localStorage.getItem('csvhaus:theme')
+          // Once, before anything reads them: this browser's settings from before
+          // the rename, csvhaus:* keys, become csvmax:* (a csvmax:* key already
+          // there wins). Only this origin's: storage is per origin.
+          [localStorage, sessionStorage].forEach(function (store) {
+            Object.keys(store).forEach(function (key) {
+              if (key.indexOf('csvhaus:') !== 0) return
+              var to = 'csvmax:' + key.slice('csvhaus:'.length)
+              if (store.getItem(to) === null) store.setItem(to, store.getItem(key))
+              store.removeItem(key)
+            })
+          })
+        } catch (e) {}
+        // Apply the theme before first paint to avoid a flash: the saved choice,
+        // or the OS preference when nothing (or the old 'auto') is saved.
+        try {
+          var pref = localStorage.getItem('csvmax:theme')
           var dark = pref === 'dark' || (pref !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
           document.documentElement.dataset.theme = dark ? 'dark' : 'light'
           document.querySelector('meta[name="theme-color"]').content = dark ? '#161616' : '#f4f2ec'

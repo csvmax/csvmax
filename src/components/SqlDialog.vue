@@ -38,7 +38,7 @@ const emit = defineEmits(['close', 'save'])
 
 const MAX_WIDTH = 320
 // Where the divider between the query and the results sits: the query's share of the space, kept per browser.
-const SPLIT_KEY = 'csvhaus:sql-split'
+const SPLIT_KEY = 'csvmax:sql-split'
 // The report shows Saved this long after the last keystroke in its title or query.
 const SETTLE_MS = 500
 

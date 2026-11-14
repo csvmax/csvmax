@@ -1,10 +1,12 @@
-# csvhaus
+# csvmax
 
 A quick CSV viewer and editor in the browser. Open, drop or paste a file, browse
 it as a table, fix a few cells, and download it again. Nothing is uploaded;
 parsing happens in the page, and the file you were last working on is kept in
 `localStorage` on your own machine. Or connect to your own simple file server
 and work on files there, saved back as you edit.
+
+It runs at [csvmax.com/app](https://csvmax.com/app).
 
 Vue 3, Vite, [Tabulator](https://tabulator.info) for the table,
 [CodeMirror](https://codemirror.net) for the text editor and
@@ -329,7 +331,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   and times in time order, cells that can't be read last), and so do greater
   than, less than and the like in the filter.
 - **Auto-number** columns number the rows: whole numbers (`12`, written as
-  plain digits) that csvhaus writes. Every new row gets the column's largest
+  plain digits) that csvmax writes. Every new row gets the column's largest
   whole number + 1 (1 in an empty column), however it is added: + Add row
   (and Shift for the top), Insert row above / below, rows a paste adds,
   + New card (and Shift), Duplicate card; ⌘Z on the add takes the row and its
@@ -703,7 +705,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   0 (each with `op`, `value` and `join`: `and`, `or`, or `all` for an All of
   the above, and… divider above it, which older versions read as `and`). Values are checked like a saved view: anything it can't use is dropped,
   unknown keys are ignored, and front matter that can't be read, or holds
-  nothing of csvhaus, is ignored with a note while the CSV opens as usual. The
+  nothing of csvmax, is ignored with a note while the CSV opens as usual. The
   CSV text stays the document: the Text tab shows CSV and YAML sub-tabs for a
   CSVY file, the CSV one editable as always, the YAML one read-only and
   following the view as it changes.
@@ -762,8 +764,8 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   your version as a copy (at the old path or another), close it, or, when the
   file was moved from this browser, open it at its new path.
 - **Server files have links**: the page URL holds the open server file's
-  path, `/f/<path>` with each folder and the name URL-encoded (for example
-  `/f/personal/books/books.csvy`), plus `?view=gallery` (or `?view=text`) when
+  path, `/app/f/<path>` with each folder and the name URL-encoded (for example
+  `/app/f/personal/books/books.csvy`), plus `?view=gallery` (or `?view=text`) when
   the file is shown in that tab; Table has none. So each file has a link,
   every browser tab has its own file, and a reload fetches the file again
   instead of keeping a copy in `localStorage` (the 1 MB limit below doesn't
@@ -773,7 +775,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   server says so in the Open file dialog. Opening a file, Save to server…,
   Open the copy, Save mine as a copy, Rename / Move… and switching tabs replace the URL rather
   than adding history entries. A file opened from the dialog opens on the tab
-  it was last viewed in, and the URL says so. The root URL shows the local
+  it was last viewed in, and the URL says so. `/app/` itself shows the local
   file as before; while connected it also opens the Open file dialog. Settings
   such as header row, delimiter, text sizes and the last tab used are shared
   by all tabs, as are recent files and server CSV files' views. While connected the Download menu has **Save to
@@ -795,7 +797,7 @@ Sorting and filtering only change the view: a CSV download writes rows in
 file order; use Current view for the rows as shown. Files over about 1 MB are not saved to `localStorage`, so they are gone
 after a reload.
 
-The view of the open file is kept in `localStorage` under `csvhaus:view` (see
+The view of the open file is kept in `localStorage` under `csvmax:view` (see
 `saveView` in `App.vue`). Anything new kept there per file must also go into
 CSVY: written in `csvy.js` (`toMeta`), read back in `fromMeta` and checked in
 `validView`. Both keep `version: 1`. A column's field type and all its
@@ -845,7 +847,7 @@ CSVY files, its **tables**, to open together. Bases are for server files only.
   and before each save of it. A change made elsewhere (another tab, device or
   person) shows here, and one made here meanwhile is kept with it: each part of
   the file (name, icon, icon color, background, tables, SQL reports, keys
-  csvhaus doesn't know) takes the side that changed it, this page's where both
+  csvmax doesn't know) takes the side that changed it, this page's where both
   did. Nothing asks.
 - **Looks**: the base's background replaces the page's (`--bg`) while it is
   open, and the dark theme's is worked out from it (same hue, darkened and
@@ -874,14 +876,14 @@ CSVY files, its **tables**, to open together. Bases are for server files only.
   SQL reports stay as they were, in its toolbar: they read `data`, not the
   base's tables by name, and a query there naming one (`[Authors]`) says so
   and gives its file's path (`[books/Authors.csvy]`, the saved file).
-- **URL**: `/f/<base path>?table=<table name>`, plus `&view=gallery` or
+- **URL**: `/app/f/<base path>?table=<table name>`, plus `&view=gallery` or
   `&view=text` for that view, for example
-  `/f/watch.base.yaml?table=TV+Shows&view=gallery`; a reload opens that
+  `/app/f/watch.base.yaml?table=TV+Shows&view=gallery`; a reload opens that
   table in that view. Without `table` (or with one the base doesn't have) the
   first table shows.
 - **Close this base** leaves an empty page with the Open file dialog.
 
-The file, in YAML; keys csvhaus doesn't know are kept as they are when it saves
+The file, in YAML; keys csvmax doesn't know are kept as they are when it saves
 the file:
 
 ```yaml
@@ -969,9 +971,9 @@ links:                    # pairs of link columns: table name → its column
   - [Authors.Country, Countries.Authors]   # read too: "Table.Column" pairs
 ```
 
-csvhaus writes each pair as a mapping. A pair naming a table that isn't in
+csvmax writes each pair as a mapping. A pair naming a table that isn't in
 the base, the same table twice, or a column already in another pair is left
-out. In each CSVY file, the paired column's entry (written by csvhaus):
+out. In each CSVY file, the paired column's entry (written by csvmax):
 
 ```yaml
 types:
@@ -982,13 +984,13 @@ types:
 
 ## Your file server
 
-Any server with this API works; the URL is yours, csvhaus never has one built in.
+Any server with this API works; the URL is yours, csvmax never has one built in.
 
 - `GET <url>/` lists the files: `{"count": N, "files": [{"key", "size", "uploaded"}]}`.
 - `GET <url>/<key>` returns a file's contents as they are (404 when missing).
 - `POST <url>/<key>` creates or overwrites a file with the request body and
   returns `{"key", "size", "uploaded"}`. Keys are paths: `a/b/c.csv` needs no
-  folders set up. Last write wins; there is no locking. csvhaus notices
+  folders set up. Last write wins; there is no locking. csvmax notices
   changes from elsewhere by comparing `size` and `uploaded` from `GET /` with
   the ones it last read or got back from its own `POST`, so both must give the
   same values for an unchanged file.
@@ -1009,7 +1011,7 @@ Any server with this API works; the URL is yours, csvhaus never has one built in
   `Access-Control-Allow-Origin` (this site's origin, or `*`),
   `Access-Control-Allow-Headers: Authorization, Content-Type` and
   `Access-Control-Allow-Methods: GET, POST, PATCH, DELETE, OPTIONS`. Without them the
-  connection fails, and csvhaus says it couldn't reach the server or that the
+  connection fails, and csvmax says it couldn't reach the server or that the
   server doesn't allow CORS (the browser doesn't tell which). From the https
   site, the server must be https too (localhost aside).
 
@@ -1025,8 +1027,8 @@ under a folder, their paths there as keys.
 
 ```sh
 npm install
-npm run dev      # http://localhost:5173
-npm run build    # -> dist/
+npm run dev      # http://localhost:5173/app/
+npm run build    # -> dist/app/
 npm run preview  # serve the build
 ```
 
@@ -1040,13 +1042,24 @@ Every push to `main` deploys it (`.github/workflows/deploy.yml`). By hand:
 npm run firebase-deploy
 ```
 
+The app is built with Vite's base `/app/` into `dist/app/`, and the site
+serves `dist`, so every file and page sits under `/app/`: `/app/**` falls back
+to `/app/index.html`, `/` redirects to `/app/`, and old links `/f/<path>` to
+`/app/f/<path>` (query kept). No URL in the app names a host, so it works the
+same at csv-max.web.app/app and csvmax.com/app, where csvmax.com passes `/app`
+and `/app/*` through to this site.
+
 Every path is served with `Content-Security-Policy: frame-ancestors 'self'`,
 so no other site can frame the app.
+
+Settings this browser kept under the old name's `csvhaus:*` keys (the server
+connection, recent files, views, theme…) move to `csvmax:*` once, on the first
+load after the rename (the script in `index.html`).
 
 ## Project layout
 
 ```
-index.html                  pre-paint theme script, icons, manifest
+index.html                  pre-paint theme script (and the one-time csvhaus:* → csvmax:* key move), icons, manifest
 scripts/mock-server.mjs     a local file server for trying Connect to your server (not part of the build)
 src/
   main.js                   entry

@@ -277,7 +277,7 @@ const vNode = {
 }
 
 /** Typed and chips fields edit in the grid's own editor; others (and text with line breaks) in a text box. */
-// Formula and Auto-number fields only show: csvhaus writes them. So does a link field outside its base (fixed).
+// Formula and Auto-number fields only show: csvmax writes them. So does a link field outside its base (fixed).
 const fixed = (c) => c.kind === 'formula' || c.kind === 'autonumber' || c.fixed
 
 // A link field's values are one per line: its picker takes them all.

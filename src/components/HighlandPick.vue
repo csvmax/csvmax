@@ -4,7 +4,7 @@ import { connection, host } from '../server.js'
 import { theme } from '../theme.js'
 
 // Upload… in the Server path picker: Highland's pick page (<server>/ui/pick/) in a frame, where uploads, folders,
-// image optimization and thumbnails happen (none of that is in csvhaus). They talk only by postMessage, as
+// image optimization and thumbnails happen (none of that is in csvmax). They talk only by postMessage, as
 // Highland's docs.md ("Pick page (for other apps)") says: the page posts ready, this posts init with the token to
 // the server's origin only (never in the URL), and the page answers result, cancel or error. Messages count only
 // from that origin and this frame. Fetched with the first Upload… (PathPicker loads it lazily).
@@ -104,7 +104,7 @@ onUnmounted(() => {
   <dialog ref="dialog" class="highland-pick" aria-label="Upload or pick on the server" @close="answered || emit('done', null)" @keydown.esc.stop @dragover.prevent @drop.prevent>
     <header>
       <h2>Upload or pick on {{ host }}</h2>
-      <button v-if="back" type="button" class="back" title="CSV Haus’s own picker, with a Path box to type it by hand" @click="goBack">Pick or type a path…</button>
+      <button v-if="back" type="button" class="back" title="csvmax’s own picker, with a Path box to type it by hand" @click="goBack">Pick or type a path…</button>
       <button type="button" class="close" title="Close (Esc)" aria-label="Close" @click="dialog.close()"><span class="x" /></button>
     </header>
     <p v-if="error" class="error" role="alert">

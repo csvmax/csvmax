@@ -18,7 +18,7 @@ const appKey = ref(0)
 function openBase(key, { create = false } = {}) {
   base.value = { key, create }
 }
-/** The base closed: to url ('/' with nothing open, or a file's page, which then opens). */
+/** The base closed: to url (server.homePath, /app/, with nothing open, or a file's page, which then opens). */
 function leaveBase(url, { empty = false } = {}) {
   history.replaceState(history.state, '', url)
   base.value = null

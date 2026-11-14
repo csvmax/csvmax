@@ -68,31 +68,31 @@ const PathPicker = defineAsyncComponent(() => import('./components/PathPicker.vu
 
 // The local file (not one from the server): its text, name, whether it came as CSVY and its view (VIEW_KEY), shared
 // by every browser tab as the one to show at the root URL. A tab with a server file open never writes them: its
-// file is in its URL (/f/<key>, see Server files below).
-const TEXT_KEY = 'csvhaus:text'
-const NAME_KEY = 'csvhaus:name'
-const HEADER_KEY = 'csvhaus:header'
-const DELIMITER_KEY = 'csvhaus:delimiter'
+// file is in its URL (/app/f/<key>, see Server files below).
+const TEXT_KEY = 'csvmax:text'
+const NAME_KEY = 'csvmax:name'
+const HEADER_KEY = 'csvmax:header'
+const DELIMITER_KEY = 'csvmax:delimiter'
 // Text size, one for the table and one for the Gallery; before the Gallery had its own, the table's was both.
-const ZOOM_KEY = 'csvhaus:zoom'
-const GALLERY_ZOOM_KEY = 'csvhaus:gallery-zoom'
+const ZOOM_KEY = 'csvmax:zoom'
+const GALLERY_ZOOM_KEY = 'csvmax:gallery-zoom'
 // The card popup's size (POPUP_SIZES) and zoom (ZOOMS), one for the Gallery's and the table's row popup.
-const POPUP_SIZE_KEY = 'csvhaus:popup-size'
-const POPUP_ZOOM_KEY = 'csvhaus:popup-zoom'
-const LINES_KEY = 'csvhaus:lines'
+const POPUP_SIZE_KEY = 'csvmax:popup-size'
+const POPUP_ZOOM_KEY = 'csvmax:popup-zoom'
+const LINES_KEY = 'csvmax:lines'
 // 'true' while the open file came as CSVY: the Text tab then shows its YAML too.
-const CSVY_KEY = 'csvhaus:csvy'
+const CSVY_KEY = 'csvmax:csvy'
 // How the open file is being looked at: filters, the sort, each column's field type (formula columns too), hidden, sized, frozen and summarized columns, dismissed type suggestions, a dismissed Header row hint, and its SQL reports.
 // Opening another file starts afresh (a CSVY file brings its own); text sizes and row height carry over.
-const VIEW_KEY = 'csvhaus:view'
+const VIEW_KEY = 'csvmax:view'
 // In sessionStorage (this browser tab only): server files created here with New file… and not saved yet, which
 // a reload of their URL opens empty again instead of saying they are missing.
-const NEW_FILES_KEY = 'csvhaus:new-server-files'
+const NEW_FILES_KEY = 'csvmax:new-server-files'
 // The tab last used on any file, in any browser tab: a file with no tab of its own opens on it.
-const TAB_KEY = 'csvhaus:tab'
+const TAB_KEY = 'csvmax:tab'
 const TABS = ['table', 'gallery', 'text']
 // Run SQL's one last query, before SQL reports: moved into the open file's reports on first load, then removed.
-const LEGACY_SQL_KEY = 'csvhaus:sql'
+const LEGACY_SQL_KEY = 'csvmax:sql'
 // Grid zoom steps; 1 is 100%.
 const ZOOMS = [0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2]
 // Row heights: the most lines a cell shows. Past one, long text wraps.
@@ -554,7 +554,7 @@ async function loadText(content, fileName = '', { view: fallback = null, csvy: a
   if (front) {
     try {
       restored = fromMeta(await readYaml(front.yaml))
-      if (!restored) notice = 'Ignored the YAML front matter: it has no csvhaus settings.'
+      if (!restored) notice = 'Ignored the YAML front matter: it has no csvmax settings.'
     } catch {
       notice = 'Ignored the YAML front matter: it could not be read.'
     }
@@ -661,7 +661,7 @@ const DOWNLOADS = [
   {
     id: 'csvy',
     title: 'CSVY',
-    note: 'The full CSV plus every view setting, in YAML front matter. Reopen it in csvhaus to get everything back.',
+    note: 'The full CSV plus every view setting, in YAML front matter. Reopen it in csvmax to get everything back.',
     file: async (base) => ({
       text: await writeCsvy(meta.value, text.value),
       name: `${base}.csvy`,
@@ -913,7 +913,7 @@ function showTab(next) {
 // --- Server files --------------------------------------------------------
 // A file opened from (or saved to) the user's server, see server.js, is saved back as it changes: a CSV file as
 // its text, a CSVY file as front matter and text, so its view saves too. Its text isn't kept in localStorage: the
-// page URL names it (/f/<key>, plus ?view= for the Gallery or Text tab), so each browser tab has its own file and a
+// page URL names it (/app/f/<key>, plus ?view= for the Gallery or Text tab), so each browser tab has its own file and a
 // reload fetches it again. Opening a file or switching tabs replaces the URL; it never adds a history entry.
 // Before each save, and when the page gets the focus back, the server's list says whether its copy changed since
 // this tab loaded or saved it (by size and time, nothing downloaded): with unsaved edits here, autosave stops
@@ -1005,7 +1005,7 @@ const saveLabel = computed(
 watch([serverKey, pendingKey, tab], ([key, pending, t]) => {
   // A base's URL is BaseApp's.
   if (pending || inBase) return
-  const url = key ? `${server.pagePath(key)}${t === 'table' ? '' : `?view=${t}`}` : '/'
+  const url = key ? `${server.pagePath(key)}${t === 'table' ? '' : `?view=${t}`}` : server.homePath
   if (url !== location.pathname + location.search) history.replaceState(history.state, '', url)
 })
 
@@ -1014,7 +1014,7 @@ watch([serverKey, pendingKey, tab], ([key, pending, t]) => {
 if (!inBase)
   watch(
     [serverKey, server.connection],
-    ([key, connected]) => (document.title = connected && key ? `CSV Haus • ${key.split('/').pop()}` : 'CSV Haus'),
+    ([key, connected]) => (document.title = connected && key ? `csvmax • ${key.split('/').pop()}` : 'csvmax'),
     { immediate: true }
   )
 

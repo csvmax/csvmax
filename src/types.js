@@ -15,7 +15,7 @@
 //                involved; time: seconds since midnight
 //   Duration     duration: seconds
 // Auto-number (autonumber) is a Number whose cells are whole numbers written as plain digits (12, -3),
-// each in one row only; csvhaus writes them (the column's largest + 1 for a new row), never typing.
+// each in one row only; csvmax writes them (the column's largest + 1 for a new row), never typing.
 // so a sum, average, minimum or maximum is plain arithmetic, and formatValue()
 // writes the result in the column's format. Within a family a value means the
 // same in every format: switching a column from Percent to Number to Currency

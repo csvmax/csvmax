@@ -4,11 +4,11 @@
 // Authorization: Bearer <token>. See README's Connect to your server section.
 import { ref, shallowRef, computed } from 'vue'
 
-const CONNECTION_KEY = 'csvhaus:server'
+const CONNECTION_KEY = 'csvmax:server'
 // The last server files opened, per server URL: { [url]: key[] }, newest first.
-const RECENT_KEY = 'csvhaus:server-recent'
+const RECENT_KEY = 'csvmax:server-recent'
 // The view of each server CSV file (a CSVY file keeps its own), by URL and key: { [url\nkey]: view }.
-const VIEWS_KEY = 'csvhaus:server-views'
+const VIEWS_KEY = 'csvmax:server-views'
 const RECENT = 5
 const VIEWS = 100
 // The server's limit. It may count a megabyte as a million bytes; then it says so with a 413.
@@ -65,12 +65,15 @@ export class ServerError extends Error {
 
 const encodeKey = (key) => key.split('/').map(encodeURIComponent).join('/')
 
-// The page's own URL for a server file: /f/<key>, each folder and the name encoded. Only the path, never the
+// The app's own URL path, /app/ (Vite's base): the page with no file open. Every page URL is under it, never at the
+// host's root, and names no host: the app runs at csv-max.web.app/app/ and behind csvmax.com/app/ alike.
+export const homePath = import.meta.env.BASE_URL
+// The page's own URL for a server file: /app/f/<key>, each folder and the name encoded. Only the path, never the
 // server's URL or token: a link opens the file on whatever server the browser is connected to.
-export const pagePath = (key) => `/f/${encodeKey(key)}`
+export const pagePath = (key) => `${homePath}f/${encodeKey(key)}`
 /** The key in a page path made by pagePath, or null when the path isn't one. */
 export function keyFromPath(path) {
-  const m = path.match(/^\/f\/(.+)$/)
+  const m = path.startsWith(homePath) && path.slice(homePath.length).match(/^f\/(.+)$/)
   if (!m) return null
   try {
     return m[1].split('/').map(decodeURIComponent).join('/')
@@ -397,7 +400,7 @@ export async function deleteFile(key) {
 
 // Files moved (to: the new key) or deleted (to: null) from this browser, per server URL: { [url]: [from, to][] },
 // newest last. A tab whose file is gone from the server looks here for where it went.
-const MOVES_KEY = 'csvhaus:server-moves'
+const MOVES_KEY = 'csvmax:server-moves'
 const MOVES = 50
 /** What this browser keeps about from goes to to (null: away), and the move is logged. */
 function follow(from, to) {

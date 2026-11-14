@@ -111,7 +111,7 @@ export function examples(names, rows) {
 
 // One database, one table, data, and the server files a query names while it runs. Only SELECTs reach it, so nothing
 // but run() ever changes the tables.
-const db = new alasql.Database('csvhaus')
+const db = new alasql.Database('csvmax')
 db.exec('CREATE TABLE data')
 
 const hasInto = (node) =>

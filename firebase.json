@@ -14,10 +14,14 @@
         ]
       }
     ],
+    "redirects": [
+      { "source": "/", "destination": "/app/", "type": 302 },
+      { "regex": "^/f/(?P<path>.+)$", "destination": "/app/f/:path", "type": 301 }
+    ],
     "rewrites": [
       {
-        "source": "**",
-        "destination": "/index.html"
+        "source": "/app/**",
+        "destination": "/app/index.html"
       }
     ]
   }

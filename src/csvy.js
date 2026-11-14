@@ -1,4 +1,4 @@
-// CSVY: the CSV text after a YAML front matter block holding the view (csvhaus:view in App.vue)
+// CSVY: the CSV text after a YAML front matter block holding the view (csvmax:view in App.vue)
 // and the settings that go with it. The YAML library is only fetched when one is read or written.
 
 // `---`, the YAML, `---`, each on a line of its own, at the very start.
@@ -73,7 +73,7 @@ const KEYS = Object.keys(toMeta({}, { delimiter: ',' }))
 
 /**
  * Back from front matter to { view, settings } in the shapes toMeta takes, unchecked: App checks
- * them as it checks a stored view. null when there is nothing of csvhaus in it.
+ * them as it checks a stored view. null when there is nothing of csvmax in it.
  */
 export function fromMeta(m) {
   if (!isMap(m) || !KEYS.some((k) => k !== 'version' && k in m)) return null

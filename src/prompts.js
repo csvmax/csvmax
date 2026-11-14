@@ -47,7 +47,7 @@ export function formulaPrompt(columns, samples = true) {
     const as = c.formula ? null : IN_FORMULA[kindOf(c.type)]
     return `- ${braced(c.name)}: ${kind(c)}${as ? ` (in formulas: ${as})` : ''}${samples ? sampleText(c) : ''}`
   })
-  return `Write a formula for a formula column in csvhaus, a CSV editor. The formula is worked out once per row, from that row's cells, like a spreadsheet formula filled down a column.
+  return `Write a formula for a formula column in csvmax, a CSV editor. The formula is worked out once per row, from that row's cells, like a spreadsheet formula filled down a column.
 
 How formulas work:
 - They are Jexl expressions with Excel-style functions from Formula.js, in any case: IF, AND, OR, ROUND, SUM, CONCAT, LEFT, LEN, UPPER, TEXT, YEAR, MONTH, DATE, TODAY, DATEDIF and the rest of Excel's.
@@ -110,7 +110,7 @@ export function sqlPrompt(columns, samples = true, files = null) {
   const fileList = files
     ? `\n\nFiles on the server:\n${files.slice(0, FILE_COUNT).map((f) => `- [${f}]`).join('\n') || '- (none)'}${files.length > FILE_COUNT ? `\n- …and ${files.length - FILE_COUNT} more` : ''}`
     : ''
-  return `Write an SQL query for csvhaus, a CSV editor that runs it in the browser with AlaSQL (https://alasql.org).
+  return `Write an SQL query for csvmax, a CSV editor that runs it in the browser with AlaSQL (https://alasql.org).
 
 How queries work:
 ${tables}
@@ -130,7 +130,7 @@ export function baseSqlPrompt(tables, samples = true) {
   const list = tables
     .map((t) => `Table ${bracketed(t.name)}:\n${columnList(t.columns, samples).join('\n') || '- (no columns)'}`)
     .join('\n\n')
-  return `Write an SQL query for csvhaus, a CSV editor that runs it in the browser with AlaSQL (https://alasql.org).
+  return `Write an SQL query for csvmax, a CSV editor that runs it in the browser with AlaSQL (https://alasql.org).
 
 How queries work:
 - The tables are the base's tables below, each one CSV file, one row per CSV row, in file order. Name a table in square brackets: SELECT * FROM [TV Shows] t JOIN [Movies] m ON t.[Year] = m.[Year]. Table names are case-sensitive. There are no other tables.

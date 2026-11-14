@@ -26,12 +26,12 @@ const BaseDetails = defineAsyncComponent(() => import('./components/BaseDetails.
 // Base mode: the base file baseKey (a *.base.yaml file on the server, see base.js) with every table it lists open
 // at once, one App each, the one picked shown. Each table keeps its own view, undo history and unsaved edits, and
 // saves to its own file as it always does. The base sets the page's background, the browser tab's favicon and title,
-// and the URL: /f/<base>?table=<name>, plus &view=gallery or text. create: a new base, written to the server first.
+// and the URL: /app/f/<base>?table=<name>, plus &view=gallery or text. create: a new base, written to the server first.
 const props = defineProps({
   baseKey: { type: String, required: true },
   create: Boolean,
 })
-// open-base (key, { create }): another base; leave (url, { empty }): back to one file, at url ('/' with empty for
+// open-base (key, { create }): another base; leave (url, { empty }): back to one file, at url (server.homePath with empty for
 // nothing open and the Open file dialog up).
 const emit = defineEmits(['open-base', 'leave'])
 
@@ -407,12 +407,12 @@ async function openOtherBase(key, create = false) {
   if (await leaveAll()) emit('open-base', key, { create })
 }
 async function closeBase() {
-  if (await leaveAll()) emit('leave', '/', { empty: true })
+  if (await leaveAll()) emit('leave', server.homePath, { empty: true })
 }
 async function disconnect() {
   if (!(await leaveAll())) return
   server.disconnect()
-  emit('leave', '/')
+  emit('leave', server.homePath)
 }
 
 // The header's events, the same in every table's App and in the page without one.
@@ -440,7 +440,7 @@ watchEffect(() => {
   if (url !== location.pathname + location.search) history.replaceState(history.state, '', url)
 })
 watchEffect(() => {
-  document.title = base.value ? `CSV Haus • ${base.value.name}${active.value ? ` · ${active.value.name}` : ''}` : 'CSV Haus'
+  document.title = base.value ? `csvmax • ${base.value.name}${active.value ? ` · ${active.value.name}` : ''}` : 'csvmax'
 })
 
 // The favicon: the base's icon on its color, in place of the app's own icons, which come back when it closes.
@@ -556,7 +556,7 @@ watch(tables, (list) => {
             <div class="actions">
               <button class="primary" @click="load">Try again</button>
               <button @click="openDialog = true">Open another base or file…</button>
-              <button @click="emit('leave', '/', { empty: true })">Close</button>
+              <button @click="emit('leave', server.homePath, { empty: true })">Close</button>
             </div>
           </template>
           <template v-else>

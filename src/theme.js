@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 
-const KEY = 'csvhaus:theme'
+const KEY = 'csvmax:theme'
 
 // A saved 'light' or 'dark' wins. Without one (new users, or the old 'auto'),
 // the OS preference picks the theme once at start; later OS changes don't

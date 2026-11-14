@@ -289,7 +289,7 @@ const pairOf = (field) => (props.links && isLink(field) ? props.links.linksOf().
 /** Whether the table is in a link pair: its first column names its rows there, so it stays first. */
 const linked = () => !!props.links?.linksOf().length
 const FIRST_STAYS = 'The first column names this table’s rows for its links, so it stays first'
-/** Columns whose cells csvhaus writes and nobody edits: formula results and Auto-numbers. */
+/** Columns whose cells csvmax writes and nobody edits: formula results and Auto-numbers. */
 const isFixed = (field) => isFormula(field) || isAuto(field) || (isLink(field) && !pairOf(field))
 /** A chips column's settings, { multi, open, extra } or { multi, open: false, dictionary }, with oneColor when on. */
 const settingsOf = (field) => (isChips(field) ? kinds.get(titles.get(field)) : CHIP_DEFAULTS)
@@ -1263,7 +1263,7 @@ function column(field) {
               : lineEditor
       return editor(cell, onRendered, success, cancel)
     },
-    // Auto-numbers are written by csvhaus only (see Auto-number); a link column only in its base.
+    // Auto-numbers are written by csvmax only (see Auto-number); a link column only in its base.
     editable: () => {
       if (isLink(field) && !pairOf(field)) emit('note', `${titles.get(field)} links to rows of ${kinds.get(titles.get(field)).table}: open the base to edit it`)
       return !isFixed(field)
@@ -2209,7 +2209,7 @@ function loadMarkdownLib() {
 
 // --- Auto-number -----------------------------------------------------------
 //
-// An Auto-number column (types.js autonumber) holds whole numbers, one per row, that csvhaus writes: a
+// An Auto-number column (types.js autonumber) holds whole numbers, one per row, that csvmax writes: a
 // new row gets the column's largest + 1, or 1 when it has none, whichever way it is added (blankRows).
 // No counter is kept, so deleting the row with the largest or undoing an add hands its number out again.
 // Its cells are never edited (isFixed): to change them, make it a Number column again. Giving a column
@@ -4442,7 +4442,7 @@ const galleryApi = {
           visible: table.getColumn(field).isVisible(),
           multi: (isChips(field) && settingsOf(field).multi) || (isServerPath(field) && kinds.get(titles.get(field)).multi),
           pick: isServerPath(field) ? kinds.get(titles.get(field)).pick : null,
-          // Written by csvhaus, or (a link column outside its base) not here: shown, never edited.
+          // Written by csvmax, or (a link column outside its base) not here: shown, never edited.
           fixed: isFixed(field),
         }))
       : [],

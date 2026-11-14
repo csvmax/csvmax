@@ -111,7 +111,7 @@ export function searchIcons(query, limit = 160) {
 }
 
 // --- Colors ---------------------------------------------------------------
-// The pickers' palettes (light-mode values); any other #rrggbb can be typed. The icon's are CSV Haus's own ink,
+// The pickers' palettes (light-mode values); any other #rrggbb can be typed. The icon's are csvmax's own ink,
 // red, blue and yellow first; the background's are pale tints, with the app's own as the default.
 export const ICON_COLORS = [
   { name: 'Ink', hex: '#141414' },
@@ -184,7 +184,7 @@ const luminance = (hex) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
-/** The icon's own color on a tile: dark on a light tile, CSV Haus yellow on a near-black one, else white. */
+/** The icon's own color on a tile: dark on a light tile, csvmax yellow on a near-black one, else white. */
 export function inkOn(tile) {
   if (luminance(tile) > 0.5) return '#141414'
   const [, s, l] = toHsl(tile)

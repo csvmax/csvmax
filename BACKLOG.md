@@ -79,10 +79,10 @@ Remove an item when it is fixed; add new ones as they come up.
 - Edits made in the second before closing the page are lost if you leave
   anyway; the page only warns, it can't save while closing.
 - Rename, move and delete are for one file at a time: folders can't be
-  renamed or deleted from csvhaus (Highland can, with a trailing `/`), and a
+  renamed or deleted from csvmax (Highland can, with a trailing `/`), and a
   move keeps the file's format.
 - Another tab learns where its file went only when it was moved from the same
-  browser (`csvhaus:server-moves`, the last 50); moved from another device,
+  browser (`csvmax:server-moves`, the last 50); moved from another device,
   the tab only knows it is gone and offers to save it as a copy. The same
   goes for views of server CSV files: they follow a move only in the browser
   that made it.
@@ -144,13 +144,11 @@ Remove an item when it is fixed; add new ones as they come up.
   once it fails to load. ⌘Z after converting a column puts the paths back but
   leaves the links on in Highland (by design; turn them off there).
 - Upload… shows only when the server answers `GET /?whoami` as Highland
-  does, and frames `<server>/ui/pick/`, which only allows the two production
-  origins and `http://localhost:5173`: a dev server on another port, or a
-  preview channel, gets a frame the browser refuses (the modal says the page
-  didn't answer after 20 seconds). The app now deploys only to
-  csv-max.web.app: if Highland's list still names the old csvhaus.naivebias.com
-  origins, Upload… fails there the same way until it is added (and csvmax.com
-  later).
+  does, and frames `<server>/ui/pick/`, which only allows the production
+  origins (Highland's list: https://csv-max.web.app and https://csvmax.com) and
+  `http://localhost:5173`: a dev server on another port, or a preview
+  channel, gets a frame the browser refuses (the modal says the page didn't
+  answer after 20 seconds).
 - Customize cards keeps the order of the fields that are shown; hidden ones go
   back to table order, and a column added later isn't on cards until checked.
 - An edit in the popup doesn't re-run filters (as in the table): a card that
@@ -298,7 +296,7 @@ Remove an item when it is fixed; add new ones as they come up.
   repeats included.
 - The base file is written in `Table: Column` pairs; one written as
   `[Table.Column, Table.Column]` is read, and rewritten as pairs the next time
-  csvhaus saves the base.
+  csvmax saves the base.
 - Field settings is fetched with the first table's grid, not with the page
   (it left the first download for links' panels): on a slow connection the
   first double-click on a header may wait for it.
