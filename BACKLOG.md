@@ -225,6 +225,15 @@ Remove an item when it is fixed; add new ones as they come up.
 
 ## Bases
 
+- Bug reported by the owner, for the next batch: after switching tables in a
+  base, scrolling the table leaves a large blank gap. The header stays at the
+  top, the body is empty for most of the view, and rows (14–17 of an Authors
+  table) are drawn only at the bottom. Likely Tabulator's virtual renderer
+  keeping heights or offsets measured while the table was hidden offstage
+  (tables in a link are kept built while hidden, e33076c); a redraw when the
+  table is shown may be the fix. Find the real cause. Check tables with and
+  without links, at each row height, in the Table and Gallery tabs.
+
 - The base file merges a change made elsewhere by its top-level parts (name,
   icon, icon colour, background, tables, reports, unknown keys): two changes to
   the same part (two tables lists, two reports lists) aren't combined, this
