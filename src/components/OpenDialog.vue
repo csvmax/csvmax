@@ -245,7 +245,7 @@ button { border: none; background: transparent; color: var(--ink); font: inherit
 .acts .del:hover, .acts .del:focus-visible { color: var(--red); }
 @media (hover: none) { .acts { display: flex; } }
 .open-mark { flex: none; padding: 0 6px; border: 1px solid var(--line); color: var(--muted-2); font-size: 11px; }
-/* File and folder icons (icons.js), centred on the name's line by the row's align-items. */
+/* File and folder icons (icons.js), centered on the name's line by the row's align-items. */
 .kind { font-size: 16px; color: var(--muted-2); }
 .kind.folder { color: var(--ink); }
 .kind.folder :deep(path) { fill: var(--yellow); }

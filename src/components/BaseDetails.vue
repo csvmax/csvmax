@@ -10,7 +10,7 @@ import { tableNameProblem, nameFromPath } from '../base.js'
 import { writeCsvy } from '../csvy.js'
 
 // Edit details…: everything in the base file. Its name, icon (a suggested one, or any Lucide icon found by search),
-// the icon's colour and the page's background (a palette, or any #rrggbb; the dark theme's are worked out), and its
+// the icon's color and the page's background (a palette, or any #rrggbb; the dark theme's are worked out), and its
 // tables: each a name and a CSV or CSVY file on the server, added and changed with the path picker or created here
 // (New table…), reordered and taken out. Save writes the base file (action) and closes; what goes wrong shows here.
 const props = defineProps({
@@ -70,7 +70,7 @@ function onBgHex(value) {
   const h = hexColor(value)
   if (h) background.value = h
 }
-// The previews' page colours: the app's own when the base has none.
+// The previews' page colors: the app's own when the base has none.
 const lightBg = computed(() => background.value ?? '#f4f2ec')
 const darkBg = computed(() => (background.value ? darkBackground(background.value) : '#161616'))
 
@@ -112,8 +112,8 @@ async function submit() {
     known = isIcon(icon.value)
   }
   if (!known) return (error.value = `There is no Lucide icon called “${icon.value}”. Pick one from the list.`)
-  if (!hexColor(iconHex.value)) return (error.value = 'The icon colour has to be a hex colour, like #1f49a6.')
-  if (bgHex.value.trim() && !hexColor(bgHex.value)) return (error.value = 'The background has to be a hex colour, like #e2ecf5, or empty.')
+  if (!hexColor(iconHex.value)) return (error.value = 'The icon color has to be a hex color, like #1f49a6.')
+  if (bgHex.value.trim() && !hexColor(bgHex.value)) return (error.value = 'The background has to be a hex color, like #e2ecf5, or empty.')
   for (const [i, t] of tables.value.entries()) {
     const problem = tableNameProblem(t.name, tables.value.filter((_, j) => j !== i).map((x) => x.name))
     if (problem) return (error.value = problem)
@@ -195,7 +195,7 @@ onMounted(() => dialog.value.showModal())
         </fieldset>
 
         <fieldset class="field">
-          <legend>Icon colour</legend>
+          <legend>Icon color</legend>
           <div class="swatches">
             <button
               v-for="c in ICON_COLORS"
@@ -208,8 +208,8 @@ onMounted(() => dialog.value.showModal())
               :aria-label="c.name"
               @click="setIconColor(c.hex)"
             />
-            <input :value="iconColor" type="color" class="color-input" aria-label="Any icon colour" @input="setIconColor($event.target.value)" />
-            <input :value="iconHex" v-bind="NO_FILL" name="icon-color" class="hex mono" spellcheck="false" aria-label="Icon colour, hex" @input="onIconHex($event.target.value)" />
+            <input :value="iconColor" type="color" class="color-input" aria-label="Any icon color" @input="setIconColor($event.target.value)" />
+            <input :value="iconHex" v-bind="NO_FILL" name="icon-color" class="hex mono" spellcheck="false" aria-label="Icon color, hex" @input="onIconHex($event.target.value)" />
           </div>
         </fieldset>
 
@@ -314,7 +314,7 @@ input:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
 .icon-choice { display: grid; place-items: center; height: 38px; padding: 0; border: 1px solid transparent; background: transparent; color: var(--ink); }
 .icon-choice:hover { background: var(--hover); }
 .icon-choice.on { border-color: var(--edge); background: var(--hover); }
-/* The glyph alone, in the text colour: its tile here is transparent. */
+/* The glyph alone, in the text color: its tile here is transparent. */
 .glyph { font-size: 28px; background: none !important; color: var(--ink) !important; }
 .swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .swatch { width: 26px; height: 26px; padding: 0; border: 1px solid var(--line); }

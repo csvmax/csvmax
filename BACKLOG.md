@@ -43,7 +43,7 @@ Remove an item when it is fixed; add new ones as they come up.
   to narrow"). A multi-select pick adds the value at the end of the cell, not
   in the list's order. A cell's chips in the field are cut off at its edge
   while the list is open (the cell's own width, with the caret). The filter's
-  value suggestions are plain text, not chips, so One colour has nothing to
+  value suggestions are plain text, not chips, so One color has nothing to
   change there.
 - Type suggestions only count cells written exactly in one format; a column
   mixing `2024-03-05` and `05.03.2024` isn't suggested even though applying
@@ -149,7 +149,7 @@ Remove an item when it is fixed; add new ones as they come up.
   preview channel, gets a frame the browser refuses (the modal says the page
   didn't answer after 20 seconds).
 - Customize cards keeps the order of the fields that are shown; hidden ones go
-  back to table order, and a column added later isn't on cards until ticked.
+  back to table order, and a column added later isn't on cards until checked.
 - An edit in the popup doesn't re-run filters (as in the table): a card that
   stops matching stays shown until the filters change.
 - Card field heights: "text that often runs past a line" is guessed from the
@@ -239,7 +239,7 @@ Remove an item when it is fixed; add new ones as they come up.
   file. How Авторы was made CSVY (it was CSV just before) isn't known.
 
 - The base file merges a change made elsewhere by its top-level parts (name,
-  icon, icon colour, background, tables, reports, unknown keys): two changes to
+  icon, icon color, background, tables, reports, unknown keys): two changes to
   the same part (two tables lists, two reports lists) aren't combined, this
   page's wins. A base file deleted elsewhere comes back with the next change
   made here. An open SQL report whose place in the list is gone after a merge
@@ -262,8 +262,8 @@ Remove an item when it is fixed; add new ones as they come up.
 - The Open file dialog reads every base file to show its icon and name (each
   once per page load while its size and time stay the same).
 - The base's background replaces `--bg` and `--hover` only; lines, the table
-  and dialogs keep the app's colours.
-- New table… writes its file as soon as Create table is pressed: cancelling Edit
+  and dialogs keep the app's colors.
+- New table… writes its file as soon as Create table is pressed: canceling Edit
   details afterwards leaves the file on the server, outside the base.
 - Upload… for a base's tables shows every file in Highland's pick page (it has
   no CSV filter); a pick that isn't a CSV or CSVY file is refused afterwards.
@@ -307,7 +307,7 @@ Remove an item when it is fixed; add new ones as they come up.
   same holds for an edit in a row opened in the card popup: ← / → still step
   through it.
 
-- Row ticks reset whenever the table is rebuilt.
+- Checked rows are cleared whenever the table is rebuilt.
 - Hiding or showing a column clears a selection whose first or last cell is in
   a hidden column; a selection made with the pointer is already cleared by the
   press on Hide columns (a keyboard one stays on its cells).

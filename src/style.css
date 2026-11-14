@@ -95,7 +95,7 @@ button, input, textarea, select {
 button { cursor: pointer; }
 textarea:focus, input:focus { outline: none; }
 
-/* Icons from src/icons.js: a 1em box with the SVG centred in it. Centre the
+/* Icons from src/icons.js: a 1em box with the SVG centered in it. Center the
    box itself by making its container flex with align-items: center. */
 .icon {
   display: inline-flex;

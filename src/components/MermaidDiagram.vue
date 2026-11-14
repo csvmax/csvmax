@@ -8,8 +8,8 @@ import { ref, shallowRef, watch, onMounted } from 'vue'
 import { render, PeleError, detectType, registered, load } from 'pele/lazy'
 
 // A ```mermaid block in the rich reader (comark.js), drawn by Pele. Each diagram type is its own chunk,
-// fetched the first time one is drawn. Colours come from the --pele-* variables (ComarkReader's styles),
-// so switching the theme recolours the SVG without drawing it again. It is laid out for the reader's
+// fetched the first time one is drawn. Colors come from the --pele-* variables (ComarkReader's styles),
+// so switching the theme recolors the SVG without drawing it again. It is laid out for the reader's
 // width; one still wider scrolls sideways. One Pele can't read shows its source, with where and why.
 const props = defineProps({ content: { type: String, default: '' } })
 

@@ -40,7 +40,7 @@ function onClick(e) {
 /* Not scoped: the document's elements come from comark.js. Sizes in em follow the text size around. */
 .comark-reader {
   overflow-wrap: break-word;
-  /* Pele draws diagrams in these: switching the theme recolours them without drawing them again. */
+  /* Pele draws diagrams in these: switching the theme recolors them without drawing them again. */
   --pele-bg: #ffffff;
   --pele-fg: #141414;
   --pele-fg-on-light: #141414;
@@ -108,7 +108,7 @@ function onClick(e) {
   line-height: 1.5;
 }
 .comark-reader pre code { padding: 0; background: none; font-size: 0.84em; }
-/* Shiki writes both themes' colours on each token: the dark ones show in the dark theme. */
+/* Shiki writes both themes' colors on each token: the dark ones show in the dark theme. */
 [data-theme='dark'] .comark-reader .shiki span { color: var(--shiki-dark) !important; }
 /* Wide tables, diagrams and formulas scroll sideways inside the reader. */
 .comark-reader table { display: block; width: max-content; max-width: 100%; overflow-x: auto; border-collapse: collapse; }

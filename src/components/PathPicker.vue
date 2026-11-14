@@ -9,13 +9,13 @@ const HighlandPick = defineAsyncComponent(() => import('./HighlandPick.vue'))
 
 // The Server path picker: a cell's path from the server root, picked from the server's files as the Open file
 // dialog shows them (a tree, a search that opens folders with matches), only the kind the column takes (types.js
-// PATH_PICKS), or typed in the Path box. With multi ("Allow multiple") a click ticks a file or unticks it, and the
+// PATH_PICKS), or typed in the Path box. With multi ("Allow multiple") a click checks a file or unchecks it, and the
 // Paths box holds one per line. On a Highland server, Upload… opens its pick page (HighlandPick) to upload or pick
-// there; what comes back fills the cell (added to the ticked ones with multi). With makePublic ("Store public
+// there; what comes back fills the cell (added to the checked ones with multi). With makePublic ("Store public
 // URLs") every path is made public (server.js publicUrl) and its URL written instead; if one can't be, nothing
 // is. Not connected, it offers to connect right here; the Path box works either way. Opened with server.js
 // pickPath; done(text) with the cell's new text, or done(null) for cancel. Fetched with the first use.
-// With uploadFirst ("Open uploader first") on a Highland server, the uploader opens straight away instead, in the
+// With uploadFirst ("Open uploader first") on a Highland server, the uploader opens right away instead, in the
 // Upload folder; its "Pick or type a path" button shows this picker, and closing it cancels the edit.
 const props = defineProps({
   value: { type: String, default: '' },
@@ -45,7 +45,7 @@ const files = ref(null)
 const error = ref('')
 // Why the last Use / Upload wrote nothing.
 const pickError = ref('')
-// Ticked paths (multi), from the Paths box.
+// Checked paths (multi), from the Paths box.
 const ticked = computed(() => new Set(props.multi ? pathValues(path.value) : []))
 // Folders opened by hand: the current path's to start with.
 const current = pathValues(props.value).find((v) => !isUrlValue(v)) ?? ''
@@ -86,7 +86,7 @@ const kindIcon = (r) =>
   : 'file'
 const isMarked = (p) => (props.multi ? ticked.value.has(p) : p === current)
 
-/** A file (or with Folders only, a folder) clicked: picked, or with multi ticked or unticked in the Paths box. */
+/** A file (or with Folders only, a folder) clicked: picked, or with multi checked or unchecked in the Paths box. */
 function choose(p) {
   if (!props.multi) return finish([p])
   const values = pathValues(path.value)
@@ -168,7 +168,7 @@ const uploadFolder = computed(() => {
 })
 /**
  * What Highland's pick page sent back: its paths (from the root, without the leading /), or with makePublic its
- * public URLs; null when it was closed or cancelled, which ends the edit too when the uploader opened first.
+ * public URLs; null when it was closed or canceled, which ends the edit too when the uploader opened first.
  */
 function onPicked(picked) {
   uploading.value = false

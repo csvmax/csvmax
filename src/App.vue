@@ -1280,7 +1280,7 @@ function loadTheirs() {
   conflict.value = null
   pull()
 }
-// Save mine as a copy: the path dialog (the conflict comes back when it is cancelled); the copy then is the file
+// Save mine as a copy: the path dialog (the conflict comes back when it is canceled); the copy then is the file
 // open here, and the server's version stays as it is.
 async function saveFork(key, asCsvy) {
   await saveToServer(key, asCsvy)
@@ -1288,7 +1288,7 @@ async function saveFork(key, asCsvy) {
 }
 
 // The ways out when the file is gone. Open where it went (dropping unsaved edits); save it as a copy, which then is
-// the file open here (the dialog comes back when that is cancelled); or close it.
+// the file open here (the dialog comes back when that is canceled); or close it.
 async function openMoved() {
   const from = serverKey.value
   const to = gone.value.movedTo
@@ -1719,7 +1719,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
                 ✕
               </button>
             </div>
-            <!-- Unticked in the Gallery tab, it goes back to the Table: the menu closes with the tab. -->
+            <!-- Unchecked in the Gallery tab, it goes back to the Table: the menu closes with the tab. -->
             <button
               class="more-item"
               role="menuitemcheckbox"
@@ -2036,7 +2036,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
       @fork="pathDialog = 'gone'"
       @close-file="closeServerFile"
     />
-    <!-- Hidden while Save mine as a copy asks for a name; cancelling that brings it back. -->
+    <!-- Hidden while Save mine as a copy asks for a name; canceling that brings it back. -->
     <ConflictDialog
       v-if="conflict && !pathDialog && active"
       :name="serverKey"

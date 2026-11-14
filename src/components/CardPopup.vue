@@ -685,7 +685,7 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
 
 <style scoped>
 /* Without the row's minmax(0, 1fr), the grid's auto row grew as tall as the popup's whole content, so
-   its height of 100% meant that row, and the popup was centred in it, far down the page. */
+   its height of 100% meant that row, and the popup was centered in it, far down the page. */
 .card-popup-backdrop {
   position: fixed;
   inset: 0;

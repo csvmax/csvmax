@@ -1,7 +1,7 @@
 /**
- * Chips columns: what a cell's chips are, and the colours that common words get.
- * A colour is { hue, sat }: a hue in degrees and a saturation factor (1 for a
- * full colour, near 0 for gray). table.css turns it into a chip in either theme.
+ * Chips columns: what a cell's chips are, and the colors that common words get.
+ * A color is { hue, sat }: a hue in degrees and a saturation factor (1 for a
+ * full color, near 0 for gray). table.css turns it into a chip in either theme.
  */
 
 const GREEN = { hue: 135, sat: 1 }
@@ -14,7 +14,7 @@ const CYAN = { hue: 188, sat: 1 }
 const SLATE = { hue: 215, sat: 0.35 }
 const GRAY = { hue: 40, sat: 0.08 }
 
-/** Every chip's colour in a Chips column with "One colour" on. */
+/** Every chip's color in a Chips column with "One color" on. */
 export const ONE_COLOR = SLATE
 
 // Matched whole, ignoring case and surrounding spaces; comma-separated.
@@ -41,7 +41,7 @@ const groups = [
 ]
 const WORDS = new Map(groups.flatMap(([color, list]) => list.split(', ').map((word) => [word, color])))
 
-/** The fixed colour of a common word (yes, failed, high, in progress…), or undefined. */
+/** The fixed color of a common word (yes, failed, high, in progress…), or undefined. */
 export function wordColor(value) {
   const key = value.trim().toLowerCase()
   // "In-Progress", "on_hold" and "in  progress" are the same words.

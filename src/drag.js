@@ -5,7 +5,7 @@
 // `hold`, once it has been held still that many milliseconds (a long press,
 // for touch on things that also scroll). Then start() runs, move(x, y) on
 // every move, and end(x, y) on release; cancel() runs instead when the drag
-// never started, is cancelled by the browser, or Escape is pressed.
+// never started, is canceled by the browser, or Escape is pressed.
 //
 // For touch, the element that starts the drag needs `touch-action: none` when
 // it should drag at once (a grip); otherwise the browser scrolls and cancels

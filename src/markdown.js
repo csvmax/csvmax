@@ -7,7 +7,7 @@
  *
  * Inline formatting, lists and headings render; heavy blocks become small muted chips that say what is
  * there ([ Table: 3 rows ], [ Diagram ], [ Code: python ], [ Math ], [ Note ], [ Image: alt ],
- * [ Details: summary ]), so a row or card keeps its height. Images are never loaded here. Inline maths and
+ * [ Details: summary ]), so a row or card keeps its height. Images are never loaded here. Inline math and
  * footnote markers stay as written. The full document (comark.js, ComarkReader) is for the card popup and
  * the hover preview.
  */
@@ -16,7 +16,7 @@ import { decode, matchCode, matchDetails, matchImage } from './htmltags.js'
 
 const SAFE = new Set(['http:', 'https:', 'mailto:'])
 
-// $…$ and $$…$$ as Comark reads them: inline maths shows as written (no emphasis taken out of a_1 b_2),
+// $…$ and $$…$$ as Comark reads them: inline math shows as written (no emphasis taken out of a_1 b_2),
 // a block of it as a chip.
 const marked = new Marked({
   gfm: true,

@@ -552,7 +552,7 @@ function drop(d) {
   setTimeout(() => (suppressClick = false))
   const at = order.indexOf(d.row)
   if (rows.value.indexOf(d.row) === at || order.length < 2) return
-  // Next to a neighbour in the new order, so rows the filters hide keep their places.
+  // Next to a neighbor in the new order, so rows the filters hide keep their places.
   props.api.move(d.row, at > 0 ? { row: order[at - 1], after: true } : { row: order[1], after: false })
 }
 

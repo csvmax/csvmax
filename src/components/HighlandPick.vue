@@ -4,11 +4,11 @@ import { connection, host } from '../server.js'
 import { theme } from '../theme.js'
 
 // Upload… in the Server path picker: Highland's pick page (<server>/ui/pick/) in a frame, where uploads, folders,
-// image optimisation and thumbnails happen (none of that is in csvhaus). They talk only by postMessage, as
+// image optimization and thumbnails happen (none of that is in csvhaus). They talk only by postMessage, as
 // Highland's docs.md ("Pick page (for other apps)") says: the page posts ready, this posts init with the token to
 // the server's origin only (never in the URL), and the page answers result, cancel or error. Messages count only
 // from that origin and this frame. Fetched with the first Upload… (PathPicker loads it lazily).
-// done(files): [{ path, publicUrl?, thumbUrl?, renderedUrl? }] picked, or null when cancelled or closed. With back
+// done(files): [{ path, publicUrl?, thumbUrl?, renderedUrl? }] picked, or null when canceled or closed. With back
 // (it opened before the picker: Open uploader first), its "Pick or type a path" button emits back instead. Once the
 // page is ready the frame gets the focus, so ⌘V and Esc reach it; a drop that misses the frame does nothing (the
 // browser would open the file in this tab).

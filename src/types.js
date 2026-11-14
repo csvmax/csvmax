@@ -160,7 +160,7 @@ const strings = (x) => (Array.isArray(x) ? [...new Set(x.filter((v) => typeof v 
  *   longtext, markdown, url, email   { type }
  *   chips     { type, multi, open: true, extra: [values no cell uses yet] }, "Allow new values" on, or
  *             { type, multi, open: false, dictionary: [every allowed value] }; either with oneColor: true when
- *             every chip in the column is one colour (ONE_COLOR in chips.js) rather than one per value
+ *             every chip in the column is one color (ONE_COLOR in chips.js) rather than one per value
  *   serverpath  { type, pick: 'all' | 'images' | 'markdown' | 'folders', multi, public, uploadFolder, uploadFirst }: a path from the server
  *             root; multi: several, one per line; public: picks are made public and cells keep their public URLs;
  *             uploadFolder: where Highland's uploader opens ('' for the cell's or the column's folder); uploadFirst:
@@ -299,7 +299,7 @@ function looseDigits(s, { thousands = '', decimal = '.' }) {
   return Number(`${int}.${frac}`)
 }
 
-/** A sign in front, a leading + or a trailing -, or brackets as accountants write them. */
+/** A sign in front, a leading + or a trailing -, or parentheses as accountants write them. */
 function signed(s, read) {
   let t = s.trim().replace(/\u2212/g, '-')
   let neg = false

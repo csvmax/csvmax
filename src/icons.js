@@ -1,13 +1,13 @@
 import { h } from 'vue'
 
 // Shared inline SVG icons. All are drawn on a 24×24 grid with one stroke
-// weight (2) in currentColor, so they take the text colour in both themes,
+// weight (2) in currentColor, so they take the text color in both themes,
 // and they are 1em square, so they follow the font size (and zoom).
 //
 // Use them as HTML strings (Tabulator menus, formatters) with icon('plus'),
 // or in Vue templates with <Icon name="plus" />. Both give
 // <span class="icon">…</span>; the .icon rule in style.css makes it a 1em
-// flex box with the SVG centred in it. To centre an icon in a row or a
+// flex box with the SVG centered in it. To center an icon in a row or a
 // button, make that container display: flex / inline-flex with
 // align-items: center (don't rely on vertical-align on a text line).
 //

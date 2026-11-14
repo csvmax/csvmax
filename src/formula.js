@@ -165,7 +165,7 @@ const EQUALITY = jexl._grammar.elements['=='].precedence
 for (const op of ['==', '=']) jexl.addBinaryOp(op, EQUALITY, equal)
 for (const op of ['!=', '<>']) jexl.addBinaryOp(op, EQUALITY, (a, b) => !equal(a, b))
 // Jexl only negates number literals; a - with nothing to subtract from is read
-// as this instead (see scan). As in maths, -2 ^ 2 is -4.
+// as this instead (see scan). As in math, -2 ^ 2 is -4.
 jexl.addUnaryOp('~', (a) => -num(a))
 // Excel's text join, between comparison and + -.
 jexl.addBinaryOp('&', (EQUALITY + jexl._grammar.elements['+'].precedence) / 2, (a, b) => {

@@ -110,7 +110,7 @@ const TIP_LIMIT = 2000
 const RICH_TIP_LIMIT = 20000
 // Options a chip editor lists before asking for more letters.
 const SUGGEST_LIMIT = 200
-// Chip colours: common words have their own (see chips.js); other values get
+// Chip colors: common words have their own (see chips.js); other values get
 // one of these hues, picked from a hash of the value so it rarely changes; see
 // chipColors. Red (330–20°) and green (95–165°) are left out, so an arbitrary
 // value never looks like yes/no or pass/fail.
@@ -186,7 +186,7 @@ let frozenTo = null
 let sortBy = null
 // Fields in order as last reported, so a move can tell where its column came from.
 let order = []
-// Field → (value → colour) for chips columns; worked out when first needed
+// Field → (value → color) for chips columns; worked out when first needed
 // and dropped whenever the data changes.
 const chipColorCache = new Map()
 let nextField = 0
@@ -359,9 +359,9 @@ function textEditor(cell, onRendered, success, cancel, multiline = true) {
  * The editor for a chips column: the field keeps showing its chips (with a caret) while a popup under it lists the values it can take (see chipOptions) with their counts, under a filter box that
  * has the keys. A check marks the values the cell holds; a blank first row clears it; with new values
  * allowed, an "Add option" row takes typed text no value matches exactly. Single select saves and closes on
- * the first pick, and Esc cancels. Multi-select ticks and unticks, staying open, and saves what is ticked
+ * the first pick, and Esc cancels. Multi-select checks and unchecks, staying open, and saves what is checked
  * when it closes: Esc there means done. Enter picks the highlighted row, Tab saves and moves on; the field
- * shows each tick at once. Clicking outside closes it as Esc does.
+ * shows each check mark at once. Clicking outside closes it as Esc does.
  * Like pickers.js's typedField it is plain DOM: chipField is the field, with its popup on <body> under
  * anchor (the field by default); the grid's cell editor (chipEditor) and the card popup both mount it.
  * query is text already typed into the filter box, lines how many lines the field's chips have room for.
@@ -378,7 +378,7 @@ function chipField(field, { value, anchor = null, bounds = null, query = '', lin
   const parse = (text) => (link ? linkValues(text) : chipParts(text, multi))
   const join = (list) => (link ? joinLinks(list) : multi ? joinParts(list) : list[0] ?? '')
   const chip = (v) => (link ? linkChip(v, null) : chipNode(v, chipColor(table, field, v)))
-  // The cell's values. A multi-select cell's values no option has (outside the dictionary) are listed to untick.
+  // The cell's values. A multi-select cell's values no option has (outside the dictionary) are listed to uncheck.
   let current = parse(start)
   const has = (list, v) => list.some((x) => chipKey(x) === chipKey(v))
   if (multi) for (const v of current) if (!has(options.map(([o]) => o), v)) options.push([v, 0])
@@ -509,7 +509,7 @@ function chipField(field, { value, anchor = null, bounds = null, query = '', lin
       }
     } else current = has(current, row.value) ? current.filter((v) => chipKey(v) !== chipKey(row.value)) : [...current, row.value]
     showValue()
-    // A pick ends that search; the list is whole again, still on the value just ticked.
+    // A pick ends that search; the list is whole again, still on the value just checked.
     search.value = ''
     render(values.at(-1))
   }
@@ -529,7 +529,7 @@ function chipField(field, { value, anchor = null, bounds = null, query = '', lin
     save(next)
     keepCreated(created, before)
   }
-  // Closing without a pick: multi-select keeps what was ticked, single select had nothing to keep.
+  // Closing without a pick: multi-select keeps what was checked, single select had nothing to keep.
   const dismiss = () => finish(multi)
 
   search.addEventListener('input', () => render())
@@ -709,12 +709,12 @@ function hashColor(value) {
 const hue = (i) => ({ hue: HUES[i], sat: 1 })
 
 /**
- * Colour for each value in a column, as { hue, sat }. Common words have their
+ * Color for each value in a column, as { hue, sat }. Common words have their
  * own (chips.js). For the rest, hashing alone often gives two of a handful of
- * values the same colour, so a value whose colour is taken moves on to a free
- * one: a column's first CHIP_HUES values all differ, and a new value recolours
+ * values the same color, so a value whose color is taken moves on to a free
+ * one: a column's first CHIP_HUES values all differ, and a new value recolors
  * at most the ones it collides with. Dictionary values go first, so their
- * colours don't depend on what the cells hold.
+ * colors don't depend on what the cells hold.
  */
 function chipColors(t, field) {
   let colors = chipColorCache.get(field)
@@ -726,7 +726,7 @@ function chipColors(t, field) {
   for (const value of values) {
     if (colors.has(value) || wordColor(value)) continue
     let i = hashColor(value)
-    // Steps of 4 visit every hue, landing far round the wheel rather than on a look-alike neighbour.
+    // Steps of 4 visit every hue, landing far round the wheel rather than on a look-alike neighbor.
     if (used.size < CHIP_HUES) while (used.has(i)) i = (i + 4) % CHIP_HUES
     used.add(i)
     colors.set(value, hue(i))
@@ -735,11 +735,11 @@ function chipColors(t, field) {
   return colors
 }
 
-/** The colour a value gets in a column: with One colour on, every value the same. */
+/** The color a value gets in a column: with One color on, every value the same. */
 const chipColor = (t, field, value) =>
   settingsOf(field).oneColor ? ONE_COLOR : wordColor(value) ?? chipColors(t, field).get(value) ?? hue(hashColor(value))
 
-/** A value as a coloured chip; with remove, a × that calls remove(value). Built as text: CSV is untrusted. */
+/** A value as a colored chip; with remove, a × that calls remove(value). Built as text: CSV is untrusted. */
 function chipNode(value, color, remove = null) {
   const chip = document.createElement('span')
   chip.className = 'chip'
@@ -785,7 +785,7 @@ function chipsNode(t, field, value, lines = props.lines, remove = null) {
 
 /**
  * A link column's cell: a chip per linked row (a value per line), squarer than a chips column's and all one quiet
- * colour. In its base, a chip naming no row of the other table is an orphan, struck through; a click on a chip
+ * color. In its base, a chip naming no row of the other table is an orphan, struck through; a click on a chip
  * opens its row (open-link). remove gives each a × (see chipX). Built as text: CSV is untrusted.
  */
 function linksNode(field, value, lines = props.lines, remove = null, known = null) {
@@ -830,7 +830,7 @@ function relayout(field) {
   for (const cell of table.getColumn(field)._column.cells) if (cell.loaded && cell.row.type === 'row') cell.layoutElement()
 }
 
-/** Redraw the chips columns' cells after their colours were worked out again. */
+/** Redraw the chips columns' cells after their colors were worked out again. */
 function recolorChips() {
   chipColorCache.clear()
   for (const field of fieldsInOrder().filter(isChips)) relayout(field)
@@ -961,7 +961,7 @@ function openLink(e) {
   // Tabulator calls cellClick again, with no event, when an edit starts from the keyboard.
   const a = e?.target?.closest?.('.cell-link a')
   if (!a) return
-  // A modified click opens it the browser's way (new tab, window), straight away.
+  // A modified click opens it the browser's way (new tab, window), right away.
   if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
   e.preventDefault()
   clearTimeout(linkTimer)
@@ -1149,7 +1149,7 @@ function selectNothing(ranges) {
 
 /**
  * Rows are virtual: one scrolled off keeps its element, classes and all, and is put back as it was.
- * Tabulator redraws the selection's classes only on the rows on screen, and ticks are drawn on the rows
+ * Tabulator redraws the selection's classes only on the rows on screen, and check marks are drawn on the rows
  * they change, so a row coming back could still show an old selection's yellow (and its number's
  * highlight) or a tint it lost. Each row is brought up to date as it comes back into view.
  */
@@ -2116,7 +2116,7 @@ function visibilityChanged() {
 
 // --- Chips -----------------------------------------------------------------
 //
-// A Chips column shows its values as coloured tags. With "Allow new values" on (open) nothing about the
+// A Chips column shows its values as colored tags. With "Allow new values" on (open) nothing about the
 // values cells hold is kept: only extra values no cell uses yet, for the picker; an extra a cell starts
 // using is dropped from the view (pruneExtras). Off, its dictionary is the whole list, and cells outside
 // it are flagged.
@@ -2284,7 +2284,7 @@ function autoConversion(field, to) {
     const text = String(row.data[field] ?? '')
     if (!text.trim()) return empty.push(row)
     const next = types.convert(text, to, from)
-    if (next === null) return problems.push(`Row ${i + 1}: ‘${text.length > 40 ? `${text.slice(0, 39)}…` : text}’ isn’t a whole number`)
+    if (next === null) return problems.push(`Row ${i + 1}: “${text.length > 40 ? `${text.slice(0, 39)}…` : text}” isn’t a whole number`)
     if (next !== text) changes.push({ row, from: text, to: next })
     seen.set(next, [...(seen.get(next) ?? []), i + 1])
   })
@@ -2815,7 +2815,7 @@ function onSummaryClick(e) {
 // One-shot actions from a file column's Clean up menu (cleanup.js), and Remove
 // duplicate rows. Each rewrites the file's cells in every row, filtered out or
 // not, as one step in the history; the CSV follows through toRows. Typed and
-// chip checks, chip colours and formulas follow the new text.
+// chip checks, chip colors and formulas follow the new text.
 
 // Most columns one split may add.
 const SPLIT_LIMIT = 50
@@ -2823,7 +2823,7 @@ const SPLIT_LIMIT = 50
 /** Focus the grid, so ⌘Z reaches it straight after an action; after the dialog that asked for it has closed and put focus back. */
 const focusGrid = () => setTimeout(() => table?.rowManager.element.focus({ preventScroll: true }))
 
-/** After a column's cells were rewritten (or put back): chip colours, and its width fitted to the new text. */
+/** After a column's cells were rewritten (or put back): chip colors, and its width fitted to the new text. */
 function cleaned(field) {
   chipColorCache.delete(field)
   redraw(table.getColumn(field))
@@ -3018,7 +3018,7 @@ function openDedupe() {
 
 /**
  * Give the table this set of rows and redraw. Rows taken out are kept whole
- * (cells, history), so an undo puts the same rows back, ticks aside.
+ * (cells, history), so an undo puts the same rows back, check marks aside.
  */
 function setRows(next) {
   const rm = table.rowManager
@@ -3026,7 +3026,7 @@ function setRows(next) {
   const removed = rm.rows.filter((row) => !kept.has(row))
   for (const row of removed) checked.delete(row)
   if (removed.includes(lastChecked)) lastChecked = null
-  // Their ticks are drawn on them, and they keep their elements for an undo.
+  // Their check marks are drawn on them, and they keep their elements for an undo.
   paintChecked(removed)
   // A selection is kept by position, so it would land on other rows.
   deselect()
@@ -3177,7 +3177,7 @@ function checkLabel(text, on) {
   return label
 }
 
-/** Items with a submenu get a chevron on the right, centred like the rest of the row (Tabulator's own arrow is hidden). */
+/** Items with a submenu get a chevron on the right, centered like the rest of the row (Tabulator's own arrow is hidden). */
 function withArrows(items) {
   return items.map((item) => {
     if (!item.menu) return item
@@ -3233,7 +3233,7 @@ function headerMenu(e, col) {
 // --- Rows ----------------------------------------------------------------
 
 /**
- * The rows a right-click acts on: the ticked ones if it landed on one of them,
+ * The rows a right-click acts on: the checked ones if it landed on one of them,
  * else the selected ones if it landed inside the selection.
  */
 function targetRows(row) {
@@ -3875,15 +3875,15 @@ function addControls() {
   }
 }
 
-// --- Ticking and dragging rows ------------------------------------------
+// --- Checking and dragging rows ------------------------------------------
 //
 // The gutter holds a drag grip, a checkbox, the row number and an icon that
 // opens the row in the card popup (shown on hover). Neither is
 // Tabulator's: selectableRows fights selectableRange, and movableRows makes the
-// whole gutter cell the handle. Ticks are kept here, by Tabulator's internal
+// whole gutter cell the handle. Check marks are kept here, by Tabulator's internal
 // row, and a drag reorders its rows directly; the CSV follows through toRows.
 
-// Ticked rows. Rows are virtual, so a row drawn later reads its tick from here.
+// Checked rows. Rows are virtual, so a row drawn later reads its check mark from here.
 const checked = new Set()
 let lastChecked = null
 // Gutter row element → its row, for the grip and the drop target.
@@ -3922,7 +3922,7 @@ function paintBox(box, on, mixed = false) {
   box.setAttribute('aria-checked', mixed ? 'mixed' : String(on))
 }
 
-/** Draw ticks onto rows already rendered; the others pick theirs up when they are. */
+/** Draw check marks onto rows already rendered; the others pick theirs up when they are. */
 function paintChecked(rows) {
   for (const row of rows) {
     const el = row.getElement()
@@ -3933,7 +3933,7 @@ function paintChecked(rows) {
   syncChecked()
 }
 
-/** The header's box (all, some or none of the shown rows ticked), and every box shown while any is. */
+/** The header's box (all, some or none of the shown rows checked), and every box shown while any is. */
 function syncChecked(shown = table?.rowManager.getRows('active')) {
   if (!table) return
   host.value.classList.toggle('has-checked', checked.size > 0)
@@ -3942,7 +3942,7 @@ function syncChecked(shown = table?.rowManager.getRows('active')) {
   paintBox(selectAll, n > 0 && n === shown.length, n > 0 && n < shown.length)
 }
 
-/** Shift-click ticks or unticks every shown row from the last one clicked to this one, the way this one goes. */
+/** Shift-click checks or unchecks every shown row from the last one clicked to this one, the way this one goes. */
 function toggleRow(row, extend) {
   let rows = [row]
   if (extend && lastChecked && lastChecked !== row) {
@@ -3957,7 +3957,7 @@ function toggleRow(row, extend) {
   paintChecked(rows)
 }
 
-/** Tick every shown row, or, when they all are already, untick everything. */
+/** Check every shown row, or, when they all are already, uncheck everything. */
 function toggleAll() {
   const shown = table.rowManager.getRows('active')
   const all = shown.length > 0 && shown.every((r) => checked.has(r))
@@ -3998,7 +3998,7 @@ function onGutterClick(e) {
 }
 
 /**
- * Dragging a ticked row carries every shown ticked row with it. Nothing moves
+ * Dragging a checked row carries every shown checked row with it. Nothing moves
  * until the pointer has gone a few pixels; src/drag.js does the pointer
  * handling (mouse, pen and touch alike) and the edge scrolling.
  */
@@ -4085,7 +4085,7 @@ function trackDrag() {
   d.line.style.width = `${Math.min(el.offsetWidth, holder.clientWidth)}px`
 }
 
-/** Stop the drag in progress (dropped, cancelled, or the table going away) and clear what it drew. */
+/** Stop the drag in progress (dropped, canceled, or the table going away) and clear what it drew. */
 function endDrag() {
   const d = drag
   if (!d) return
@@ -4758,7 +4758,7 @@ function styleOf(selector) {
 const fontOf = (s) => ({ family: s.fontFamily, size: parseFloat(s.fontSize), weight: s.fontWeight })
 
 /**
- * Chip padding, corners and spacing, and paint(colour) → { fill, ink }, read off
+ * Chip padding, corners and spacing, and paint(color) → { fill, ink }, read off
  * probe chips in the grid so zoom and theme apply.
  */
 function chipLook() {
@@ -4976,14 +4976,14 @@ function build() {
     layout: 'fitData',
     height: '100%',
     placeholder: 'No rows',
-    // Grip, checkbox and number; see Ticking and dragging rows.
+    // Grip, checkbox and number; see Checking and dragging rows.
     rowHeader: {
       formatter: gutterNode,
       titleFormatter: () => {
         selectAll = document.createElement('span')
         selectAll.className = 'row-check'
         selectAll.setAttribute('role', 'checkbox')
-        selectAll.title = 'Tick all rows'
+        selectAll.title = 'Check all rows'
         paintBox(selectAll, false)
         return selectAll
       },
@@ -4997,7 +4997,7 @@ function build() {
       // Blank, but always there: it keeps the summary row up while no column has a summary.
       bottomCalc: () => '',
     },
-    // Rows are drawn as they scroll into view; ticks come from the checked set.
+    // Rows are drawn as they scroll into view; check marks come from the checked set.
     rowFormatter: (row) => row.getElement().classList.toggle('row-checked', checked.has(row._getSelf())),
     columnDefaults: {
       editor: textEditor,
@@ -5008,7 +5008,7 @@ function build() {
     // Clicking a header selects the column; only its arrow sorts.
     headerSortClickElement: 'icon',
     rowContextMenu: rowMenu,
-    // Spreadsheet behaviour: click selects, Enter or double-click edits, Delete or Backspace clears.
+    // Spreadsheet behavior: click selects, Enter or double-click edits, Delete or Backspace clears.
     selectableRange: 1,
     selectableRangeColumns: true,
     selectableRangeRows: true,
@@ -5042,7 +5042,7 @@ function build() {
     if (props.lines > 1) table.rowManager.normalizeHeight(true)
     // Added to the right of a column, Tabulator puts the header between that column and its resize
     // handle, so the new header's left edge had no handle and the old one sat on its right edge,
-    // resizing the neighbour. Each handle goes back right after its own header, as after a move.
+    // resizing the neighbor. Each handle goes back right after its own header, as after a move.
     table.modules.resizeColumns.columnLayoutUpdated(added)
     return added
   }
@@ -5165,7 +5165,7 @@ function build() {
     syncChecked()
   })
   table.on('columnMoved', columnMoved)
-  // Not the gutter's header: it has no title, and a fast double tick lands here too.
+  // Not the gutter's header: it has no title, and a fast double click lands here too.
   table.on('headerDblClick', (e, col) => titles.has(col.getField()) && openField(col))
   // Dragged, or double-clicked on the edge to fit.
   table.on('columnResized', (col) => {

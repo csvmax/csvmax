@@ -1,4 +1,4 @@
-// KaTeX for the card reader's maths (comark.js), fetched with the first document that has some.
+// KaTeX for the card reader's math (comark.js), fetched with the first document that has some.
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
 

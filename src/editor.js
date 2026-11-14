@@ -33,7 +33,7 @@ const phrases = {
 
 const mono = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace"
 
-// Colours come from the app's CSS variables, so a theme switch needs nothing here.
+// Colors come from the app's CSS variables, so a theme switch needs nothing here.
 const theme = EditorView.theme({
   '&': { flex: '1', minHeight: '0', height: '100%', background: 'var(--surface)', color: 'var(--ink)' },
   '&.cm-focused': { outline: 'none' },

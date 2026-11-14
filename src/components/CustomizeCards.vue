@@ -7,7 +7,7 @@ import { ROW_TITLE, canBeMain, canBeImage } from './CardPopup.vue'
 // which fields a card shows and in what order (drag the grips), a Markdown or Long text column (or a Server path
 // one to Markdown files) to show as the main content of an opened card, a URL or Server path column of images as
 // its main image, whether cards show that image on top, or only that image (image-only cards: the title, the fields
-// and the cover don't show on them, so they are greyed). Changes go up by column name, as App keeps them
+// and the cover don't show on them, so they are grayed). Changes go up by column name, as App keeps them
 // ('update' with { fields, cover, only }); the title, main content and main image are the card popup's setting too,
 // one ⌘Z each ('card' with fields, as Customize popup's 'customize': see App's setCard).
 const props = defineProps({
@@ -27,7 +27,7 @@ const byField = computed(() => new Map(props.columns.map((c) => [c.field, c])))
 const label = (c) => c.title || `Column ${props.columns.indexOf(c) + 1}`
 const markdownColumns = computed(() => props.columns.filter(canBeMain))
 const imageColumns = computed(() => props.columns.filter(canBeImage))
-// Image-only cards: what doesn't show on them is greyed. The title still works (the card's hover tip and the
+// Image-only cards: what doesn't show on them is grayed. The title still works (the card's hover tip and the
 // popup's title), so it stays at full strength, marked "shown on hover".
 const only = computed(() => props.settings.only && !!props.settings.image)
 

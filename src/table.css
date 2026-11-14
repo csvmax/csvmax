@@ -152,7 +152,7 @@
 .cell-md.one-line :is(ul, ol, blockquote) { padding-left: 0; border: none; }
 .cell-md.one-line li + li::before { content: ' · '; }
 .cell-md.one-line hr { display: none; }
-/* A table, diagram, code block, maths, alert or image in a cell or card: a muted chip that says what is
+/* A table, diagram, code block, math, alert or image in a cell or card: a muted chip that says what is
    there, on the line's own height (markdown.js). The hover preview and the card popup show it. */
 .md-chip {
   padding: 0 0.35em;
@@ -207,7 +207,7 @@
   padding-left: calc(6px * var(--gs));
 }
 .row-gutter .row-num { margin-left: auto; }
-/* Grip and box show on hover, the box also on a ticked row, or on every row once any is ticked. */
+/* Grip and box show on hover, the box also on a checked row, or on every row once any is checked. */
 .row-gutter .row-grip,
 .row-gutter .row-check,
 .row-gutter .row-open { visibility: hidden; }
@@ -251,7 +251,7 @@
   touch-action: none;
 }
 .row-grip:hover { color: var(--ink); }
-/* Square, like the toolbar's Header row box: filled blue when ticked, a dash when some are. */
+/* Square, like the toolbar's Header row box: filled blue when checked, a dash when some are. */
 .row-check {
   position: relative;
   flex: none;
@@ -289,7 +289,7 @@
 }
 .tabulator .tabulator-header .tabulator-col.row-gutter .row-check { margin-top: 0; }
 
-/* Ticked rows: tinted across, gutter included. */
+/* Checked rows: tinted across, gutter included. */
 .tabulator-row.row-checked,
 .tabulator-row.row-checked .tabulator-cell.row-gutter {
   background: color-mix(in srgb, var(--blue) 9%, var(--surface));
@@ -470,7 +470,7 @@ body.row-dragging * {
   border-right: 1px solid var(--line);
   background: var(--bg);
   color: var(--muted-2);
-  /* The icon's size; flex centres it in the button. */
+  /* The icon's size; flex centers it in the button. */
   font-size: calc(16px * var(--gs));
   display: flex;
   align-items: center;
@@ -641,7 +641,7 @@ body.row-dragging * {
 
 /* --- Chips ------------------------------------------------------------- */
 
-/* A value in a chips column. --hue and --sat (1 for a full colour, near 0 for
+/* A value in a chips column. --hue and --sat (1 for a full color, near 0 for
    gray) are set per value (see chipNode). The box is one line tall so a chips
    row is as high as any other. */
 .chip {
@@ -675,7 +675,7 @@ body.row-dragging * {
 }
 .chip-list.wrap .chip { max-width: 100%; }
 
-/* A link cell's chips (linksNode): squarer, and one quiet colour for every value (they name rows, not
+/* A link cell's chips (linksNode): squarer, and one quiet color for every value (they name rows, not
    categories), and a little bolder than a Chips column's. A click on one opens its row; one naming no row
    (orphan) is striped and struck through. */
 .chip.link-chip {

@@ -1,6 +1,6 @@
 /**
  * The rich reader's Markdown, parsed with Comark (GFM tables, task lists and strikethrough, alerts,
- * footnotes, maths, Mermaid diagrams, highlighted code), for ComarkReader: the card popup (main content
+ * footnotes, math, Mermaid diagrams, highlighted code), for ComarkReader: the card popup (main content
  * and the Markdown fields beside it) and the grid's hover preview. Loaded with the first of those;
  * table cells and gallery cards keep markdown.js.
  *
@@ -12,7 +12,7 @@
  * tags of any raw HTML, and its components syntax (:name, [text]) would take ordinary text apart.
  * What is used: the parse, then the inert pass here, then Comark's security plugin, drawn by toVNodes
  * (as @comark/vue's renderer would, without the Suspense it needs). Shiki, KaTeX and Pele are fetched
- * only for a document that has code with a language, maths or a diagram, and Shiki only with the
+ * only for a document that has code with a language, math or a diagram, and Shiki only with the
  * grammars it uses.
  */
 import { createMarkdownParser, defineComarkPlugin } from 'comark'
@@ -175,7 +175,7 @@ function inertNode(node) {
       Object.assign(out, { href: url, target: '_blank', rel: 'noopener noreferrer' })
     }
   }
-  // A task's box: ticked or not, never changed here (the source is edited).
+  // A task's box: checked or not, never changed here (the source is edited).
   if (tag === 'input') Object.assign(out, { type: 'checkbox', disabled: true, checked: attrs[':checked'] === 'true' })
   if (tag === 'blockquote' && ALERTS[attrs.as]) {
     out.class = `alert alert-${attrs.as}`
@@ -222,7 +222,7 @@ function needs(tree) {
   return found
 }
 
-// Code: Shiki with GitHub's light and dark colours (CSS switches with the theme), with only the grammars
+// Code: Shiki with GitHub's light and dark colors (CSS switches with the theme), with only the grammars
 // used. Not Comark's Shiki plugin: that one always loads its own Markdown grammar, which brings HTML, CSS,
 // JavaScript and YAML with it.
 let highlighter
@@ -294,7 +294,7 @@ const ImageBox = defineComponent({
   },
 })
 
-// Maths and diagrams draw in components of their own, with their library fetched once one is needed.
+// Math and diagrams draw in components of their own, with their library fetched once one is needed.
 let MathBox
 let MermaidBox
 async function mathBox() {

@@ -235,7 +235,7 @@ function calendar(onPick) {
 }
 
 /**
- * Times every half hour, labelled by label(seconds). onPick(seconds) when one is clicked.
+ * Times every half hour, labeled by label(seconds). onPick(seconds) when one is clicked.
  * set(seconds | null) marks the slot at or before it and scrolls it into view.
  */
 function timeList(label, onPick) {

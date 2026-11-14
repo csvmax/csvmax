@@ -1,5 +1,5 @@
-// How a base looks: a Lucide icon on a tile of its colour (in the header, the Open file dialog's list of bases and
-// the browser tab's favicon), and the page's background while it is open. The base keeps light-mode colours as
+// How a base looks: a Lucide icon on a tile of its color (in the header, the Open file dialog's list of bases and
+// the browser tab's favicon), and the page's background while it is open. The base keeps light-mode colors as
 // #rrggbb; the dark theme's are worked out from them here. Loaded with base mode, not with the app.
 // Icons: Lucide (https://lucide.dev), ISC License, Copyright (c) Lucide Contributors.
 import { shallowRef } from 'vue'
@@ -110,7 +110,7 @@ export function searchIcons(query, limit = 160) {
   return scored.slice(0, limit).map(([, name]) => name)
 }
 
-// --- Colours ---------------------------------------------------------------
+// --- Colors ---------------------------------------------------------------
 // The pickers' palettes (light-mode values); any other #rrggbb can be typed. The icon's are CSV Haus's own ink,
 // red, blue and yellow first; the background's are pale tints, with the app's own as the default.
 export const ICON_COLORS = [
@@ -138,7 +138,7 @@ export const BACKGROUNDS = [
 ]
 export const DEFAULT_ICON_COLOR = '#141414'
 
-/** '#rrggbb' in lower case, or null: a colour as a base file may write it (#abc too). */
+/** '#rrggbb' in lower case, or null: a color as a base file may write it (#abc too). */
 export function hexColor(value) {
   const v = typeof value === 'string' ? value.trim().toLowerCase() : ''
   if (/^#[0-9a-f]{6}$/.test(v)) return v
@@ -184,14 +184,14 @@ const luminance = (hex) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
-/** The icon's own colour on a tile: dark on a light tile, CSV Haus yellow on a near-black one, else white. */
+/** The icon's own color on a tile: dark on a light tile, CSV Haus yellow on a near-black one, else white. */
 export function inkOn(tile) {
   if (luminance(tile) > 0.5) return '#141414'
   const [, s, l] = toHsl(tile)
   return s < 0.15 && l < 0.3 ? '#f2c318' : '#ffffff'
 }
 
-/** The tile's colours in a theme: { tile, ink }. */
+/** The tile's colors in a theme: { tile, ink }. */
 export function tileColors(color, theme) {
   const tile = theme === 'dark' ? darkTile(color) : color
   return { tile, ink: inkOn(tile) }

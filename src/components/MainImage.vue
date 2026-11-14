@@ -6,7 +6,7 @@ import { linkOf } from '../links.js'
 
 // A card's main image (Customize cards): a URL column's address, loaded as Markdown images are (http, https or
 // data:, lazily, sending no referrer), or a Server path column's image, downloaded with the token once and kept
-// while the file is open (server.js imageUrl). Empty or broken, a grey box; broken, it shows the file's name. In
+// while the file is open (server.js imageUrl). Empty or broken, a gray box; broken, it shows the file's name. In
 // the card popup (mode 'side') it scales to its sidebar, a click opening it full size ('open' with its address);
 // on cards (mode 'cover', with lazy) it fills a band on top and only loads once on screen; as an image-only card
 // (mode 'fit', with lazy) it fills the card, which GalleryView shapes to the image's proportions ('ratio' says them

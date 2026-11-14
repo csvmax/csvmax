@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { iconMarkup, tileColors } from '../base-icons.js'
 import { theme } from '../theme.js'
 
-// A base's icon on its colour's tile (base-icons.js), 1em square: set its size with font-size. The theme's tile;
+// A base's icon on its color's tile (base-icons.js), 1em square: set its size with font-size. The theme's tile;
 // empty while the full icon set loads for an icon that isn't one of the suggested ones.
 const props = defineProps({
   icon: { type: String, required: true },

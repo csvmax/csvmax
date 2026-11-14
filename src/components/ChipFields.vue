@@ -6,7 +6,7 @@ import { NO_FILL } from '../pickers.js'
 // With "Allow new values" on (open), nothing about the values cells hold is kept: the column's values show
 // read-only with their counts, worked out live, and only extra values no cell uses yet are saved. Off
 // (restricted), the dictionary is the whole list of allowed values, edited one per line; cells outside it
-// are flagged. One colour paints every chip the same rather than one colour per value. The dialog asks commit()
+// are flagged. One color paints every chip the same rather than one color per value. The dialog asks commit()
 // for the entry when it saves.
 const props = defineProps({
   // The settings to start from: { multi, open: true, extra } or { multi, open: false, dictionary }, with oneColor.
@@ -138,9 +138,9 @@ defineExpose({ commit })
     </p>
 
     <button type="button" class="toggle" role="checkbox" :aria-checked="oneColor" @click="oneColor = !oneColor">
-      <span class="check" :class="{ on: oneColor }" />One colour for every chip
+      <span class="check" :class="{ on: oneColor }" />One color for every chip
     </button>
-    <p class="hint">{{ oneColor ? 'Every chip in the column is the same gray-blue.' : 'Each value gets a colour of its own.' }}</p>
+    <p class="hint">{{ oneColor ? 'Every chip in the column is the same gray-blue.' : 'Each value gets a color of its own.' }}</p>
 
     <template v-if="open">
       <div class="label">Values in this column <span class="muted">{{ values.length ? `${values.length} · worked out from the cells` : 'none yet' }}</span></div>

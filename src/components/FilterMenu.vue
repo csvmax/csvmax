@@ -271,7 +271,7 @@ select, .rule :deep(.combo input) {
 }
 .rule :deep(.combo input::placeholder) { color: var(--muted); opacity: 1; }
 select:focus, .rule :deep(.combo input:focus) { outline: 1px solid var(--blue); outline-offset: -1px; }
-/* The selects' arrow is centred where the value box's list button centres its own (see ComboBox): 12px from the right. */
+/* The selects' arrow is centered where the value box's list button centers its own (see ComboBox): 12px from the right. */
 .arrow {
   position: absolute;
   top: 50%;

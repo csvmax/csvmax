@@ -26,7 +26,7 @@ export function toggleTheme() {
   } catch {}
 }
 
-// The browser's colour around the page (theme-color: the installed app's title bar, Chrome's toolbar on Android) is
+// The browser's color around the page (theme-color: the installed app's title bar, Chrome's toolbar on Android) is
 // the page's background, --bg: the theme's, or a base's while one is open (BaseApp sets --bg on the root). It
 // follows the theme and that style as they change.
 const root = document.documentElement

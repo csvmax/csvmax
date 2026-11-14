@@ -1,6 +1,6 @@
 /**
  * The grid drawn as an SVG picture: the columns and rows it is showing, at their
- * widths, in the fonts and colours it is using. Built as text with every value
+ * widths, in the fonts and colors it is using. Built as text with every value
  * escaped — CSV is untrusted.
  */
 
@@ -100,7 +100,7 @@ function wrapper(font) {
   }
 }
 
-/** Where the baseline sits to centre a line of this font in a box this tall. */
+/** Where the baseline sits to center a line of this font in a box this tall. */
 function baseline(font, height) {
   ctx.font = css(font)
   const m = ctx.measureText('Hg')
@@ -113,11 +113,11 @@ function baseline(font, height) {
  * columns: [{ title, width, sort: 'asc' | 'desc' | null, chip, invalid, link, summary }],
  *   chip being null, or for a chips column value → [{ text, fill, ink }], one per
  *   chip; invalid being value → whether the cell is shaded as invalid; link null,
- *   or for a URL column value → whether its text is a link, drawn in the link colour; summary
+ *   or for a URL column value → whether its text is a link, drawn in the link color; summary
  *   null, or { label, text } for the summary row under the rows.
  * rows: string[][], in the order shown; they are numbered from 1.
  * numberWidth: width of the row-number column.
- * look: colours, fonts and box sizes read off the rendered grid. Its cell and
+ * look: colors, fonts and box sizes read off the rendered grid. Its cell and
  * number parts are only needed when there are rows, and its chip part
  * ({ padX, radius, gap }) only when a column has chips. cell.height is a one-line
  * row's; with cell.lines above 1, text wraps and a row grows to its tallest cell.

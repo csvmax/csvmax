@@ -21,7 +21,7 @@ YAML is shown. [Comark](https://comark.dev) for the rich reader (card popups
 and the hover preview of Markdown cells) is another 100 KB, fetched the first
 time one shows; then only what a document uses: [Shiki](https://shiki.style)
 (about 60 KB, plus each language's grammar) for code with a language,
-[KaTeX](https://katex.org) (78 KB) for maths, [Pele](https://pele.run) (17 KB,
+[KaTeX](https://katex.org) (78 KB) for math, [Pele](https://pele.run) (17 KB,
 plus each diagram type's own chunk, the first time that type is drawn) for a
 diagram. Base mode is about 17 KB, fetched when a base is first opened (or
 listed in the Open file dialog); the full set of [Lucide](https://lucide.dev)
@@ -44,7 +44,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   sorted formula column); the selected cell goes with its row and scrolls
   into view. The sort is remembered for the
   open file and resets when another is opened.
-- **Gallery view**: tick "Gallery view" in the "⋯ More" menu (per file, off
+- **Gallery view**: check "Gallery view" in the "⋯ More" menu (per file, off
   to start with) and a Gallery tab appears next to Table and Text (you stay in
   the Table, the menu open). Each row the
   filters pass is a card, in the order shown, with a chosen column as its
@@ -70,7 +70,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   Medium or Large card width, per file and in CSVY) and Text size (the
   Gallery's own: card text, height and width follow it; the card popup has
   its own size and zoom, in Customize popup) on the right. Turn the
-  Gallery off by unticking "Gallery view" in "⋯ More" (the Table tab's or
+  Gallery off by unchecking "Gallery view" in "⋯ More" (the Table tab's or
   the Gallery tab's, which then goes back to the Table).
   Drag a card to move its row in the file (one ⌘Z
   puts it back); on a touch screen, hold a card for a moment to pick it up (a
@@ -81,10 +81,10 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   empty row at the end of the file (or, Shift-clicked in the toolbar, at the top)
   and opens it; with a sort or filter on it shows last (or first) until its
   editing is done. One ⌘Z takes it out.
-  A card whose title is empty shows "Row #N" (greyed) instead.
+  A card whose title is empty shows "Row #N" (grayed) instead.
 - **Image-only gallery**: with a Main image, **Show only main image** in
   Customize cards makes each card its image alone, whole (no title, fields
-  or cover band; fields and cover are greyed in Customize cards, with a note,
+  or cover band; fields and cover are grayed in Customize cards, with a note,
   and Title stays as it is, marked "shown on hover": it is the card's hover
   tip and the popup's title), laid out
   in justified rows as on Google Photos or Flickr: a card is as wide as its
@@ -96,7 +96,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   takes the image's proportions once it loads, the rows reflowing; the
   proportions are kept while the file is open, so scrolling back shows the
   same layout. Hover a card for its title; click it to open the popup. A
-  card with no image, or a broken one, is a grey square with the title (or
+  card with no image, or a broken one, is a gray square with the title (or
   the file's name). **+ New card** stays last, a square as tall as its row.
   Only the rows in view are drawn, so large files scroll as they do with
   other cards. On or off per file, in CSVY too.
@@ -110,7 +110,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   fields in a sidebar. The main content and every Markdown field in the
   sidebar are rendered with Comark: GFM tables,
   task lists and strikethrough, alerts (`> [!NOTE]`, `[!TIP]`, `[!WARNING]`…),
-  footnotes, maths (`$…$` and `$$…$$`), ```` ```mermaid ```` diagrams (every
+  footnotes, math (`$…$` and `$$…$$`), ```` ```mermaid ```` diagrams (every
   diagram type Mermaid has, drawn by Pele; one with a mistake shows its source
   and the line and column of the error), images (scaled to the reader's width;
   one that fails to load shows its alt text) and code highlighted in its
@@ -144,7 +144,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   when there is main content, and without one gets a sidebar of its own on
   the left, the fields to its right; it scales to the sidebar's width,
   keeping its proportions, up to about half the popup's height. An empty
-  cell shows a grey box, a broken image the same box with the file's name
+  cell shows a gray box, a broken image the same box with the file's name
   (and why, such as a missing file or a server that sent text). Click it to
   see it full size over the popup; Esc or a click closes that. With **Show
   main image on cards** (off to start with) every card shows it as a cover
@@ -222,7 +222,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   fill, cut or clear is one ⌘Z, with the rows and columns it added, and the
   status bar says what happened ("Pasted 12 cells").
 - **Rows and columns**: right-click a row to insert, add (at the end) or delete rows (or every
-  selected or ticked row at once; one ⌘Z brings them all back). A header's
+  selected or checked row at once; one ⌘Z brings them all back). A header's
   right-click menu has Edit field…, Hide, Clean up, Freeze, Insert ▸ (Column
   left, Column right, Formula column…) and Delete; inserting and deleting are
   each one step ⌘Z undoes. Undoing a delete puts the column back in its place
@@ -243,14 +243,14 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   other, so it would move away or be hidden after one cell. Insert row above /
   below opens the new row in the popup too while sorted (a filter doesn't
   hide it there). Each is one step ⌘Z undoes.
-- **Tick rows** with the checkbox next to the row number (it shows on hover).
-  Shift-click ticks or unticks every row in between, and the box above the row
-  numbers ticks all shown rows, or clears them. Right-click a ticked row to
-  delete all the ticked ones. Ticks only mark rows: they aren't saved, and are
-  forgotten when the text is edited or another file is opened.
+- **Check rows** with the checkbox next to the row number (it shows on hover).
+  Shift-click checks or unchecks every row in between, and the box above the row
+  numbers checks all shown rows, or clears them. Right-click a checked row to
+  delete all the checked ones. Checked rows are only marked: the checks aren't
+  saved, and are forgotten when the text is edited or another file is opened.
 - **Move rows** by dragging the grip left of a row's checkbox, with a mouse or
   a finger (on a touch screen the grip and checkbox always show; swiping
-  anywhere else scrolls); dragging a ticked row takes every ticked row along,
+  anywhere else scrolls); dragging a checked row takes every checked row along,
   in their order. As with columns, the file
   itself changes and ⌘Z undoes it. The header row always stays first. With a
   filter on, the rows it hides keep their places. Rows can't be dragged while
@@ -340,7 +340,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   it has no Clean up menu. To change them, make it a Number column again in
   Field settings. Making a column Auto-number checks it first: every filled
   cell has to be a whole number (`1,234` becomes `1234`) and no number may
-  repeat; otherwise Field settings says which ("Row 14: ‘abc’ isn’t a whole
+  repeat; otherwise Field settings says which ("Row 14: “abc” isn’t a whole
   number", "12 appears in rows 3 and 9", rows counted in file order) and won't
   save. Empty cells get the next numbers in file order, in the same ⌘Z step.
   An Auto-number column added with the **+** is numbered 1, 2, 3… down the
@@ -348,13 +348,13 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   row's (an edit in the Text tab), is shaded red, and new rows go on from the
   largest whole number. Filters, sorting, summaries, formulas and SQL see the
   cells as numbers; it is saved as `type: autonumber`.
-- **Chips** show a column's values as coloured tags. Common words get the
-  colour you'd expect, whatever
+- **Chips** show a column's values as colored tags. Common words get the
+  color you'd expect, whatever
   their case: yes, true, done, approved in green; no, false, failed, blocked in
   red; critical → high → medium → low from red through orange and amber to
   gray-blue; todo / open in blue, in progress / review in purple, pending / on
   hold in orange, closed / archived in gray; hot, warm, cold, cool; n/a,
-  unknown, none in gray. Other values get a colour of their own. The settings
+  unknown, none in gray. Other values get a color of their own. The settings
   switch between single and multi-select (a comma-separated list, "frontend,
   auth", is one chip per item; in Medium and Tall rows a cell's chips wrap onto
   as many lines as the row shows) and have **Allow new values**:
@@ -375,8 +375,8 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
     Turning Allow new values back on keeps the dictionary's unused values as
     extras.
 
-  **One colour for every chip** (off by default) paints all of the column's
-  chips one gray-blue instead of a colour per value, in cells, cards, the
+  **One color for every chip** (off by default) paints all of the column's
+  chips one gray-blue instead of a color per value, in cells, cards, the
   popups and the editor's list; it is saved as `oneColor: true`.
   Editing a Chips cell (double-click, Enter or typing on it, in the table, the
   row popup or a Gallery card) keeps its chips showing and opens a list under
@@ -385,7 +385,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   ones the cell holds, and, with new values allowed, an "Add option" row when
   the typed text matches no value exactly. Single select saves and closes on
   the first pick (Enter or a click); Esc or a click outside leaves the cell as
-  it was. Multi-select ticks and unticks, staying open, and saves when it
+  it was. Multi-select checks and unchecks, staying open, and saves when it
   closes: Esc, a click outside or Tab mean done. Up and Down move through the
   list; Enter on a pick (single select) moves down a row, Tab saves and moves
   right.
@@ -409,14 +409,14 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   "Missing". When files are renamed or moved, cells keep the old path. The
   file holds the path as text, and so do filters, sorting and SQL reports.
   - **Allow multiple**: a cell holds several paths, one per line (paths and
-    URLs can contain commas). The picker ticks and unticks files with a
+    URLs can contain commas). The picker checks and unchecks files with a
     click, and its **Paths** box holds one per line. Cells and cards show a
     chip with the name for one file and a paperclip with "3 files" for several (all of
     them in the tooltip); the card popup lists each with a thumbnail. Main
     image and main content use the first file.
   - **Upload…** (in the picker, on a Highland server) opens Highland's pick
     page (`<server>/ui/pick/`) in a frame, to upload files or folders there
-    (with its image optimisation and thumbnails) or pick there. What comes
+    (with its image optimization and thumbnails) or pick there. What comes
     back fills the cell (added to it with Allow multiple). It opens in the
     column's **Upload folder** when one is set (typed, or picked with
     **Pick…**, folders only), else the folder of the cell's first path, else
@@ -455,14 +455,14 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   email address". The file keeps exactly
   what was typed: filters, sorting, summaries and SQL reports use the text,
   Copy as Markdown writes `[text](url)` and Copy as SVG draws links in the link
-  colour.
+  color.
 - **Markdown** shows a
   column's cells as Markdown: bold, italic, strikethrough, inline code, links,
-  lists, headings and line breaks. Tables, diagrams, code blocks, block maths,
+  lists, headings and line breaks. Tables, diagrams, code blocks, block math,
   alerts, images and `<details>` sections show in cells and on cards as small
   chips (`[ Table: 3 rows ]`, `[ Diagram ]`, `[ Code: python ]`, `[ Math ]`,
   `[ Note ]`, `[ Image: alt ]`, `[ Details: summary ]`); `<code>…</code>` is
-  inline code (an `<img>` is an image's chip); inline maths and footnote markers show as written. Rows keep their
+  inline code (an `<img>` is an image's chip); inline math and footnote markers show as written. Rows keep their
   height (on one line, a cell's blocks run on with an ellipsis); hover a
   cut-off cell, or one with a chip, to see the whole document rendered as in
   the card popup, in a box that scrolls (the first hover may show the cell's
@@ -787,7 +787,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
 - **Light and dark themes**, as in jsonhaus and pelehaus, switched with a
   two-state toggle. Until you pick one, the operating system's preference
   chooses at start; your pick is remembered and applied before first paint,
-  and later OS changes don't switch it. The browser's colour around the page
+  and later OS changes don't switch it. The browser's color around the page
   (`theme-color`: the installed app's title bar, Chrome's toolbar on Android)
   is the page's background, so it follows the toggle too.
 
@@ -844,18 +844,18 @@ CSVY files, its **tables**, to open together. Bases are for server files only.
 - **The base file** is checked the same way: when the page gets the focus back
   and before each save of it. A change made elsewhere (another tab, device or
   person) shows here, and one made here meanwhile is kept with it: each part of
-  the file (name, icon, icon colour, background, tables, SQL reports, keys
+  the file (name, icon, icon color, background, tables, SQL reports, keys
   csvhaus doesn't know) takes the side that changed it, this page's where both
   did. Nothing asks.
 - **Looks**: the base's background replaces the page's (`--bg`) while it is
   open, and the dark theme's is worked out from it (same hue, darkened and
-  muted); its icon is drawn on a tile of the icon colour (lifted off the page
+  muted); its icon is drawn on a tile of the icon color (lifted off the page
   in the dark theme), and the browser tab's favicon becomes that tile. The
-  browser's colour around the page (`theme-color`, such as the installed app's
+  browser's color around the page (`theme-color`, such as the installed app's
   title bar) is the base's background too, light or dark. Closing the base puts
   the app's own back.
 - **Edit details…** edits everything in the file: name, icon (44 suggested, or
-  search all of Lucide's), icon colour and background (a palette, a colour
+  search all of Lucide's), icon color and background (a palette, a color
   picker or any `#rrggbb`; the background can stay the app's own), and the
   tables: names, files (picked with the path picker), order, adding and taking
   out (the file stays on the server). **New table…** asks for a folder (the
@@ -901,7 +901,7 @@ reports:                  # the base's SQL reports, in menu order
 ```
 
 Paths are full paths from the server's root, to `.csv` or `.csvy` files; one
-listed twice, or not a CSV or CSVY file, is left out. Colours are `#rrggbb`
+listed twice, or not a CSV or CSVY file, is left out. Colors are `#rrggbb`
 (`#rgb` is read too). A table's name can't hold brackets, a backslash, quotes or a backtick, be `data` or
 `file1`, `file2`… (SQL reports use those), or repeat another's in any case;
 a file with such names gets them changed when it is read.
@@ -1052,10 +1052,10 @@ src/
   App.vue                   layout, tabs, toolbar, file open/drop, download options, persistence; one base table in base mode
   BaseApp.vue               base mode (lazy): the base file, an App per table, the URL, favicon and background, base SQL reports
   base.js                   a base file read and written (YAML), table names, renaming a table in reports (lazy)
-  base-icons.js             base icons (44 suggested Lucide SVGs, the full set lazily), colour palettes, dark colours, favicon (lazy)
+  base-icons.js             base icons (44 suggested Lucide SVGs, the full set lazily), color palettes, dark colors, favicon (lazy)
   csv.js                    parse and serialize (Papa Parse), delimiter names
   filter.js                 column filter conditions and how they combine
-  chips.js                  chip colours for common words, multi-select lists
+  chips.js                  chip colors for common words, multi-select lists
   types.js                  field types and their groups, a column's type entry: read, write, check, convert and suggest cell text in a column's format
   icons.js                  inline SVG icons, the field type icons among them (Lucide, ISC)
   links.js                  URL and email cells: what links where, email check
@@ -1075,7 +1075,7 @@ src/
   style.css                 CSS-variable palette for both themes
   table.css                 Tabulator restyled with that palette
   components/
-    CsvTable.vue            the Tabulator table: editors, chips, Markdown, typed and formula columns, invalid cells, menus, copy/cut/paste, Enter and Tab moves, rename, move, freeze, filter, zoom, visibility, row ticks and drag; the gallery's way in
+    CsvTable.vue            the Tabulator table: editors, chips, Markdown, typed and formula columns, invalid cells, menus, copy/cut/paste, Enter and Tab moves, rename, move, freeze, filter, zoom, visibility, row checkboxes and drag; the gallery's way in
     GalleryView.vue         the Gallery tab: cards (or image-only cards in justified rows), card drag, + New card, ⌘Z
     CardPopup.vue           an opened card or table row: every field, edited with the table's editors; ← / →; the Markdown reader; a server .md file as main content, edited and saved with a change check; the main image, full size; Customize popup (title, main content, main image, size, zoom)
     CustomizeCards.vue      Customize cards (Gallery toolbar): title, fields and their order, main content, main image, cover on cards, image-only cards
@@ -1091,7 +1091,7 @@ src/
     ColumnsMenu.vue         the Hide columns dropdown
     DownloadMenu.vue        the Download and Copy as dropdowns: one item per option (App.vue's DOWNLOADS, COPIES), each with a note
     BaseHeader.vue          base mode's header: icon and name with the base's menu, a tab per table, "N more"
-    BaseDetails.vue         Edit details…: name, icon search, icon colour, background, tables (lazy)
+    BaseDetails.vue         Edit details…: name, icon search, icon color, background, tables (lazy)
     BaseList.vue            the Open file dialog's Bases (lazy)
     BaseIcon.vue            a base's icon on its tile
     ViewSwitch.vue          base mode's Table | Gallery | Text
@@ -1107,7 +1107,7 @@ src/
     SqlDialog.vue           the SQL report popup: title and save status, examples, editor and results with a divider, results filter, Download CSV, Copy as Markdown
     ReportsMenu.vue         the SQL reports dropdown: open, new, reorder (drag or arrows), delete
     AiPrompt.vue            the Copy prompt for AI box: read-only prompt, sample values switch
-    dropdown.js, .css       shared behaviour and look of those two dropdowns
+    dropdown.js, .css       shared behavior and look of those two dropdowns
 ```
 
 ## License

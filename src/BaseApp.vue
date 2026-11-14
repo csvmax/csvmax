@@ -443,7 +443,7 @@ watchEffect(() => {
   document.title = base.value ? `CSV Haus • ${base.value.name}${active.value ? ` · ${active.value.name}` : ''}` : 'CSV Haus'
 })
 
-// The favicon: the base's icon on its colour, in place of the app's own icons, which come back when it closes.
+// The favicon: the base's icon on its color, in place of the app's own icons, which come back when it closes.
 const me = {}
 watchEffect(() => {
   const href = base.value && faviconFor(base.value.icon, base.value.iconColor)
