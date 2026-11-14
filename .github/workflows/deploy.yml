@@ -12,6 +12,8 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    env:
+      HAS_CSV_MAX_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CSV_MAX != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,8 +22,22 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - uses: FirebaseExtended/action-hosting-deploy@v0
+      # Hosting target "app" maps to a site per project in .firebaserc.
+      - name: Deploy app to naive-bias (nb-csvhaus)
+        uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_NAIVE_BIAS }}
           projectId: naive-bias
+          target: app
           channelId: live
+      - name: Deploy app to csv-max (csv-max)
+        if: env.HAS_CSV_MAX_KEY == 'true'
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CSV_MAX }}
+          projectId: csv-max
+          target: app
+          channelId: live
+      - name: Skip csv-max deploy (no key)
+        if: env.HAS_CSV_MAX_KEY != 'true'
+        run: echo "::warning::Skipped deploy to csv-max because repo secret FIREBASE_SERVICE_ACCOUNT_CSV_MAX is not set."
