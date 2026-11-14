@@ -225,13 +225,13 @@ let markdownLoad = null
  * A lookup's or rollup's column as a formula column's def (it is worked out the same way, see compileLinked): kind,
  * the link column it reads through, the other table's column and the rollup's function.
  */
-const linkedDef = (name, { type, link, field, fn = null, after = null }) => ({ name, kind: type, link, field, fn, formula: '', format: null, after })
+const linkedDef = (name, { type, link, field, fn = null, after = null, showDecimals = null }) => ({ name, kind: type, link, field, fn, formula: '', format: null, after, showDecimals })
 /** A computed column's entry: a formula's, or a lookup's or rollup's. */
 const defEntry = (def) =>
   def.kind === 'lookup'
     ? { type: 'lookup', link: def.link, field: def.field, after: def.after }
     : def.kind === 'rollup'
-      ? { type: 'rollup', link: def.link, field: def.field, fn: def.fn, after: def.after }
+      ? { type: 'rollup', link: def.link, field: def.field, fn: def.fn, after: def.after, ...(def.showDecimals === null ? {} : { showDecimals: def.showDecimals }) }
       : { type: 'formula', formula: def.formula, format: def.format ?? null, after: def.after }
 const isComputed = (entry) => ['formula', 'lookup', 'rollup'].includes(entry?.type)
 
@@ -277,6 +277,18 @@ const typeOf = (field) => {
   return e && types.kindOf(e) ? e : null
 }
 const isMarkdown = (field) => typeName(field) === 'markdown'
+// Show decimals (types.js shownText): the type a column's cells are rounded by as they show, or null. A typed
+// column's own; a formula's format; a rollup's own setting over the rolled-up column's format (or plain numbers).
+// Cells keep their full text: editing, the file, Download, SQL, filters and summaries go by it.
+const PLAIN_NUMBER = types.fieldType({ type: 'number', thousands: '' })
+function shownType(field) {
+  if (!isFormula(field)) return typeOf(field)
+  const f = formulas.get(field)
+  if (f?.def.kind !== 'rollup') return f?.def.kind ? null : f?.def.format ?? null
+  return f.def.showDecimals === null ? null : types.fieldType({ ...(f.format ?? PLAIN_NUMBER), showDecimals: f.def.showDecimals })
+}
+/** A cell's text as it shows: rounded to the column's Show decimals. */
+const shownCell = (field, text) => types.shownText(text, shownType(field))
 const isChips = (field) => typeName(field) === 'chips'
 const isUrl = (field) => typeName(field) === 'url'
 const isEmail = (field) => typeName(field) === 'email'
@@ -1239,13 +1251,15 @@ function column(field) {
     formatter(cell, params, onRendered) {
       const value = String(cell.getValue() ?? '')
       cell.getElement().classList.toggle('cell-invalid', !!cellProblem(field, value))
+      const text = shownCell(field, value)
       // Not the outer table: the first cells are drawn before it is assigned.
-      const node = valueNode(cell.getTable(), field, value, props.lines)
+      const node = valueNode(cell.getTable(), field, text, props.lines)
       // The grid's tooltip shows the path (or the Markdown file) instead.
       if (node?.classList.contains('path-chip')) node.removeAttribute('title')
       if (node) return node
       // Long text wraps at its line breaks; Text, Email and the rest flow onto one line.
-      if (props.lines > 1) return linesNode(value, !isLong(field) && !isMarkdown(field))
+      if (props.lines > 1) return linesNode(text, !isLong(field) && !isMarkdown(field))
+      if (text !== value) return this.emptyToSpace(this.sanitizeHTML(text))
       return FormatModule.formatters.plaintext.call(this, cell, params, onRendered)
     },
     editor: (cell, onRendered, success, cancel) => {
@@ -4489,9 +4503,9 @@ const galleryApi = {
       node = linksNode(field, text, lines, editable ? without(linkValues, joinLinks) : null)
       node.addEventListener('click', (e) => openLinkChip(e, field, true))
     } else if (editable && text && multiChips(field)) node = chipsNode(table, field, text, lines, without((t) => chipParts(t, true), joinParts))
-    else node = valueNode(table, field, text, lines)
+    else node = valueNode(table, field, shownCell(field, text), lines)
     if (node) box.append(node)
-    else box.textContent = text
+    else box.textContent = shownCell(field, text)
     return box
   },
   /**
@@ -4804,7 +4818,9 @@ function toSvg() {
   const all = table.getData('active')
   // Markdown cells as the text they show, the syntax gone.
   const shown = fields.map((f) => (markdownLib && isMarkdown(f) ? markdownLib.plain : null))
-  const rows = all.slice(0, SVG_ROWS).map((d) => fields.map((f, i) => (shown[i] ? shown[i](d[f] ?? '') : d[f] ?? '')))
+  const raw = all.slice(0, SVG_ROWS)
+  // As cells show them: Markdown without its syntax, numbers rounded to Show decimals.
+  const rows = raw.map((d) => fields.map((f, i) => (shown[i] ? shown[i](d[f] ?? '') : shownCell(f, d[f] ?? ''))))
 
   const root = getComputedStyle(document.documentElement)
   const color = (name) => root.getPropertyValue(`--${name}`).trim()
@@ -4887,7 +4903,8 @@ function toSvg() {
               ...look.chip.paint(chipColor(table, fields[i], part)),
             }))
         : null,
-      invalid: (value) => !!cellProblem(fields[i], String(value)),
+      // By the cell's own text: a rounded number isn't in its column's format.
+      invalid: (value, r) => !!cellProblem(fields[i], String(raw[r][fields[i]] ?? '')),
       link: isUrl(fields[i]) ? (value) => !!linkOf(value) : isEmail(fields[i]) ? (value) => isEmailText(value) : null,
       summary: summaryOf(fields[i]),
     })),
@@ -5268,7 +5285,7 @@ defineExpose({
     const fields = table.getColumns().filter((c) => titles.has(c.getField()) && c.isVisible()).map((c) => c.getField())
     if (!fields.length) return null
     const links = fields.map((f) => isUrl(f) || isEmail(f))
-    const rows = table.getData('active').map((d) => fields.map((f, i) => (links[i] ? markdownLink : String)(d[f] ?? '')))
+    const rows = table.getData('active').map((d) => fields.map((f, i) => (links[i] ? markdownLink(d[f] ?? '') : shownCell(f, d[f] ?? ''))))
     const right = fields.map((f, i) => isNumberColumn(f, rows.map((r) => r[i])))
     return { text: markdownTable(fields.map((f) => titles.get(f)), rows, right), rows: rows.length }
   },

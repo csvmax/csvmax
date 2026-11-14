@@ -308,6 +308,15 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   1234.5 → $1,234.50) as one step that ⌘Z undoes; cells it can't read for sure
   (03/04/2024 could be March or April, `abc`, a value that would lose decimals)
   are left as they are and shaded red, with the format expected in the tooltip.
+- **Show decimals** (Number, Currency, Percent, a formula's number format, and
+  a rollup's Sum, Average, Min or Max) rounds what cells show, without touching
+  the file: a Currency column with Decimals 2 and Show decimals 0 holds
+  `$1,234.56` and shows `$1,235`. It can only show fewer decimals than Decimals
+  (with Decimals Any, 0 to 6). Editing a cell shows the full value; the row
+  popup and Gallery cards show the rounded one, except while editing. Copy as
+  SVG and Markdown copy what's shown. The file, Download, ⌘C, SQL, filters,
+  sorting and summaries all use the full value. It is kept with the column's
+  type (`showDecimals`), only when set.
   Date columns' cells open a calendar under the cell (on the cell's date or
   today; it flips above the cell near the bottom of the window): ‹ › change the
   month, click the month's name to pick a month and year, Today picks today,
@@ -806,7 +815,7 @@ pairs) and a `types:` map in CSVY, for example:
 
 ```yaml
 types:
-  Price: {type: currency, symbol: $, position: before, decimals: 2, thousands: ',', decimal: .}
+  Price: {type: currency, symbol: $, position: before, decimals: 2, thousands: ',', decimal: ., showDecimals: 0}
   Notes: {type: longtext}
   Status: {type: chips, multi: false, open: true, extra: [archived], oneColor: true}
   Notes: {type: serverpath, pick: markdown}

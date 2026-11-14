@@ -63,6 +63,8 @@ export const ROLLUPS = [
   { value: 'max', label: 'Max' },
   { value: 'list', label: 'List' },
 ]
+// The functions whose results are the rolled-up column's numbers, which Show decimals can round.
+export const ROLLUP_NUMBERS = ['sum', 'average', 'min', 'max']
 
 export const typeLabel = (type) => TYPES.find((t) => t.value === type)?.label ?? 'Text'
 
@@ -107,6 +109,12 @@ export const DECIMAL_MARKS = ['.', ',']
 export const POSITIONS = ['before', 'before-space', 'after', 'after-space']
 // null is as many decimals as the value has.
 export const DECIMALS = [null, 0, 1, 2, 3, 4, 5, 6]
+// Show decimals (showDecimals): how many decimals Number, Currency and Percent cells (and a formula's or rollup's
+// numbers) show, rounded; the file keeps the cells as written. Only fewer than Decimals: with Decimals 2, 0 or 1;
+// with Any, 0 to 6, each at most that many (a cell with fewer shows as it is).
+// Kept only when set, so a file saved before it had the setting saves as it was.
+export const showChoices = (decimals) => DECIMALS.filter((d) => d !== null && (decimals === null || decimals === undefined || d < decimals))
+const ROUNDED = ['number', 'currency', 'percent']
 
 const DEFAULTS = {
   number: { decimals: null, thousands: ',', decimal: '.' },
@@ -138,7 +146,22 @@ export function fieldType(x) {
   const out = { type: x.type }
   for (const [key, value] of Object.entries(defaults)) out[key] = VALID[key](x[key]) ? x[key] : value
   if ('decimal' in out && out.decimal === out.thousands) out.thousands = out.decimal === ',' ? '.' : ','
+  if (ROUNDED.includes(x.type) && showChoices(out.decimals).includes(x.showDecimals)) out.showDecimals = x.showDecimals
   return out
+}
+
+/**
+ * A cell's text as it shows with show decimals (field's Show decimals unless given): a number in field's format
+ * rounded to them, in that format; any other text, or with none to show or no fewer than field's Decimals, as it is.
+ */
+export function shownText(text, field, show = field?.showDecimals) {
+  const s = String(text ?? '')
+  if (!Number.isInteger(show) || !ROUNDED.includes(field?.type) || !showChoices(field.decimals).includes(show)) return s
+  const v = strict(s, field)
+  if (v === null) return s
+  // Decimals Any: at most show decimals (20.1 stays 20.1), never padded to more than the cell has.
+  if (field.decimals === null) return formatValue(Number(v.toFixed(show)), field)
+  return formatValue(v, { ...field, decimals: show })
 }
 
 /** A type's settings as they start out. */
@@ -170,8 +193,9 @@ const strings = (x) => (Array.isArray(x) ? [...new Set(x.filter((v) => typeof v 
  *   link      { type, table, field }: links to rows of another table of the base (its name), whose column field
  *             links back; the base file's links say which columns are links, this only lets the table know alone
  *   lookup    { type, link, field, after }: the linked rows' cells in field, through the link column link
- *   rollup    { type, link, field, fn (ROLLUPS), after }: fn over the linked rows' cells in field
- *   number …  a value type (fieldType)
+ *   rollup    { type, link, field, fn (ROLLUPS), after, showDecimals (when set; sum, average, min, max) }: fn over
+ *             the linked rows' cells in field
+ *   number …  a value type (fieldType); Number, Currency and Percent (and a formula's format) with showDecimals when set
  */
 export function columnType(x) {
   if (!x || typeof x !== 'object') return null
@@ -204,9 +228,10 @@ export function columnType(x) {
       const fn = ROLLUPS.some((r) => r.value === x.fn) ? x.fn : 'count'
       if (typeof x.link !== 'string' || (typeof x.field !== 'string' && !(x.type === 'rollup' && fn === 'count'))) return null
       const after = typeof x.after === 'string' ? x.after : null
+      const show = ROLLUP_NUMBERS.includes(fn) && showChoices(null).includes(x.showDecimals) ? { showDecimals: x.showDecimals } : {}
       return x.type === 'lookup'
         ? { type: 'lookup', link: x.link, field: x.field, after }
-        : { type: 'rollup', link: x.link, field: typeof x.field === 'string' ? x.field : '', fn, after }
+        : { type: 'rollup', link: x.link, field: typeof x.field === 'string' ? x.field : '', fn, after, ...show }
     }
     case 'formula':
       return typeof x.formula === 'string'

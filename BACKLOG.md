@@ -267,7 +267,18 @@ Remove an item when it is fixed; add new ones as they come up.
 - New table… writes its file as soon as Create table is pressed: canceling Edit
   details afterwards leaves the file on the server, outside the base.
 - Upload… for a base's tables shows every file in Highland's pick page (it has
-  no CSV filter); a pick that isn't a CSV or CSVY file is refused afterwards.
+  no CSVY filter); a pick that isn't a CSVY file is refused afterwards.
+- A plain `.csv` still listed in a base file shows as not supported, but its
+  name stays in Field settings → Link's table list (picking it says it isn't
+  open as a table yet).
+
+## Show decimals
+
+- Summaries (Sum, Average…) of a column with Show decimals are worked out and
+  shown with the full values, in the column's Decimals, not rounded.
+- A rollup's Show decimals is offered 0 to 6 whatever the rolled-up column's
+  Decimals; one not fewer than those shows its numbers in full.
+- A cell's tooltip (when it is cut off) shows its full value.
 - The installed app's `theme-color` comes from the page; the manifest's own
   `theme_color` and `background_color` (the splash screen) stay #161616.
 

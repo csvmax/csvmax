@@ -3,7 +3,7 @@ import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import FormatFields from './FormatFields.vue'
 import ChipFields from './ChipFields.vue'
 import FormulaFields from './FormulaFields.vue'
-import { TYPES, LINK_TYPES, ROLLUPS, PATH_PICKS, describe, defaultEntry, kindOf, typeLabel } from '../types.js'
+import { TYPES, LINK_TYPES, ROLLUPS, ROLLUP_NUMBERS, PATH_PICKS, describe, defaultEntry, kindOf, showChoices, typeLabel } from '../types.js'
 import { NO_FILL } from '../pickers.js'
 import { pickPath } from '../server.js'
 import { Icon } from '../icons.js'
@@ -97,6 +97,17 @@ const readStart = start('lookup') ?? start('rollup') ?? defaultEntry('rollup')
 const readLink = ref(readStart.link || props.linkInfo?.links[0]?.field || '')
 const readField = ref(readStart.field || '')
 const readFn = ref(start('rollup')?.fn ?? 'count')
+// A rollup's Show decimals, for its numbers (Sum, Average, Min, Max): null shows them all.
+const readShow = ref(start('rollup')?.showDecimals ?? null)
+/** A rollup's entry as picked: Show decimals only when set, and only for its numbers. */
+const rollupEntry = () => ({
+  type: 'rollup',
+  link: readLink.value,
+  field: readFn.value === 'count' ? '' : readField.value,
+  fn: readFn.value,
+  after: null,
+  ...(readShow.value !== null && ROLLUP_NUMBERS.includes(readFn.value) ? { showDecimals: readShow.value } : {}),
+})
 const readColumns = computed(() => {
   const l = props.linkInfo?.links.find((x) => x.field === readLink.value)
   return l ? props.linkInfo.columnsOf(l.table) : []
@@ -184,7 +195,7 @@ function save() {
     }
   else if (kind.value === 'link') entry = { type: 'link', table: linkTable.value, field: linkField.value.trim() }
   else if (kind.value === 'lookup') entry = { type: 'lookup', link: readLink.value, field: readField.value, after: null }
-  else if (kind.value === 'rollup') entry = { type: 'rollup', link: readLink.value, field: readFn.value === 'count' ? '' : readField.value, fn: readFn.value, after: null }
+  else if (kind.value === 'rollup') entry = rollupEntry()
   else if (kind.value !== 'text') entry = { type: kind.value }
   const label = name.value || props.name || 'untitled'
   if (!props.isNew && props.current?.type !== 'formula' && kind.value === 'formula') {
@@ -384,6 +395,14 @@ onMounted(async () => {
                 <option v-for="c in readColumns" :key="c" :value="c">{{ c }}</option>
               </select>
             </label>
+            <label v-if="kind === 'rollup' && ROLLUP_NUMBERS.includes(readFn)" class="row-field">
+              <span class="caption">Show decimals</span>
+              <select v-model="readShow" v-bind="NO_FILL" name="read-show">
+                <option :value="null">All</option>
+                <option v-for="d in showChoices(null)" :key="d" :value="d">{{ d }}</option>
+              </select>
+            </label>
+            <p v-if="kind === 'rollup' && ROLLUP_NUMBERS.includes(readFn)" class="muted">Show decimals rounds what cells show, to fewer decimals than the column it reads has.</p>
             <p v-if="linkProblem" class="bad"><span class="dot" />{{ linkProblem }}</p>
           </div>
           <p v-else-if="toAuto && wasFormula" class="effect bad">

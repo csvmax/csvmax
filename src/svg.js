@@ -112,7 +112,7 @@ function baseline(font, height) {
 /**
  * columns: [{ title, width, sort: 'asc' | 'desc' | null, chip, invalid, link, summary }],
  *   chip being null, or for a chips column value → [{ text, fill, ink }], one per
- *   chip; invalid being value → whether the cell is shaded as invalid; link null,
+ *   chip; invalid being (value, row index) → whether the cell is shaded as invalid; link null,
  *   or for a URL column value → whether its text is a link, drawn in the link color; summary
  *   null, or { label, text } for the summary row under the rows.
  * rows: string[][], in the order shown; they are numbered from 1.
@@ -202,7 +202,7 @@ export function tableToSvg({ columns, rows, numberWidth, look }) {
     // Invalid cells' shading, under their text.
     columns.forEach((col, j) => {
       rows.forEach((row, i) => {
-        if (!col.invalid?.(row[j] ?? '')) return
+        if (!col.invalid?.(row[j] ?? '', i)) return
         const y = px(rowTops[i])
         const h = px(rowTops[i + 1] - rowTops[i] - cell.rule)
         out.push(`<rect x="${px(xs[j])}" y="${y}" width="${px(col.width - 1)}" height="${h}" fill="${c.invalid}"/>`)

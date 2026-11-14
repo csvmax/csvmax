@@ -2,7 +2,7 @@
 import { ref, computed } from 'vue'
 import ComboBox from './ComboBox.vue'
 import { Icon } from '../icons.js'
-import { CURRENCIES, DATE_PATTERNS, DECIMALS, FAMILIES, PATTERN_LABELS, THOUSANDS, POSITIONS, currencySettings, defaultsOf, example, familyOf, fieldType, formatValue } from '../types.js'
+import { CURRENCIES, DATE_PATTERNS, DECIMALS, FAMILIES, PATTERN_LABELS, THOUSANDS, POSITIONS, currencySettings, defaultsOf, example, familyOf, fieldType, formatValue, showChoices, shownText } from '../types.js'
 
 // The type and format settings of a column, with an example of the format.
 // Shared by the Field settings dialog (every type in a sidebar, by family, with
@@ -66,6 +66,8 @@ function pickSymbol(value) {
 
 const decimalsLabel = (d) => (d === null ? 'Any' : String(d))
 const has = (key) => field.value && key in field.value
+// Show decimals: Number, Currency and Percent, fewer than Decimals; none to choose with Decimals 0.
+const showable = computed(() => ['number', 'currency', 'percent'].includes(field.value?.type) && showChoices(field.value.decimals).length > 0)
 </script>
 
 <template>
@@ -131,6 +133,17 @@ const has = (key) => field.value && key in field.value
         </select>
       </template>
 
+      <template v-if="showable">
+        <label for="ff-show-decimals">Show decimals</label>
+        <div class="inline">
+          <select id="ff-show-decimals" :value="String(field.showDecimals ?? null)" @change="set('showDecimals', $event.target.value === 'null' ? null : Number($event.target.value))">
+            <option value="null">All</option>
+            <option v-for="d in showChoices(field.decimals)" :key="d" :value="String(d)">{{ d }}</option>
+          </select>
+          <span class="hint">Rounds what cells show; the file keeps every digit.</span>
+        </div>
+      </template>
+
       <template v-if="has('thousands')">
         <label for="ff-thousands">Thousands</label>
         <select id="ff-thousands" :value="field.thousands" @change="set('thousands', $event.target.value)">
@@ -174,6 +187,7 @@ const has = (key) => field.value && key in field.value
 
     <div v-if="field" class="example" aria-live="polite">
       <span class="label">Example</span><span class="mono">{{ example(field) }}</span>
+      <template v-if="field.showDecimals !== undefined"><span class="label">shows</span><span class="mono">{{ shownText(example(field), field) }}</span></template>
     </div>
     <slot />
     </div>
@@ -245,6 +259,7 @@ select, input {
 .inline .combo { flex: none; width: 92px; }
 :deep(input.symbol) { width: 100%; font-family: 'JetBrains Mono', ui-monospace, monospace; }
 select:focus, input:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
+.hint { color: var(--muted); font-size: 12px; }
 .toggle { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
 .check { flex: none; width: 12px; height: 12px; border: 1px solid var(--edge); }
 .check.on { background: var(--blue); border-color: var(--blue); }
