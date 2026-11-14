@@ -827,8 +827,11 @@ Text columns have no entry.
 
 ## Bases
 
-A **base** is a `*.base.yaml` file on your server that lists several CSV and
-CSVY files, its **tables**, to open together. Bases are for server files only.
+A **base** is a `*.base.yaml` file on your server that lists several CSVY
+files, its **tables**, to open together. Bases are for server files only, and
+hold CSVY files only: a plain `.csv` listed in a base file shows as not
+supported (as a missing table does), with a note that bases hold CSVY files;
+save a CSVY copy of it and point the table there.
 
 - **Opening one**: the Open file dialog lists every `*.base.yaml` on the server
   under **Bases**, above the files, each with its icon and name; **New base…**
@@ -869,12 +872,13 @@ CSVY files, its **tables**, to open together. Bases are for server files only.
   search all of Lucide's), icon color and background (a palette, a color
   picker or any `#rrggbb`; the background can stay the app's own), and the
   tables: names, files (picked with the path picker), order, adding and taking
-  out (the file stays on the server). **New table…** asks for a folder (the
-  base's to start with), a name and CSV or CSVY, creates the file on the server
-  right away with one column, `Name` (the server refuses empty files), and adds
-  it to the list; Save keeps it in the base. Upload… in the path picker (on a
-  Highland server) lets you upload or pick any file there, and adds only CSV
-  and CSVY files: anything else is refused with a note. Renaming a table
+  out (the file stays on the server). Add tables… lists only `.csvy` files.
+  **New table…** asks for a folder (the base's to start with) and a name,
+  creates a CSVY file on the server right away with one column, `Name` (the
+  server refuses empty files), and adds it to the list; Save keeps it in the
+  base. Upload… in the path picker (on a Highland server) lets you upload or
+  pick any file there, and adds only CSVY files: anything else is refused with
+  a note. Renaming a table
   rewrites the base's SQL reports that name it.
 - **SQL reports** in the base's menu are saved in the base file. A query names
   the tables in brackets by their names, as the tabs show them:
@@ -902,31 +906,32 @@ iconColor: '#141414'      # the icon's tile, light theme; defaults to #141414
 background: '#e2ecf5'     # the page's background, light theme; none: the app's own
 tables:                   # in tab order
   - name: Movies          # the tab, and the table's name in SQL reports
-    path: watch/movies.csv
+    path: watch/movies.csvy
   - name: TV Shows
-    path: watch/tv-shows.csv
+    path: watch/tv-shows.csvy
   - watch/backlog.csvy    # a path alone is named after its file (backlog)
 reports:                  # the base's SQL reports, in menu order
   - title: Same year
     query: SELECT m.Title, t.Title AS Series FROM [Movies] m JOIN [TV Shows] t ON m.Year = t.Year
 ```
 
-Paths are full paths from the server's root, to `.csv` or `.csvy` files; one
-listed twice, or not a CSV or CSVY file, is left out. Colors are `#rrggbb`
+Paths are full paths from the server's root, to `.csvy` files; one listed
+twice, or not a CSV or CSVY file, is left out (a `.csv` one shows as not
+supported). Colors are `#rrggbb`
 (`#rgb` is read too). A table's name can't hold brackets, a backslash, quotes or a backtick, be `data` or
 `file1`, `file2`… (SQL reports use those), or repeat another's in any case;
 a file with such names gets them changed when it is read.
 
 ### Links between tables
 
-A base's CSVY tables can link to each other's rows, both ways, as Airtable
+A base's tables can link to each other's rows, both ways, as Airtable
 does: linking Dune to Frank Herbert in Books' **Authors** column also puts Dune
 in Frank Herbert's **Books** column in Authors.
 
 - **A row is named by its first column.** A link cell holds the other table's
   rows by their first-column values, one per line. The first column of a table
   in a link stays first (it can't be moved, or have a column put left of it).
-- **Making a link**: Field settings → **Link** (in a base's CSVY table) asks
+- **Making a link**: Field settings → **Link** (in a base's table) asks
   for the other table and the name of its column that links back (this
   table's name to start with). Saving adds that column there, fills it, and
   writes the pair to the base file. A text column becoming a link has its cells

@@ -40,7 +40,7 @@ const props = defineProps({
   // In base mode, whether this table is the one shown: the others don't build their grid or listen for keys.
   active: { type: Boolean, default: true },
   blank: Boolean,
-  // In base mode: the table's name (popup titles), its link context (BaseApp contextOf, null for a CSV table),
+  // In base mode: the table's name (popup titles), its link context (BaseApp contextOf),
   // whether it is laid out while another shows (offstage: a linked table, whose grid builds so links can reach it),
   // the base's stacked popups in this table ([{ key, row, depth, stacked }]) and how many popups the base stacks.
   tableName: { type: String, default: '' },
@@ -934,6 +934,8 @@ const copyKey = ref('')
 const busy = ref('')
 // A base's table whose file isn't on the server (or was deleted or closed from here).
 const missing = ref(false)
+// A base's table listed as a plain CSV file: bases hold CSVY files only, so it isn't opened.
+const unsupported = inBase && !server.isCsvy(props.tableKey)
 // A base follows its table's file when it moves from here (Rename / Move…, Save mine as a copy), and marks a table
 // with edits on their way or not saved.
 if (inBase) {
@@ -1201,7 +1203,7 @@ async function openUrlFile() {
   if (!inBase && server.isBase(key)) return emit('open-base', key)
   busy.value = `Opening ${key} from ${where}…`
   try {
-    const file = server.isTable(key) && !server.keyProblem(key) ? await fetchServerFile(key) : null
+    const file = server.isTable(key) && !server.keyProblem(key) && !unsupported ? await fetchServerFile(key) : null
     if (!file) {
       pendingKey.value = ''
       // A base's table whose file is missing says so in its pane (missing): the base names it.
@@ -1507,6 +1509,7 @@ else if (server.connection.value) openDialog.value = true
 defineExpose({
   leave: leaveServerFile,
   sqlSource() {
+    if (unsupported) throw new Error(`${props.tableKey} isn’t a CSVY file: bases hold CSVY files.`)
     if (missing.value) throw new Error(`${props.tableKey} isn’t on the server.`)
     if (!serverKey.value) throw new Error(`${props.tableKey} is still opening. Run the report again in a moment.`)
     return sqlSource()
@@ -1905,7 +1908,14 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
           </div>
         </div>
         <div v-else-if="inBase && !doc" class="empty">
-          <template v-if="missing">
+          <template v-if="unsupported">
+            <p class="lead"><span class="mono">{{ tableKey }}</span> isn’t supported.</p>
+            <p>Bases hold CSVY files, and this is a plain CSV file. Open it on its own and save a copy as CSVY, then point the table at the copy in Edit details, or take it out there.</p>
+            <div class="actions">
+              <button class="primary" @click="emit('edit-base')">Edit details…</button>
+            </div>
+          </template>
+          <template v-else-if="missing">
             <p class="lead"><span class="mono">{{ tableKey }}</span> isn’t on {{ server.host.value }}.</p>
             <p>The base lists it as this table. Point the table at another file, or take it out, in Edit details.</p>
             <div class="actions">

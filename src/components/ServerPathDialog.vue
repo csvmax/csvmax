@@ -10,8 +10,8 @@ const props = defineProps({
   // asking; a copy never goes over the open file, current). 'gone' is Save mine as a copy when the open file, current,
   // is gone from the server: the copy may take its old path. 'move' is Rename / Move… of current, in its format; a
   // file already at the new path is replaced only after asking. 'base' is New base…: a .base.yaml file (an existing
-  // key is refused), created by action (key). 'table' is New table… in a base's Edit details: a CSV or CSVY file (an
-  // existing key is refused), created by action (key, csvy).
+  // key is refused), created by action (key). 'table' is New table… in a base's Edit details: always a CSVY file (an
+  // existing key is refused), created by action (key).
   mode: { type: String, default: 'new' },
   // The name to start from, without its extension, and whether CSVY is picked at first.
   name: { type: String, default: '' },
@@ -34,7 +34,7 @@ const [, startDir = '', startName = '', startExt = ''] = props.current.match(/^(
 const folder = ref(props.current ? startDir : props.folder)
 const moving = props.mode === 'move'
 const base = ref(moving || props.mode === 'gone' ? startName : props.current ? `${startName} copy` : props.name)
-const format = ref(props.current ? (startExt.toLowerCase() === 'csvy' ? 'csvy' : 'csv') : props.csvy ? 'csvy' : 'csv')
+const format = ref(props.current ? (startExt.toLowerCase() === 'csvy' ? 'csvy' : 'csv') : props.csvy || props.mode === 'table' ? 'csvy' : 'csv')
 const files = ref([])
 const error = ref('')
 const busy = ref(false)
@@ -128,7 +128,7 @@ onMounted(async () => {
         <span>Name</span>
         <input id="path-name" v-model="base" name="path-name" required spellcheck="false" autofocus v-bind="NO_FILL" @input="confirming = ''" />
       </label>
-      <fieldset v-if="!moving && !newBase" class="formats">
+      <fieldset v-if="!moving && !newBase && mode !== 'table'" class="formats">
         <legend>Format</legend>
         <label class="format" :class="{ on: format === 'csv' }">
           <input v-model="format" type="radio" value="csv" @change="confirming = ''" />
@@ -148,8 +148,8 @@ onMounted(async () => {
         <span class="tri" /><span><span class="mono">{{ confirming }}</span> already exists on the server. {{ moving ? 'Replace it?' : 'Overwrite it with this file?' }}</span>
       </p>
       <p v-if="error" class="error" role="alert"><span class="dot" />{{ error }}</p>
-      <p v-if="newBase" class="note">A base opens several CSV and CSVY files together. It starts with none: pick them in Edit details, which opens next.</p>
-      <p v-else-if="mode === 'table'" class="note">The file is created now with one column, Name, and added to the base’s tables. Save in Edit details keeps it in the base.</p>
+      <p v-if="newBase" class="note">A base opens several CSVY files together. It starts with none: pick them in Edit details, which opens next.</p>
+      <p v-else-if="mode === 'table'" class="note">The CSVY file is created now with one column, Name, and added to the base’s tables. Save in Edit details keeps it in the base.</p>
       <p v-else-if="mode === 'new'" class="note">The file starts empty. It is created on the server with your first edit, and saves there as you edit.</p>
       <p v-else-if="mode === 'copy'" class="note">The copy is uploaded as this file is now. You keep editing {{ current }}.</p>
       <p v-else-if="moving" class="note">The file keeps its format ({{ format.toUpperCase() }}).</p>

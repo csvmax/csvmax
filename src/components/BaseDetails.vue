@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import BaseIcon from './BaseIcon.vue'
 import ServerPathDialog from './ServerPathDialog.vue'
 import { NO_FILL } from '../pickers.js'
-import { pickPath, pathValues, isTable, isCsvy, writeFile } from '../server.js'
+import { pickPath, pathValues, isCsvy, writeFile } from '../server.js'
 import { Icon } from '../icons.js'
 import { ICON_COLORS, BACKGROUNDS, searchIcons, loadIcons, iconNodes, isIcon, hexColor, darkBackground } from '../base-icons.js'
 import { tableNameProblem, nameFromPath } from '../base.js'
@@ -11,7 +11,7 @@ import { writeCsvy } from '../csvy.js'
 
 // Edit details…: everything in the base file. Its name, icon (a suggested one, or any Lucide icon found by search),
 // the icon's color and the page's background (a palette, or any #rrggbb; the dark theme's are worked out), and its
-// tables: each a name and a CSV or CSVY file on the server, added and changed with the path picker or created here
+// tables: each a name and a CSVY file on the server, added and changed with the path picker or created here
 // (New table…), reordered and taken out. Save writes the base file (action) and closes; what goes wrong shows here.
 const props = defineProps({
   base: { type: Object, required: true },
@@ -84,18 +84,18 @@ async function addTables() {
   const picked = await pickPath('', { pick: 'tables', multi: true })
   if (picked === null) return
   for (const path of pathValues(picked))
-    if (isTable(path) && !tables.value.some((t) => t.path === path)) tables.value.push({ id: null, name: uniqueName(nameFromPath(path)), path })
+    if (isCsvy(path) && !tables.value.some((t) => t.path === path)) tables.value.push({ id: null, name: uniqueName(nameFromPath(path)), path })
 }
 async function changePath(t) {
   const picked = await pickPath(t.path, { pick: 'tables' })
   const path = picked === null ? '' : pathValues(picked)[0]
-  if (path && isTable(path)) t.path = path
+  if (path && isCsvy(path)) t.path = path
 }
-// New table…: the file is written at once, with a header row (the server refuses an empty file), then listed here.
+// New table…: a CSVY file, written at once with a header row (the server refuses an empty file), then listed here.
 const newTable = ref(false)
 const baseFolder = props.baseKey.split('/').slice(0, -1).join('/')
-async function createTable(key, csvy) {
-  await writeFile(key, csvy ? await writeCsvy({ version: 1, header: true }, 'Name\n') : 'Name\n')
+async function createTable(key) {
+  await writeFile(key, await writeCsvy({ version: 1, header: true }, 'Name\n'))
   tables.value.push({ id: null, name: uniqueName(nameFromPath(key)), path: key })
 }
 function move(i, by) {

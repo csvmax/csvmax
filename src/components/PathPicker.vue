@@ -30,12 +30,12 @@ const props = defineProps({
 })
 const emit = defineEmits(['done'])
 
-// tables: CSV and CSVY files, for a base's tables (BaseDetails); the others are a Server path column's picks, which
+// tables: CSVY files, for a base's tables (BaseDetails); the others are a Server path column's picks, which
 // Highland's pick page takes as its accept too (tables isn't one: Upload… sends all and checks what comes back).
-const TITLES = { all: 'Pick a file', images: 'Pick an image', markdown: 'Pick a Markdown file', folders: 'Pick a folder', tables: 'Pick a CSV or CSVY file' }
-const MULTI_TITLES = { all: 'Pick files', images: 'Pick images', markdown: 'Pick Markdown files', folders: 'Pick folders', tables: 'Pick CSV or CSVY files' }
-const NONE = { all: 'No files', images: 'No images', markdown: 'No Markdown files', folders: 'No folders', tables: 'No CSV or CSVY files' }
-const fits = { all: () => true, images: isImageKey, markdown: isMarkdownKey, folders: () => true, tables: isTable }[props.pick] ?? (() => true)
+const TITLES = { all: 'Pick a file', images: 'Pick an image', markdown: 'Pick a Markdown file', folders: 'Pick a folder', tables: 'Pick a CSVY file' }
+const MULTI_TITLES = { all: 'Pick files', images: 'Pick images', markdown: 'Pick Markdown files', folders: 'Pick folders', tables: 'Pick CSVY files' }
+const NONE = { all: 'No files', images: 'No images', markdown: 'No Markdown files', folders: 'No folders', tables: 'No CSVY files' }
+const fits = { all: () => true, images: isImageKey, markdown: isMarkdownKey, folders: () => true, tables: isCsvy }[props.pick] ?? (() => true)
 
 const dialog = ref(null)
 // The Path box (one line), or with multi the Paths box (one per line).
@@ -140,6 +140,10 @@ async function finish(values) {
   if (busy.value) return
   pickError.value = ''
   values = [...new Set(values)]
+  // A base's tables: CSVY files only, picked, uploaded or typed.
+  const others = props.pick === 'tables' ? values.filter((v) => !fits(v)) : []
+  if (others.length)
+    return void ((pickError.value = `Nothing added: ${others.join(', ')} ${others.length > 1 ? 'aren’t CSVY files' : 'isn’t a CSVY file'}. Bases hold CSVY files: pick or upload a .csvy file.`), showPicker())
   if (props.makePublic && values.some((v) => !isUrlValue(v))) {
     if (!connection.value) return void ((pickError.value = 'Nothing written: connect to your server to make the files public.'), showPicker())
     busy.value = true
@@ -178,9 +182,6 @@ function onPicked(picked) {
     if (bare) return void ((pickError.value = `Nothing written: the server sent no public link for ${pathKey(bare.path)}.`), showPicker())
   }
   const values = picked.map((f) => (props.makePublic ? f.publicUrl : pathKey(f.path)))
-  const others = values.filter((v) => !fits(v))
-  if (props.pick === 'tables' && others.length)
-    return void ((pickError.value = `Nothing added: ${others.join(', ')} ${others.length > 1 ? 'aren’t' : 'isn’t'} a CSV or CSVY file. Pick or upload a .csv or .csvy file.`), showPicker())
   finish(props.multi ? [...pathValues(path.value), ...values] : values.slice(0, 1))
 }
 

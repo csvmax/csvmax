@@ -1,4 +1,4 @@
-// A base: a *.base.yaml file on the server that lists CSV and CSVY files (its tables), opened together in base mode
+// A base: a *.base.yaml file on the server that lists CSVY files (its tables; a .csv one is listed but not opened), opened together in base mode
 // (BaseApp.vue). README's Bases section describes the file. Loaded with base mode, not with the app.
 import { readYaml, toYaml } from './csvy.js'
 import { DEFAULT_ICON, DEFAULT_ICON_COLOR, hexColor } from './base-icons.js'

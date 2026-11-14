@@ -197,11 +197,10 @@ const hub = createHub({
   links: () => base.value?.links ?? [],
   open: (name, row, onTop) => openLinked(name, row, onTop),
 })
-const isCsvy = (path) => /\.csvy$/i.test(path)
 // Tables a link is being made to (Field settings): laid out until it is made.
 const wanted = ref(new Set())
 const paired = computed(() => new Set((base.value?.links ?? []).flat().map((s) => s.table)))
-const offstage = (t) => t.id !== activeId.value && isCsvy(t.path) && (paired.value.has(t.name) || wanted.value.has(t.name))
+const offstage = (t) => t.id !== activeId.value && (paired.value.has(t.name) || wanted.value.has(t.name))
 
 /** Tables renamed in Edit details or elsewhere stay attached to the hub under their new names. */
 function renameAttached(list) {
@@ -220,9 +219,8 @@ function setLinks(fn) {
 const sameSide = (a, b) => a.table === b.table && a.field === b.field
 
 const contexts = new Map()
-/** A table's link context (CsvTable's links prop): null for a CSV table, which can't have links. */
+/** A table's link context (CsvTable's links prop). */
 function contextOf(t) {
-  if (!isCsvy(t.path)) return null
   if (contexts.has(t.id)) return contexts.get(t.id)
   const id = t.id
   const name = () => tables.value.find((x) => x.id === id)?.name ?? ''
@@ -254,8 +252,8 @@ function contextOf(t) {
     compute: (def, text) => hub.compute(name(), def, text),
     formatOf: (def) => hub.formatOf(name(), def),
     open: (other, value, onTop) => hub.open(other, value, onTop),
-    /** The base's other CSVY tables, which a link here can name. */
-    tables: () => tables.value.filter((x) => x.id !== id && isCsvy(x.path)).map((x) => x.name),
+    /** The base's other tables, which a link here can name. */
+    tables: () => tables.value.filter((x) => x.id !== id).map((x) => x.name),
     /** A table's column names, once its grid is built (prepare). */
     columnsOf: (other) => hub.api(other)?.names() ?? [],
     /** Lay out the table other so its grid builds; resolves to whether it did. */
@@ -561,7 +559,7 @@ watch(tables, (list) => {
           </template>
           <template v-else>
             <p class="lead">{{ base.name }} has no tables yet.</p>
-            <p>A table is a CSV or CSVY file on your server. Add some in Edit details.</p>
+            <p>A table is a CSVY file on your server. Add some in Edit details.</p>
             <div class="actions">
               <button class="primary" @click="details = true">Edit details…</button>
               <button @click="openDialog = true">Open another base…</button>
