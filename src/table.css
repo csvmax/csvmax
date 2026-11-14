@@ -672,9 +672,11 @@ body.row-dragging * {
 .chip-list.wrap .chip { max-width: 100%; }
 
 /* A link cell's chips (linksNode): squarer, and one quiet colour for every value (they name rows, not
-   categories). A click on one opens its row; one naming no row (orphan) is striped and struck through. */
+   categories), and a little bolder than a Chips column's. A click on one opens its row; one naming no row
+   (orphan) is striped and struck through. */
 .chip.link-chip {
   border-radius: calc(2px * var(--gs, 1));
+  font-weight: 500;
   background: #e2e9f6;
   color: var(--blue);
 }

@@ -930,13 +930,13 @@ in Frank Herbert's **Books** column in Authors.
   back, a first-column value renamed) shows on the other side at once, and both
   files save. One ⌘Z in the table where it was made undoes it on both sides,
   rows it made included.
-- **Chips**: link chips are squarer than a Chips column's and all one quiet
-  blue. A value that names no row (a hand edit, or a row deleted while the base
-  wasn't open) is struck through on stripes and links nothing; deleting a row
-  in the base takes its links out of the other table instead. Clicking a link
-  chip opens that row's popup. In the row and Gallery popups and while a cell
-  is edited, link chips and multi-select Chips chips have a × that takes the
-  value out at once (one ⌘Z).
+- **Chips**: link chips are squarer than a Chips column's, a little bolder
+  (weight 500), and all one quiet blue. A value that names no row (a hand
+  edit, or a row deleted while the base wasn't open) is struck through on
+  stripes and links nothing; deleting a row in the base takes its links out
+  of the other table instead. Clicking a link chip opens that row's popup. In
+  the row and Gallery popups and while a cell is edited, link chips and
+  multi-select Chips chips have a × that takes the value out at once (one ⌘Z).
 - **Stacked popups**: a link chip clicked in a popup opens the linked row's
   popup on top of it; the ones under it move up and shrink a little per layer,
   dimmed, and take no clicks or keys. Esc or × closes the top one; the one
