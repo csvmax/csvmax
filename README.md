@@ -832,8 +832,10 @@ CSVY files, its **tables**, to open together. Bases are for server files only.
   of Open file; Gallery is there while that table has Gallery view on.
 - **Every table stays open**, with its own view, undo history, unsaved edits
   and saving, as a single file has them: switch to another table and back and
-  nothing is lost. A table whose edits are on their way to the server has a
-  ring on its tab (a red square when they couldn't be saved). Leaving the base
+  nothing is lost, and its Table tab is scrolled where you left it (as it is
+  back from the Text tab, in a single file too). A table whose edits are on
+  their way to the server has a ring on its tab (a red square when they
+  couldn't be saved). Leaving the base
   saves what's waiting first, or asks. Each table's file is checked for changes
   made elsewhere as a single file is (when the page gets the focus back, every
   table, shown or not), and also each time its tab is picked: a newer version

@@ -109,6 +109,10 @@ Remove an item when it is fixed; add new ones as they come up.
   re-measure.
 - Double-clicking a column's edge fits it to its content exactly, below the
   80 px floor if the content is narrower: it counts as sizing it by hand.
+- Medium and Tall rows (and rows of different heights): scrolling up can leave
+  a strip, under a row high, between the header and the first row until the
+  next scroll. Tabulator adds rows above the view in whole rows; it happens
+  with or without switching tables.
 
 ## Toolbar
 
@@ -225,31 +229,14 @@ Remove an item when it is fixed; add new ones as they come up.
 
 ## Bases
 
-- Bug reported by the owner, for the next batch: making a Link column in
-  Книги (Books) showed the paired column Книги with its values in Авторы's
-  (Authors') table, but Авторы's Text tab didn't have that column until a
-  page reload; after the reload it was there. So either the Text tab of the
-  other table isn't refreshed after the hub's quiet writes (file saved,
-  text stale), or the file only got the column from repair on open after the
-  reload (not saved at the time). Find out which against a local Highland
-  (check the server file before reloading); if the save didn't happen, it is
-  data loss and comes first. Likely the same root as the two table-switch
-  bugs below.
-
-- Bug reported by the owner, for the next batch: after switching tables in a
-  base, scrolling the table leaves a large blank gap. The header stays at the
-  top, the body is empty for most of the view, and rows (14–17 of an Authors
-  table) are drawn only at the bottom. Likely Tabulator's virtual renderer
-  keeping heights or offsets measured while the table was hidden offstage
-  (tables in a link are kept built while hidden, e33076c); a redraw when the
-  table is shown may be the fix. Find the real cause. Check tables with and
-  without links, at each row height, in the Table and Gallery tabs.
-- Bug reported by the owner, for the next batch (likely the same cause as
-  the gap above): the paired link column created automatically in the other
-  table (e.g. Книги in Авторы) has a header narrower than its body column
-  after switching to that tab. The header cell and "+" end well before the
-  column's cells do, so header and body don't line up. Check columns created
-  while their table was hidden, and after reload.
+- Owner's report, not reproduced: after making a Link column in Книги, Авторы's
+  Text tab didn't have the paired column Книги until a page reload. Not data
+  loss: against a local Highland the server file had the column within 2 s in
+  every path tried (Field settings → Link and "+" → Link…; Авторы never shown,
+  shown then hidden, in its Text tab; undo and redo), and its
+  Text tab had it each time. Opening a base never adds a column (it only brings
+  link values together), so the column seen after the reload was in the saved
+  file. How Авторы was made CSVY (it was CSV just before) isn't known.
 
 - The base file merges a change made elsewhere by its top-level parts (name,
   icon, icon colour, background, tables, reports, unknown keys): two changes to

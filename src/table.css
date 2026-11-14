@@ -79,6 +79,10 @@
 
 /* --- Body -------------------------------------------------------------- */
 
+/* Tabulator keeps rows in place itself as it adds and takes them out above the view (its padding makes up for
+   them); the browser's scroll anchoring moved the view a second time when rows it adds there are measured. */
+.tabulator .tabulator-tableholder { overflow-anchor: none; }
+
 .tabulator .tabulator-tableholder .tabulator-table {
   background: var(--surface);
   color: var(--ink);

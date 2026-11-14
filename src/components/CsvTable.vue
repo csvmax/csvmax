@@ -24,7 +24,7 @@ function claimReplays() {
 </script>
 
 <script setup>
-import { ref, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
+import { ref, watch, nextTick, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import {
   Tabulator,
   AccessorModule,
@@ -4617,6 +4617,8 @@ function fitRowHeader() {
  */
 function refit(col) {
   const c = col._column
+  // Hidden, it is measured once shown (see Hidden and shown again).
+  if (!host.value.offsetWidth) unmeasured.add(c.getField())
   c.maxInitialWidth = Math.round(MAX_WIDTH * props.scale)
   c.reinitializeWidth()
 }
@@ -4630,6 +4632,9 @@ function refit(col) {
 function fitFloor(c) {
   const field = c.getField()
   if (!titles.has(field) || c.widthFixed || c.width == null) return
+  // Measured while hidden: Tabulator found nothing to measure, took the header's width away and left the cells
+  // theirs. Both get the width back (see Hidden and shown again).
+  if (!host.value.offsetWidth) return c.setWidthActual(c.width)
   if (fresh.has(field) && table.rowManager.rows.some((r) => (r.data[field] ?? '') !== '')) fresh.delete(field)
   const floor = Math.round((fresh.has(field) ? NEW_WIDTH : AUTO_MIN_WIDTH) * props.scale)
   if (c.width < floor) c.setWidthActual(floor)
@@ -4647,6 +4652,64 @@ function startWide(col) {
   const start = Math.round(NEW_WIDTH * props.scale)
   if (c.width < start) c.setWidthActual(start)
 }
+
+// --- Hidden and shown again ------------------------------------------------
+//
+// The grid is hidden (display: none, active false) under the Text tab and, in a base, while another table shows.
+// Tabulator still redraws it then (its resize observer sees it shrink to nothing): the virtual renderer takes every
+// row out and can't draw any, keeping the padding above them, and the browser forgets how far it was scrolled. Shown
+// again it started blank, with rows drawn under a gap or at another place once scrolled. So the row at the top is
+// kept when it hides, and the grid is drawn from there when it shows. A column sized while hidden (refit) has its
+// header and cells keep the width they had, and is sized again once shown.
+
+// { row, past (pixels scrolled past its top), left (scrolled sideways) } while hidden, else null.
+let place = null
+// Fields of the columns to size once shown (refit).
+const unmeasured = new Set()
+
+function keepPlace() {
+  place = null
+  if (!table || !ready || !host.value.offsetWidth) return
+  const holder = table.rowManager.element
+  const row = table.rowManager.renderer.visibleRows()[0]
+  if (row) place = { row, past: holder.scrollTop - row.getElement().offsetTop, left: holder.scrollLeft }
+}
+
+function backInPlace() {
+  if (!table || !ready || !host.value.offsetWidth) return
+  const rows = table.rowManager
+  if (place) {
+    const holder = rows.element
+    const { row, past, left } = place
+    place = null
+    // The window it draws is worked out from the height it has now, not the nothing it had while hidden.
+    rows.adjustTableSize()
+    if (rows.getDisplayRows().includes(row)) {
+      rows.renderer.scrollToRow(row)
+      holder.scrollTop += past
+    } else rows.redraw(true)
+    holder.scrollLeft = left
+  }
+  if (!unmeasured.size) return
+  // Once its rows are drawn: they are what it is measured by.
+  for (const field of unmeasured) {
+    const col = table.getColumn(field)
+    if (col && !col._column.widthFixed) refit(col)
+  }
+  unmeasured.clear()
+  // Wrapped rows were measured at the old widths.
+  if (props.lines > 1) {
+    rows.normalizeHeight(true)
+    rows.reRenderInPosition()
+  }
+}
+
+watch(
+  () => props.active,
+  // Before the grid is hidden; shown, once it is laid out again.
+  (on) => (on ? nextTick(backInPlace) : keepPlace()),
+  { flush: 'sync' }
+)
 
 /**
  * Re-zoom in place. Text and padding scale linearly, so every column's width is
@@ -4851,6 +4914,8 @@ function build() {
   titles = new Map()
   nextField = 0
   fresh.clear()
+  place = null
+  unmeasured.clear()
   chipColorCache.clear()
   autoCounts.clear()
   autoRepeats.clear()
