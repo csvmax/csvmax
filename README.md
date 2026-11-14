@@ -1032,7 +1032,9 @@ npm run preview  # serve the build
 
 ## Deployment
 
-Firebase Hosting, configured in `firebase.json` for the `nb-csvhaus` site:
+Firebase Hosting, project `csv-max`: `firebase.json` defines hosting target
+`app`, which `.firebaserc` maps to the `csv-max` site (csv-max.web.app).
+Every push to `main` deploys it (`.github/workflows/deploy.yml`). By hand:
 
 ```sh
 npm run firebase-deploy

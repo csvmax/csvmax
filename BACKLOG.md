@@ -147,7 +147,10 @@ Remove an item when it is fixed; add new ones as they come up.
   does, and frames `<server>/ui/pick/`, which only allows the two production
   origins and `http://localhost:5173`: a dev server on another port, or a
   preview channel, gets a frame the browser refuses (the modal says the page
-  didn't answer after 20 seconds).
+  didn't answer after 20 seconds). The app now deploys only to
+  csv-max.web.app: if Highland's list still names the old csvhaus.naivebias.com
+  origins, Upload… fails there the same way until it is added (and csvmax.com
+  later).
 - Customize cards keeps the order of the fields that are shown; hidden ones go
   back to table order, and a column added later isn't on cards until checked.
 - An edit in the popup doesn't re-run filters (as in the table): a card that

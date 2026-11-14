@@ -1,14 +1,8 @@
 {
   "projects": {
-    "default": "naive-bias",
-    "csv-max": "csv-max"
+    "default": "csv-max"
   },
   "targets": {
-    "naive-bias": {
-      "hosting": {
-        "app": ["nb-csvhaus"]
-      }
-    },
     "csv-max": {
       "hosting": {
         "app": ["csv-max"]
