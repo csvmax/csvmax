@@ -271,6 +271,15 @@ Remove an item when it is fixed; add new ones as they come up.
 
 ## Full screen
 
+- The frame's lit rim copies a light macOS window's top edge (measured from a
+  screenshot: ~60% then ~25% toward white over two device pixels, ~12% on the
+  sides). The dark theme's (28% / 10%, 8% on the sides) is a guess: there was
+  no dark macOS screenshot to measure.
+- On the owner's Mac the page's top device pixel in full screen is hidden (the
+  rim showed one pixel at the top and two at the sides), so the top rim is a
+  CSS pixel and a half: on a screen that shows that pixel, the top's light
+  ring is one device pixel wider than macOS's.
+
 - The frame goes back on top after a `<dialog>` opens (its `open`); something
   else put in the top layer later (a popover, which the app doesn't use yet)
   would show over its corners.

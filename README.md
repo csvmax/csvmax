@@ -807,8 +807,8 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   the whole page in full screen with the browser's Fullscreen API; it shows
   the way out while on, and Esc or the browser's own exit keep it right. While
   full screen the page sits in a rounded frame like a macOS window:
-  continuous (squircle) 16 px corners, black outside them in both themes, with a faint light line along
-  the edge. The frame takes no clicks and covers nothing but those corners,
+  continuous (squircle) 16 px corners, black outside them in both themes, with a lit rim inside the edge
+  as on a macOS window: brightest along the top, faint down the sides. The frame takes no clicks and covers nothing but those corners,
   over dialogs and menus too. Where the browser has no Fullscreen API (iPhone
   Safari) the button isn't shown.
 

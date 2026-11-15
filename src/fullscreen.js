@@ -11,15 +11,14 @@ export function toggle() {
   else document.documentElement.requestFullscreen().catch(() => {})
 }
 
-// While full screen the page sits in a rounded frame, like a macOS window: black outside its corners and a faint
-// light line along its edge (an SVG; .fs-frame in style.css). It is a manual popover so it is in the top layer, over
+// While full screen the page sits in a rounded frame, like a macOS window: black outside its corners and a lit rim
+// inside its edge (an SVG; .fs-frame in style.css). It is a manual popover so it is in the top layer, over
 // modal dialogs too; a dialog opened later goes above it there, so the frame is shown again after each one opens.
 // It takes no pointer events and leaves the page's layout alone.
 const frame = document.createElement('div')
 frame.className = 'fs-frame'
 frame.popover = 'manual'
 frame.setAttribute('aria-hidden', 'true')
-frame.innerHTML = '<svg><path class="fs-black" fill-rule="evenodd"/><path class="fs-line" fill="none"/></svg>'
 
 // The corners are continuous, as macOS and iOS draw them: the curve eases out of each edge over 1.528 × the radius
 // instead of a circle's abrupt start. Unit points of one corner (along its first edge, along its second), from
@@ -31,6 +30,18 @@ const CORNER = [
   [[0.63149399, 0.074911], [0.37282392, 0.16905899], [0.16906013, 0.37282401], [0.074911, 0.63149399]],
   [[0.065496, 0.66993427], [0, 0.86840689], [0, 1.08849323], [0, 1.52866483]],
 ]
+// The rim, as measured on a macOS window over a black menu bar (2x): the top edge's first device pixel is ~60% of the
+// way to white, the next ~25%, then the window's own color; the sides have one faint pixel (~12%). So it is two
+// rings, each lit from the top: the outer one (1 CSS px) fades from the top's light to the sides' through the
+// corners, and the inner one (half a pixel more) is there at the top only. A ring is white at an opacity, so it
+// works over any background. The outer ring is 1 px, not half, because on the owner's Mac the page's top device
+// pixel is hidden: half a pixel there would leave the top unlit.
+const RING = (cls, grad) =>
+  `<linearGradient id="${grad}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${R * 1.53}">` +
+  '<stop offset="0" class="top"/><stop offset="1" class="side"/></linearGradient>' +
+  `<path class="${cls}" fill="url(#${grad})" fill-rule="evenodd"/>`
+frame.innerHTML = '<svg><path class="fs-black" fill-rule="evenodd"/>' + RING('fs-rim', 'fs-rim') + RING('fs-rim2', 'fs-rim2') + '</svg>'
+
 /** The rounded outline of the box (o, o)–(w − o, h − o) as SVG path data. */
 function outline(w, h, o) {
   const r = R - o
@@ -54,8 +65,10 @@ const draw = () => {
   const [w, h] = [innerWidth, innerHeight]
   const svg = frame.firstChild
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`)
-  svg.children[0].setAttribute('d', `M0 0H${w}V${h}H0Z` + outline(w, h, 0))
-  svg.children[1].setAttribute('d', outline(w, h, 0.5))
+  const [black, rim, rim2] = svg.querySelectorAll('path')
+  black.setAttribute('d', `M0 0H${w}V${h}H0Z` + outline(w, h, 0))
+  rim.setAttribute('d', outline(w, h, 0) + outline(w, h, 1))
+  rim2.setAttribute('d', outline(w, h, 1) + outline(w, h, 1.5))
 }
 
 const raise = () => {
