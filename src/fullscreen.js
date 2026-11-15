@@ -30,17 +30,18 @@ const CORNER = [
   [[0.63149399, 0.074911], [0.37282392, 0.16905899], [0.16906013, 0.37282401], [0.074911, 0.63149399]],
   [[0.065496, 0.66993427], [0, 0.86840689], [0, 1.08849323], [0, 1.52866483]],
 ]
-// The rim, as measured on a macOS window over a black menu bar (2x): the top edge's first device pixel is ~60% of the
-// way to white, the next ~25%, then the window's own color; the sides have one faint pixel (~12%). So it is two
-// rings, each lit from the top: the outer one (1 CSS px) fades from the top's light to the sides' through the
-// corners, and the inner one (half a pixel more) is there at the top only. A ring is white at an opacity, so it
-// works over any background. The outer ring is 1 px, not half, because on the owner's Mac the page's top device
-// pixel is hidden: half a pixel there would leave the top unlit.
+// The rim, as measured on macOS windows over a black menu bar (2x): a line one CSS pixel wide all around, curves
+// included, at the sides' light (dark: ~20% of the way to white; light: ~12%), and a brighter band along the top,
+// in the window's top CSS pixel and a half (dark: ~36% then ~28%; light: ~60% then ~25%), cut off by the corners'
+// curve. So two rings, white at an opacity (any background works): the outer one (1 CSS px) at the top's light
+// down to y = 1 and the sides' below, and the inner one (the next half pixel) at the top only. The bands step at
+// whole and half pixels, not a fade: the band is the top's, not the corner's. It is a pixel and a half, not one,
+// because on the owner's Mac the page's top device pixel is hidden: the band then shows as macOS's two rows.
 const RING = (cls, grad) =>
-  `<linearGradient id="${grad}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${R * 1.53}">` +
-  '<stop offset="0" class="top"/><stop offset="1" class="side"/></linearGradient>' +
+  `<linearGradient id="${grad}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="3">` +
+  '<stop offset="0" class="top"/><stop offset="BAND" class="top"/><stop offset="BAND" class="side"/></linearGradient>' +
   `<path class="${cls}" fill="url(#${grad})" fill-rule="evenodd"/>`
-frame.innerHTML = '<svg><path class="fs-black" fill-rule="evenodd"/>' + RING('fs-rim', 'fs-rim') + RING('fs-rim2', 'fs-rim2') + '</svg>'
+frame.innerHTML = '<svg><path class="fs-black" fill-rule="evenodd"/>' + RING('fs-rim', 'fs-rim').replaceAll('BAND', 1 / 3) + RING('fs-rim2', 'fs-rim2').replaceAll('BAND', 1.5 / 3) + '</svg>'
 
 /** The rounded outline of the box (o, o)–(w − o, h − o) as SVG path data. */
 function outline(w, h, o) {
