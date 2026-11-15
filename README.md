@@ -726,7 +726,9 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
 - **Connect to your server**: the button in the bottom-right corner takes the
   URL of your own file server and a bearer token, tests them with `GET /`, and
   says what went wrong (a refused token, a server that can't be reached or
-  doesn't allow CORS, a URL that isn't one). Connected, it shows a green dot
+  doesn't allow CORS, a URL that isn't one). A URL ending in `/mcp` (or
+  `/mcp/`), such as Highland's MCP endpoint, is taken as the server it is
+  on: that part is dropped before connecting. Connected, it shows a green dot
   and the host; both are kept in this browser's `localStorage` until you click
   it and Disconnect, which forgets them and closes a file open from the server.
   While connected, "Open file…" opens a dialog with two tabs: **Work on a file
@@ -801,6 +803,14 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   and later OS changes don't switch it. The browser's color around the page
   (`theme-color`: the installed app's title bar, Chrome's toolbar on Android)
   is the page's background, so it follows the toggle too.
+- **Full screen**: the button beside the theme toggle (in a base too) puts
+  the whole page in full screen with the browser's Fullscreen API; it shows
+  the way out while on, and Esc or the browser's own exit keep it right. While
+  full screen the page sits in a rounded frame like a macOS window: 16 px
+  corners, black outside them in both themes, with a faint light line along
+  the edge. The frame takes no clicks and covers nothing but those corners,
+  over dialogs and menus too. Where the browser has no Fullscreen API (iPhone
+  Safari) the button isn't shown.
 
 Sorting and filtering only change the view: a CSV download writes rows in
 file order; use Current view for the rows as shown. Files over about 1 MB are not saved to `localStorage`, so they are gone
@@ -932,7 +942,8 @@ in Frank Herbert's **Books** column in Authors.
   rows by their first-column values, one per line. The first column of a table
   in a link stays first (it can't be moved, or have a column put left of it).
 - **Making a link**: Field settings → **Link** (in a base's table) asks
-  for the other table and the name of its column that links back (this
+  for the other table (one of the base's CSVY tables: a listed `.csv` isn't
+  offered) and the name of its column that links back (this
   table's name to start with). Saving adds that column there, fills it, and
   writes the pair to the base file. A text column becoming a link has its cells
   written one value per line (a multi-select Chips column's values too), and
@@ -1100,6 +1111,7 @@ src/
   htmltags.js               the HTML Markdown may hold (<code>, <img>, <details>), read for markdown.js and comark.js
   formula.js                formula columns: Jexl + Formula.js, column references, results and their types (lazy)
   theme.js                  light/dark toggle, persisted
+  fullscreen.js             Full screen: the Fullscreen API's state, and the rounded frame while on
   shift.js                  whether Shift is held, for controls that relabel with it
   style.css                 CSS-variable palette for both themes
   table.css                 Tabulator restyled with that palette
@@ -1124,6 +1136,7 @@ src/
     BaseList.vue            the Open file dialog's Bases (lazy)
     BaseIcon.vue            a base's icon on its tile
     ViewSwitch.vue          base mode's Table | Gallery | Text
+    FullscreenButton.vue    the header's Full screen button, beside the theme toggle
     ServerConnect.vue       the Connect to your server button and form, in the bottom-right corner; Disconnect
     OpenDialog.vue          the Open file dialog while connected: the server's bases, file tree, search and recent files, each file's Rename / Move / Delete; local file; New base…
     ServerPathDialog.vue    New file, Save to server…, Save a copy and Rename / Move…: folder, name, CSV or CSVY, overwrite check

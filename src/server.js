@@ -48,6 +48,8 @@ export function normalUrl(url) {
     throw new ServerError('Enter the server’s full URL, starting with https://.')
   }
   if (!/^https?:$/.test(u.protocol)) throw new ServerError('The URL has to start with https:// or http://.')
+  // Highland's MCP endpoint (…/mcp) pasted for the server: the files are at its root.
+  u.pathname = u.pathname.replace(/\/mcp\/?$/, '')
   return u.href.replace(/\/+$/, '')
 }
 

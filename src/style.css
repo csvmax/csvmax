@@ -109,6 +109,24 @@ textarea:focus, input:focus { outline: none; }
 }
 .icon svg { display: block; width: 100%; height: 100%; }
 
+/* Full screen's frame (fullscreen.js): the viewport with macOS window corners. The outer shadow paints only outside
+   the rounded box, so the four corners go black; the inset one is the faint light line along the edge. */
+.fs-frame {
+  position: fixed;
+  inset: 0;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  overflow: visible;
+  pointer-events: none;
+  box-shadow: 0 0 0 16px #000, inset 0 0 0 1px rgb(255 255 255 / 0.6);
+}
+[data-theme='dark'] .fs-frame { box-shadow: 0 0 0 16px #000, inset 0 0 0 1px rgb(255 255 255 / 0.16); }
+
 .mono {
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 13px;

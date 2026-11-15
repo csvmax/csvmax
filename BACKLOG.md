@@ -268,9 +268,16 @@ Remove an item when it is fixed; add new ones as they come up.
   details afterwards leaves the file on the server, outside the base.
 - Upload… for a base's tables shows every file in Highland's pick page (it has
   no CSVY filter); a pick that isn't a CSVY file is refused afterwards.
-- A plain `.csv` still listed in a base file shows as not supported, but its
-  name stays in Field settings → Link's table list (picking it says it isn't
-  open as a table yet).
+
+## Full screen
+
+- The frame's corners are circular (16 px, CSS `border-radius`); a macOS
+  window's continuous corner starts its curve a little sooner on each side.
+- The frame goes back on top after a `<dialog>` opens (its `open`); something
+  else put in the top layer later (a popover, which the app doesn't use yet)
+  would show over its corners.
+- Browser full screen from the browser's own menu or F11 isn't the
+  Fullscreen API: the button stays off and there is no frame.
 
 ## Show decimals
 

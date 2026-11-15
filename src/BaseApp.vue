@@ -14,6 +14,7 @@ import OpenDialog from './components/OpenDialog.vue'
 import ServerPathDialog from './components/ServerPathDialog.vue'
 import * as server from './server.js'
 import { theme, toggleTheme } from './theme.js'
+import FullscreenButton from './components/FullscreenButton.vue'
 import { readBase, writeBase, renameTable, renameLinks, snapshot, merge, same, copy } from './base.js'
 import { createHub } from './linkhub.js'
 import { darkBackground, faviconFor } from './base-icons.js'
@@ -252,8 +253,8 @@ function contextOf(t) {
     compute: (def, text) => hub.compute(name(), def, text),
     formatOf: (def) => hub.formatOf(name(), def),
     open: (other, value, onTop) => hub.open(other, value, onTop),
-    /** The base's other tables, which a link here can name. */
-    tables: () => tables.value.filter((x) => x.id !== id).map((x) => x.name),
+    /** The base's other tables, which a link here can name: CSVY ones (a listed .csv isn't opened as a table). */
+    tables: () => tables.value.filter((x) => x.id !== id && server.isCsvy(x.path)).map((x) => x.name),
     /** A table's column names, once its grid is built (prepare). */
     columnsOf: (other) => hub.api(other)?.names() ?? [],
     /** Lay out the table other so its grid builds; resolves to whether it did. */
@@ -541,6 +542,7 @@ watch(tables, (list) => {
       <header>
         <BaseHeader v-if="base" :base="base" :base-key="baseKey" :columns="promptTables" v-on="headerOn" />
         <div class="spacer" />
+        <FullscreenButton />
         <button class="theme" :title="`${theme === 'dark' ? 'Dark' : 'Light'} theme — click for ${theme === 'dark' ? 'light' : 'dark'}`" @click="toggleTheme">
           <span class="bullet" />{{ theme === 'dark' ? 'Dark' : 'Light' }}
         </button>

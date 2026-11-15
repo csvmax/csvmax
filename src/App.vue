@@ -20,6 +20,7 @@ import ViewSwitch from './components/ViewSwitch.vue'
 import { DELIMITERS, delimiterName, parse, serialize, columnNames, guessHeader, firstRow } from './csv.js'
 import { samplesOf } from './prompts.js'
 import { theme, toggleTheme } from './theme.js'
+import FullscreenButton from './components/FullscreenButton.vue'
 import { columnType, columnTypes } from './types.js'
 import { isSummary } from './summary.js'
 import { needsAll, everywhere } from './filter.js'
@@ -1553,6 +1554,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
         <button class="tab" :class="{ on: tab === 'text' }" @click="showTab('text')">Text</button>
       </template>
       <div class="spacer" />
+      <FullscreenButton />
       <button
         class="theme"
         role="switch"
