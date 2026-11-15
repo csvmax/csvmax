@@ -282,11 +282,14 @@ Remove an item when it is fixed; add new ones as they come up.
   would show over its corners.
 - Browser full screen from the browser's own menu or F11 isn't the
   Fullscreen API: the button stays off and there is no frame.
-- The frame and the button's "on" also need the window to fill the screen
-  (`outerWidth` / `outerHeight` against `screen`), checked on each resize:
-  macOS's green button can leave the page full screen to the browser with the
-  window back to its size. Only simulated in headless Chromium (a faked
-  `screen.width`), not tried on a Mac.
+- The frame and the button's "on" also need the window to be as big as it
+  has been since the page went full screen (checked on each resize): macOS's
+  green button can leave the page full screen to the browser while the window
+  shrinks back. Not compared with `screen`: on a Mac with a notch the
+  full-screen window is shorter than the screen. A full-screen window that
+  shrinks for another reason (a smaller display) loses the frame until the
+  page goes full screen again. Only simulated in headless Chromium (faked
+  window and screen sizes).
 
 ## Show decimals
 

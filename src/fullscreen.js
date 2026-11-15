@@ -2,13 +2,19 @@ import { ref } from 'vue'
 
 // Full screen (the header's button): the whole page, with the browser's Fullscreen API. Where it isn't there
 // (iPhone Safari) the button isn't shown. on (the button and the frame) is whether the page is full screen and its
-// window fills the screen, checked on fullscreenchange and on every resize: leaving with macOS's green button can
-// leave the browser saying the page is full screen while the window is back to its size, with no fullscreenchange.
-// A resize while the window is still growing into full screen only waits for the next one.
+// window is as big as it has been since it went full screen, checked on fullscreenchange and on every resize:
+// leaving with macOS's green button can leave the browser saying the page is full screen while the window shrinks
+// back, with no fullscreenchange. Going full screen the window only grows. Not the screen's size: on a Mac with a
+// notch the full-screen window is shorter than the screen.
 export const supported = !!document.fullscreenEnabled
 export const on = ref(false)
 
-const fillsScreen = () => outerWidth >= screen.width - 1 && outerHeight >= screen.height - 1
+let peak = null // the largest window size [w, h] since the page went full screen
+const atPeak = () => {
+  const [w, h] = [outerWidth, outerHeight]
+  peak = peak ? [Math.max(peak[0], w), Math.max(peak[1], h)] : [w, h]
+  return w >= peak[0] - 1 && h >= peak[1] - 1
+}
 
 export function toggle() {
   if (on.value) document.exitFullscreen().catch(() => {})
@@ -101,8 +107,9 @@ function showFrame(show) {
   }
 }
 
-const sync = () => {
-  const full = !!document.fullscreenElement && fillsScreen()
+const sync = (e) => {
+  if (e?.type === 'fullscreenchange' || !document.fullscreenElement) peak = null
+  const full = !!document.fullscreenElement && atPeak()
   if (full !== on.value) showFrame(full)
   else if (full) draw()
 }
