@@ -1,13 +1,20 @@
 import { ref } from 'vue'
 
 // Full screen (the header's button): the whole page, with the browser's Fullscreen API. Where it isn't there
-// (iPhone Safari) the button isn't shown. Esc or the browser's own way out fire fullscreenchange, which keeps
-// on, and so the button, right.
+// (iPhone Safari) the button isn't shown. on (the button and the frame) is whether the page is full screen and its
+// window fills the screen, checked on fullscreenchange and on every resize: leaving with macOS's green button can
+// leave the browser saying the page is full screen while the window is back to its size, with no fullscreenchange.
+// A resize while the window is still growing into full screen only waits for the next one.
 export const supported = !!document.fullscreenEnabled
-export const on = ref(!!document.fullscreenElement)
+export const on = ref(false)
+
+const fillsScreen = () => outerWidth >= screen.width - 1 && outerHeight >= screen.height - 1
 
 export function toggle() {
-  if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+  if (on.value) document.exitFullscreen().catch(() => {})
+  // Still full screen to the browser (see above): leave that first, so asking again takes the screen.
+  else if (document.fullscreenElement)
+    document.exitFullscreen().then(() => document.documentElement.requestFullscreen()).catch(() => {})
   else document.documentElement.requestFullscreen().catch(() => {})
 }
 
@@ -86,14 +93,21 @@ function showFrame(show) {
   if (show) {
     if (!frame.isConnected) document.body.append(frame)
     draw()
-    addEventListener('resize', draw)
     raise()
     dialogs.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] })
   } else {
     dialogs.disconnect()
-    removeEventListener('resize', draw)
     frame.remove()
   }
 }
 
-if (supported) document.addEventListener('fullscreenchange', () => showFrame(!!document.fullscreenElement))
+const sync = () => {
+  const full = !!document.fullscreenElement && fillsScreen()
+  if (full !== on.value) showFrame(full)
+  else if (full) draw()
+}
+if (supported) {
+  document.addEventListener('fullscreenchange', sync)
+  addEventListener('resize', sync)
+  sync()
+}
