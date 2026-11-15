@@ -271,8 +271,6 @@ Remove an item when it is fixed; add new ones as they come up.
 
 ## Full screen
 
-- The frame's corners are circular (16 px, CSS `border-radius`); a macOS
-  window's continuous corner starts its curve a little sooner on each side.
 - The frame goes back on top after a `<dialog>` opens (its `open`); something
   else put in the top layer later (a popover, which the app doesn't use yet)
   would show over its corners.

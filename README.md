@@ -806,8 +806,8 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
 - **Full screen**: the button beside the theme toggle (in a base too) puts
   the whole page in full screen with the browser's Fullscreen API; it shows
   the way out while on, and Esc or the browser's own exit keep it right. While
-  full screen the page sits in a rounded frame like a macOS window: 16 px
-  corners, black outside them in both themes, with a faint light line along
+  full screen the page sits in a rounded frame like a macOS window:
+  continuous (squircle) 16 px corners, black outside them in both themes, with a faint light line along
   the edge. The frame takes no clicks and covers nothing but those corners,
   over dialogs and menus too. Where the browser has no Fullscreen API (iPhone
   Safari) the button isn't shown.
