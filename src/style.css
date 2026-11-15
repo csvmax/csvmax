@@ -127,8 +127,8 @@ textarea:focus, input:focus { outline: none; }
 .fs-black { fill: #000; }
 .fs-frame stop { stop-color: #fff; }
 /* The rim's light (fullscreen.js): the top's and the sides', outer ring then inner; dimmer in the dark theme. */
-.fs-frame { --rim-top: 0.6; --rim-side: 0.12; --rim2-top: 0.25; }
-[data-theme='dark'] .fs-frame { --rim-top: 0.36; --rim-side: 0.2; --rim2-top: 0.28; }
+.fs-frame { --rim-top: 0; --rim-side: 0.12; --rim2-top: 0.25; }
+[data-theme='dark'] .fs-frame { --rim-top: 0; --rim-side: 0.2; --rim2-top: 0.28; }
 #fs-rim .top { stop-opacity: var(--rim-top); }
 #fs-rim .side { stop-opacity: var(--rim-side); }
 #fs-rim2 .top { stop-opacity: var(--rim2-top); }
