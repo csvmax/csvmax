@@ -22,7 +22,7 @@ import { samplesOf } from './prompts.js'
 import { theme, toggleTheme } from './theme.js'
 import FullscreenButton from './components/FullscreenButton.vue'
 import DemoBadge from './components/DemoBadge.vue'
-import { showWelcome } from './demo.js'
+import { DEMO, showWelcome } from './demo.js'
 import { columnType, columnTypes } from './types.js'
 import { isSummary } from './summary.js'
 import { needsAll, everywhere } from './filter.js'
@@ -1434,6 +1434,23 @@ async function disconnectServer() {
   await openLocal()
 }
 
+// Try the demo on the empty page (as in the Connect to your server form): connecting, and why it couldn't.
+const demoConnecting = ref(false)
+const demoError = ref('')
+async function tryDemo() {
+  demoError.value = ''
+  demoConnecting.value = true
+  try {
+    await server.connect(DEMO.server, DEMO.key)
+  } catch (e) {
+    demoError.value = e.message
+    return
+  } finally {
+    demoConnecting.value = false
+  }
+  await startDemo()
+}
+
 /** Try the demo connected: its files to pick from, under the welcome popup. */
 async function startDemo() {
   if (inBase || pendingKey.value) return
@@ -1961,6 +1978,15 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
             Connected to {{ server.host.value }}: files opened from it save back there. Local files stay in this browser.
           </p>
           <p v-else class="note">Everything stays in this browser. Nothing is uploaded.</p>
+          <section v-if="!server.connection.value && DEMO.server && DEMO.key" class="try-demo" aria-labelledby="try-demo-title">
+            <div class="try-head">
+              <span class="marks" aria-hidden="true"><span class="sq" /><span class="ci" /><span class="tri" /></span>
+              <h2 id="try-demo-title">New to csvmax?</h2>
+            </div>
+            <p>Take it for a spin with sample tables, a base of linked tables and SQL reports. Change anything you like: nothing is saved.</p>
+            <p v-if="demoError" class="demo-error" role="alert"><span class="dot" />{{ demoError }}</p>
+            <button class="try" :disabled="demoConnecting" @click="tryDemo">{{ demoConnecting ? 'Connecting…' : 'Try the demo' }}<span v-if="!demoConnecting" class="arrow" aria-hidden="true">→</span></button>
+          </section>
         </div>
       </div>
     </main>
@@ -2325,6 +2351,41 @@ button.more-item .changed::before { content: ''; display: inline-block; width: 7
   color: var(--fill-ink);
 }
 .actions button.primary:hover { background: var(--red); border-color: var(--red); color: #fff; }
+/* Try the demo, under the empty page's actions while not connected. */
+.try-demo {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  width: min(440px, 100%);
+  margin-top: 40px;
+  padding: 18px 22px 20px;
+  border: 2px solid var(--edge);
+  background: var(--bg);
+  color: var(--muted-2);
+  text-align: left;
+  line-height: 1.45;
+}
+.try-head { display: flex; align-items: center; gap: 12px; }
+.try-head .marks { display: flex; padding: 0; }
+.try-demo h2 { margin: 0; color: var(--ink); font-size: 16px; font-weight: 600; }
+.try {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+  padding: 7px 16px;
+  border: 1px solid var(--blue);
+  background: var(--blue);
+  color: #fff;
+  font-weight: 600;
+}
+.try:hover:not(:disabled) { background: var(--red); border-color: var(--red); }
+.try:disabled { opacity: 0.7; cursor: default; }
+.try .arrow { transition: transform 0.15s; }
+.try:hover:not(:disabled) .arrow { transform: translateX(3px); }
+.demo-error { display: flex; align-items: baseline; gap: 8px; color: var(--red); font-size: 13px; }
+.demo-error .dot { flex: none; width: 10px; height: 10px; background: var(--red); }
 
 .status {
   display: flex;

@@ -1022,7 +1022,9 @@ demo", and moving, deleting or making a file public is refused before
 anything is sent. Recent files and views stay in memory too; theme, text
 size, row height and other display settings save as always.
 
-**Try the demo** in the Connect to your server form fills in the demo's
+**Try the demo**, on the empty page while not connected (a "New to csvmax?"
+card under Open local file… and Paste) and in the Connect to your server form,
+uses the demo's
 server (`https://demo.csvmax.com`) and read-only key and connects. They are
 `DEMO` in `src/demo.js` (a build can set `VITE_DEMO_SERVER` and
 `VITE_DEMO_KEY`); the button shows only while both are set.
