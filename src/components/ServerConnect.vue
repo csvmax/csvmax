@@ -1,8 +1,10 @@
 <script setup>
 import { ref, nextTick, onMounted, onUnmounted } from 'vue'
-import { connection, host, connect } from '../server.js'
+import { connection, host, connect, demo } from '../server.js'
+import { DEMO } from '../demo.js'
 
-const emit = defineEmits(['disconnect'])
+// demo: connected with Try the demo.
+const emit = defineEmits(['disconnect', 'demo'])
 
 const open = ref(false)
 const root = ref(null)
@@ -35,11 +37,19 @@ async function submit() {
     await connect(url.value, token.value)
     token.value = ''
     close(true)
+    return true
   } catch (e) {
     error.value = e.message
   } finally {
     testing.value = false
   }
+}
+
+/** Try the demo: its server and read-only key filled in, then connected. */
+async function tryDemo() {
+  url.value = DEMO.server
+  token.value = DEMO.key
+  if (await submit()) emit('demo')
 }
 
 function disconnect() {
@@ -68,13 +78,20 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
     </button>
     <div v-if="open" class="panel" role="dialog" :aria-label="connection ? 'Server connection' : 'Connect to your server'">
       <template v-if="connection">
-        <p class="title">Connected</p>
+        <p class="title">{{ demo ? 'Connected to the demo' : 'Connected' }}</p>
         <p class="url mono">{{ connection.url }}</p>
-        <p class="note">Files opened from it save back there as you edit.</p>
+        <p v-if="demo" class="note">Nothing is saved to the demo: your changes stay in this tab until you reload.</p>
+        <p v-else-if="connection.tab" class="note">The link’s key is read-only, so changes can’t be saved there.</p>
+        <p v-else class="note">Files opened from it save back there as you edit.</p>
+        <p v-if="connection.tab" class="note">Opened from a link, for this tab only.</p>
         <div class="actions">
           <button type="button" class="primary" @click="disconnect">Disconnect</button>
         </div>
-        <p class="note">Disconnecting forgets the URL and token in this browser and closes a file open from the server.</p>
+        <p v-if="connection.tab" class="note">
+          Disconnecting forgets the link’s server in this tab and closes a file open from it. A connection saved in this
+          browser is back in a new tab.
+        </p>
+        <p v-else class="note">Disconnecting forgets the URL and token in this browser and closes a file open from the server.</p>
       </template>
       <form v-else novalidate @submit.prevent="submit">
         <p class="title">Connect to your server</p>
@@ -88,6 +105,9 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
         </label>
         <p v-if="error" class="error" role="alert"><span class="dot" />{{ error }}</p>
         <div class="actions">
+          <button v-if="DEMO.server && DEMO.key" type="button" class="demo" :disabled="testing" title="Connect to the csvmax demo: sample files, nothing saved" @click="tryDemo">
+            Try the demo
+          </button>
           <button type="button" @click="close(true)">Cancel</button>
           <button type="submit" class="primary" :disabled="testing">{{ testing ? 'Connecting…' : 'Connect' }}</button>
         </div>
@@ -147,4 +167,6 @@ input:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
 .actions .primary { font-weight: 600; background: var(--fill); border-color: var(--fill); color: var(--fill-ink); }
 .actions .primary:hover:not(:disabled) { background: var(--red); border-color: var(--red); color: #fff; }
 .actions button:disabled { opacity: 0.6; cursor: default; }
+/* Try the demo: at the start of the row, away from Cancel and Connect. */
+.actions .demo { margin-right: auto; }
 </style>

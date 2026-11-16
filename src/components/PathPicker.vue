@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, nextTick, defineAsyncComponent } from 'vue'
-import { connection, host, connect, listFiles, fileTree, pathKey, pathValues, isUrlValue, isImageKey, isMarkdownKey, isTable, isCsvy, serverInfo, publicUrl } from '../server.js'
+import { connection, host, connect, listFiles, fileTree, pathKey, pathValues, isUrlValue, isImageKey, isMarkdownKey, isTable, isCsvy, serverInfo, publicUrl, demo, DEMO_OFF } from '../server.js'
 import { Icon } from '../icons.js'
 import { NO_FILL } from '../pickers.js'
 
@@ -194,7 +194,7 @@ function backToPicker() {
 onMounted(async () => {
   if (connection.value) refresh()
   // Open uploader first: the uploader alone, when the server is Highland; else the picker as always.
-  if (props.uploadFirst && connection.value && (await serverInfo())) uploading.value = true
+  if (props.uploadFirst && connection.value && !demo.value && (await serverInfo())) uploading.value = true
   else showPicker()
 })
 </script>
@@ -208,8 +208,8 @@ onMounted(async () => {
           v-if="connection && highland"
           type="button"
           class="upload"
-          :disabled="busy"
-          :title="`Upload files to ${host}, or pick them there, in its own file picker`"
+          :disabled="busy || demo"
+          :title="demo ? DEMO_OFF : `Upload files to ${host}, or pick them there, in its own file picker`"
           @click="uploading = true"
         >
           Upload…

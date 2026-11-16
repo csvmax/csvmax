@@ -28,9 +28,69 @@ const write = (key, value) => {
   } catch {}
 }
 
-const stored = read(CONNECTION_KEY)
-/** { url, token } while connected, else null. */
-export const connection = ref(stored && typeof stored.url === 'string' && typeof stored.token === 'string' ? stored : null)
+// A connection made by an ?open= link (Root.vue): kept in sessionStorage, for this browser tab only, in place of the
+// one in localStorage, which stays as it is and is back in the next tab or visit.
+const TAB_KEY = 'csvmax:server-tab'
+const readTab = () => {
+  try {
+    return JSON.parse(sessionStorage.getItem(TAB_KEY))
+  } catch {
+    return null
+  }
+}
+const writeTab = (value) => {
+  try {
+    if (value === null) sessionStorage.removeItem(TAB_KEY)
+    else sessionStorage.setItem(TAB_KEY, JSON.stringify(value))
+  } catch {}
+}
+const valid = (c) => (c && typeof c.url === 'string' && typeof c.token === 'string' ? c : null)
+const tabbed = valid(readTab())
+/**
+ * { url, token, demo?, tab? } while connected, else null. demo: the demo (whoami said so when connecting); tab: an
+ * ?open= link's connection, for this browser tab only.
+ */
+export const connection = ref(tabbed ? { ...tabbed, tab: true } : valid(read(CONNECTION_KEY)))
+const same = (a, b) => !!a && !!b && a.url === b.url && a.token === b.token
+
+// --- Demo mode -------------------------------------------------------------
+// The demo is Highland's space named "demo" with a read-only key (GET /?whoami). Nothing is written to the server
+// then: a file saved is kept in this page's memory instead (kept), where it reads and lists as saved, and a reload
+// or another connection drops it. Moving, deleting and making a file public are refused before they are sent
+// (request), and the app disables Upload, New file, Rename, Move and Delete with DEMO_OFF as the reason.
+export const DEMO_OFF = 'Not available in the demo'
+export const demo = ref(connection.value?.demo === true)
+const isDemoInfo = (info) => info?.space === 'demo' && info.access === 'read-only'
+const kept = new Map()
+const keptViews = new Map()
+let keptRecent = []
+// Views and recent files of the demo, or of a link's connection (which may be another space at the same URL as the
+// user's own), stay in memory too: the browser's own are left as they are.
+const inMemory = () => demo.value || !!connection.value?.tab
+/** Whether connection is the demo, whoami asked when the flag doesn't say so yet. */
+const isDemo = async (conn = connection.value) => (same(conn, connection.value) && demo.value) || isDemoInfo(await serverInfo(conn))
+
+/**
+ * Make conn the connection (null: none): the demo's memory starts empty, and it is stored for this tab (a link's) or
+ * for this browser. Leaving a link's connection leaves the browser's own as it is.
+ */
+function use(conn) {
+  const wasTab = !!connection.value?.tab
+  kept.clear()
+  keptViews.clear()
+  keptRecent = []
+  keptLink = ''
+  connection.value = conn
+  demo.value = conn?.demo === true
+  writeTab(conn?.tab ? conn : null)
+  if (conn ? !conn.tab : !wasTab) write(CONNECTION_KEY, conn)
+}
+
+// The ?open= link the page came from, kept in the address bar unless the link said strip (Root.vue): every page URL
+// keeps it (withLink), so a reload opens the link again, afresh. Dropped with another connection.
+let keptLink = ''
+export const keepLink = (open) => (keptLink = open)
+export const withLink = (url) => (keptLink ? `${url}${url.includes('?') ? '&' : '?'}open=${keptLink}` : url)
 export const host = computed(() => {
   try {
     return connection.value && new URL(connection.value.url).host
@@ -86,6 +146,8 @@ export function keyFromPath(path) {
 
 // json: a body to send as JSON; query: what follows the path (?public), as it is.
 async function request(conn, key, { json, query = '', ...init } = {}) {
+  // Nothing but reads goes to the demo's server, whatever asks.
+  if (init.method && init.method !== 'GET' && (await isDemo(conn))) throw new ServerError('not available in the demo')
   let res
   try {
     res = await fetch(`${conn.url}/${encodeKey(key)}${query}`, {
@@ -129,11 +191,17 @@ export async function listFiles(conn = connection.value) {
     data = await res.json()
   } catch {}
   if (!Array.isArray(data?.files)) throw new ServerError('That doesn’t look like a file server: GET / didn’t return a list of files.')
-  return data.files.filter((f) => f && typeof f.key === 'string')
+  const files = data.files.filter((f) => f && typeof f.key === 'string')
+  if (!kept.size || !same(conn, connection.value)) return files
+  // The demo's files saved in memory, as if on the server.
+  const entry = ({ key, size, uploaded }) => ({ key, size, uploaded })
+  const listed = files.map((f) => (kept.has(f.key) ? entry(kept.get(f.key)) : f))
+  return [...listed, ...[...kept.values()].filter((k) => !files.some((f) => f.key === k.key)).map(entry)]
 }
 
-/** A file's text, exactly as stored. */
+/** A file's text, exactly as stored (in the demo, as saved in memory). */
 export async function readFile(key) {
+  if (kept.has(key)) return kept.get(key).text
   return (await request(connection.value, key)).text()
 }
 
@@ -380,6 +448,11 @@ export async function writeFile(key, text) {
   if (text.includes('\0')) throw new ServerError('the file has null characters, which the server doesn’t take')
   if (new Blob([text]).size > MAX_BYTES) throw new ServerError('file over 10 MB', 413)
   listed = null
+  if (await isDemo()) {
+    const info = { key, size: new Blob([text]).size, uploaded: new Date().toISOString() }
+    kept.set(key, { ...info, text })
+    return info
+  }
   return (await request(connection.value, key, { method: 'POST', body: text })).json()
 }
 
@@ -435,6 +508,29 @@ export function movedTo(key, files) {
 
 /** Test a URL and token with GET /, then keep them. Throws a ServerError saying what went wrong. */
 export async function connect(url, token) {
+  const conn = await check(url, token)
+  use({ ...conn, demo: isDemoInfo(await serverInfo(conn)) })
+}
+
+/**
+ * An ?open= link's server and key: tested as connect does, then kept for this browser tab only, but only a key whoami
+ * calls read-only; any other is refused before anything is kept. Resolves to the connection.
+ */
+export async function connectLink(url, token) {
+  const conn = await check(url, token)
+  const info = await serverInfo(conn)
+  if (info?.access !== 'read-only') {
+    const where = new URL(conn.url).host
+    throw new ServerError(
+      `Links can only carry read-only keys. ${info ? `This link’s key can change files on ${where}.` : `${where} doesn’t say this link’s key is read-only.`}`
+    )
+  }
+  use({ ...conn, demo: isDemoInfo(info), tab: true })
+  return connection.value
+}
+
+/** { url, token } once GET / answers with them; throws a ServerError saying what went wrong. */
+async function check(url, token) {
   const conn = { url: normalUrl(url), token: token.trim() }
   if (!conn.token) throw new ServerError('Enter the bearer token.')
   try {
@@ -449,14 +545,11 @@ export async function connect(url, token) {
       )
     throw new ServerError(e.status ? `The server answered: ${e.message}.` : `${e.message[0].toUpperCase()}${e.message.slice(1)}.`)
   }
-  connection.value = conn
-  write(CONNECTION_KEY, conn)
+  return conn
 }
 
-export function disconnect() {
-  connection.value = null
-  write(CONNECTION_KEY, null)
-}
+/** Forget the connection: a link's only in this tab, where the browser's own one stays for the next visit. */
+export const disconnect = () => use(null)
 
 export const isCsvy = (key) => /\.csvy$/i.test(key)
 export const isTable = (key) => /\.csvy?$/i.test(key)
@@ -486,10 +579,12 @@ export function keyProblem(key) {
 }
 
 export const recentFiles = () => {
+  if (inMemory()) return keptRecent
   const all = read(RECENT_KEY)
   return (connection.value && Array.isArray(all?.[connection.value.url]) && all[connection.value.url]) || []
 }
 export function addRecent(key) {
+  if (inMemory()) return void (keptRecent = [key, ...keptRecent.filter((k) => k !== key)].slice(0, RECENT))
   const all = read(RECENT_KEY) ?? {}
   const url = connection.value.url
   all[url] = [key, ...(Array.isArray(all[url]) ? all[url] : []).filter((k) => k !== key)].slice(0, RECENT)
@@ -497,12 +592,20 @@ export function addRecent(key) {
 }
 
 const viewId = (key) => `${connection.value.url}\n${key}`
-export const serverView = (key) => read(VIEWS_KEY)?.[viewId(key)] ?? null
+export const serverView = (key) => (inMemory() ? keptViews.get(key) : read(VIEWS_KEY)?.[viewId(key)]) ?? null
 export function saveServerView(key, view) {
+  if (inMemory()) return void keptViews.set(key, view)
   const all = read(VIEWS_KEY) ?? {}
   const id = viewId(key)
   delete all[id]
   all[id] = view
   // Newest last: the oldest go first when there are too many.
   write(VIEWS_KEY, Object.fromEntries(Object.entries(all).slice(-VIEWS)))
+}
+
+// Whether the connection is the demo, asked again at each load: the flag kept with it only covers the time until
+// whoami answers.
+if (connection.value) {
+  const conn = connection.value
+  serverInfo(conn).then((info) => same(conn, connection.value) && (demo.value = isDemoInfo(info)))
 }

@@ -15,6 +15,7 @@ import ServerPathDialog from './components/ServerPathDialog.vue'
 import * as server from './server.js'
 import { theme, toggleTheme } from './theme.js'
 import FullscreenButton from './components/FullscreenButton.vue'
+import DemoBadge from './components/DemoBadge.vue'
 import { readBase, writeBase, renameTable, renameLinks, snapshot, merge, same, copy } from './base.js'
 import { createHub } from './linkhub.js'
 import { darkBackground, faviconFor } from './base-icons.js'
@@ -435,7 +436,7 @@ watchEffect(() => {
   const view = t && tabs.value[t.id]
   if (view && view !== 'table') q.set('view', view)
   const s = q.toString()
-  const url = `${server.pagePath(props.baseKey)}${s ? `?${s}` : ''}`
+  const url = server.withLink(`${server.pagePath(props.baseKey)}${s ? `?${s}` : ''}`)
   if (url !== location.pathname + location.search) history.replaceState(history.state, '', url)
 })
 watchEffect(() => {
@@ -542,6 +543,7 @@ watch(tables, (list) => {
       <header>
         <BaseHeader v-if="base" :base="base" :base-key="baseKey" :columns="promptTables" v-on="headerOn" />
         <div class="spacer" />
+        <DemoBadge />
         <FullscreenButton />
         <button class="theme" :title="`${theme === 'dark' ? 'Dark' : 'Light'} theme — click for ${theme === 'dark' ? 'light' : 'dark'}`" @click="toggleTheme">
           <span class="bullet" />{{ theme === 'dark' ? 'Dark' : 'Light' }}

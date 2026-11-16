@@ -2,20 +2,32 @@
 // Follows the API in README's Connect to your server section; files live in memory.
 //
 //   node scripts/mock-server.mjs [port]      (default 8787)
-//   TOKEN=secret  the bearer token it takes (default: test-token)
-//   NO_CORS=1     answer without CORS headers, to see how the app reports a CORS failure
-//   BINARY=0      text only, as a Highland space with its binary module off: other bytes are refused (403)
-//   SEED=dir      start with the files under dir (keys are their paths in it)
+//   TOKEN=secret      the read-write key of the space "test" (default: test-token)
+//   READ_ONLY_TOKEN=  a read-only key of the same space (default: read-only-token)
+//   DEMO_TOKEN=       the read-only key of a second space, "demo", as csvmax's demo (default: demo-token)
+//   NO_CORS=1         answer without CORS headers, to see how the app reports a CORS failure
+//   BINARY=0          text only, as a Highland space with its binary module off: other bytes are refused (403)
+//   SEED=dir          start "test" with the files under dir (keys are their paths in it)
+//   DEMO_SEED=dir     the same for "demo"
+//   LOG=1             print each request (method, path, space), to see what writes
+// Like Highland, GET /?whoami answers { space, key, access, modules }, and a read-only key's writes get a 403.
 import { createServer } from 'node:http'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 
 const port = Number(process.argv[2] ?? process.env.PORT ?? 8787)
-const token = process.env.TOKEN ?? 'test-token'
 const cors = !process.env.NO_CORS
 const MAX = 10 * 1024 * 1024
 const binary = process.env.BINARY !== '0'
-const files = new Map() // key → { body: Buffer, uploaded }
+const log = !!process.env.LOG
+const spaces = { test: new Map(), demo: new Map() } // space → key → { body: Buffer, uploaded }
+const published = new Set() // `${space}/${key}` with a public link
+// Bearer token → the key: its space, name and access.
+const keys = new Map([
+  [process.env.TOKEN ?? 'test-token', { space: 'test', key: 'main', access: 'read-write' }],
+  [process.env.READ_ONLY_TOKEN ?? 'read-only-token', { space: 'test', key: 'reader', access: 'read-only' }],
+  [process.env.DEMO_TOKEN ?? 'demo-token', { space: 'demo', key: 'demo', access: 'read-only' }],
+])
 
 // Content types by extension, as Highland serves them; anything else is text/plain for text.
 const TYPES = {
@@ -35,14 +47,12 @@ const typeOf = (key, body) => {
   return isText(body) ? 'text/plain; charset=utf-8' : 'application/octet-stream'
 }
 
-if (process.env.SEED) {
-  const walk = (dir) =>
-    readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]))
-  for (const path of walk(process.env.SEED))
-    files.set(relative(process.env.SEED, path).split('\\').join('/'), { body: readFileSync(path), uploaded: new Date().toISOString() })
-}
-
-const info = (key) => ({ key, size: files.get(key).body.length, uploaded: files.get(key).uploaded })
+const walk = (dir) =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]))
+for (const [space, dir] of [['test', process.env.SEED], ['demo', process.env.DEMO_SEED]])
+  if (dir)
+    for (const path of walk(dir))
+      spaces[space].set(relative(dir, path).split('\\').join('/'), { body: readFileSync(path), uploaded: new Date().toISOString() })
 
 function send(res, status, body, type = 'application/json') {
   if (cors) {
@@ -57,17 +67,36 @@ const fail = (res, status, error) => send(res, status, { error })
 
 createServer(async (req, res) => {
   if (req.method === 'OPTIONS') return send(res, 204, '', 'text/plain')
-  if (req.headers.authorization !== `Bearer ${token}`) return fail(res, 401, 'unauthorized')
-  const key = decodeURIComponent(new URL(req.url, 'http://x').pathname.slice(1))
+  const who = keys.get(req.headers.authorization?.replace(/^Bearer /, ''))
+  if (log) console.log(`${req.method} ${req.url} ${who ? `(${who.space}, ${who.access})` : '(no key)'}`)
+  if (!who) return fail(res, 401, 'unauthorized')
+  const files = spaces[who.space]
+  const publicInfo = (key) =>
+    published.has(`${who.space}/${key}`) ? { public: true, url: `http://localhost:${port}/p/${who.space}/${key}` } : { public: false }
+  const info = (key) => ({ key, size: files.get(key).body.length, uploaded: files.get(key).uploaded })
+  const url = new URL(req.url, 'http://x')
+  const key = decodeURIComponent(url.pathname.slice(1))
   if (key === 'mcp' || key.startsWith('mcp/')) return fail(res, 400, 'mcp is reserved')
+  if (req.method !== 'GET' && who.access !== 'read-write')
+    return fail(res, 403, 'This key is read-only: it can list and read files, but not change them')
 
   if (req.method === 'GET') {
+    if (!key && url.searchParams.has('whoami'))
+      return send(res, 200, { space: who.space, key: who.key, access: who.access, modules: { binary, public: false, thumbnails: false, csvmax: true } })
     if (!key) {
       const list = [...files.keys()].sort().map(info)
       return send(res, 200, { count: list.length, files: list })
     }
     if (!files.has(key)) return fail(res, 404, 'not found')
+    if (url.searchParams.has('public')) return send(res, 200, publicInfo(key))
     return send(res, 200, files.get(key).body, typeOf(key, files.get(key).body))
+  }
+
+  // Public links, as Highland's GET and POST /<key>?public answer (the link itself serves nothing here).
+  if (req.method === 'POST' && url.searchParams.has('public')) {
+    if (!files.has(key)) return fail(res, 404, 'not found')
+    published.add(`${who.space}/${key}`)
+    return send(res, 200, publicInfo(key))
   }
 
   if (req.method === 'POST') {
@@ -126,4 +155,8 @@ createServer(async (req, res) => {
   }
 
   fail(res, 405, 'method not allowed')
-}).listen(port, () => console.log(`mock file server on http://localhost:${port} (token ${token}${cors ? '' : ', no CORS'}${binary ? '' : ', text only'}, ${files.size} files)`))
+}).listen(port, () =>
+  console.log(
+    `mock file server on http://localhost:${port} (${[...keys].map(([t, k]) => `${t}: ${k.space} ${k.access}`).join(', ')}${cors ? '' : ', no CORS'}${binary ? '' : ', text only'}; ${spaces.test.size} files in test, ${spaces.demo.size} in demo)`
+  )
+)

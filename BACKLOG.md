@@ -102,6 +102,27 @@ Remove an item when it is fixed; add new ones as they come up.
 - Disconnecting in one browser tab leaves the others connected until they
   reload; connecting doesn't reach other tabs either.
 
+## Demo mode and links
+
+- The demo's server URL and read-only key aren't known yet: `DEMO` in
+  `src/demo.js` has Highland's URL and an empty key, so Try the demo is hidden
+  until the key is filled in (or set with `VITE_DEMO_KEY` at build time).
+- Try the demo connects as the form does, so the demo connection is kept in
+  `localStorage` like any other: the next visit is the demo again (welcome
+  popup and all) until Disconnect.
+- Outside the demo, a link's read-only key has no memory-only mode: an edit
+  tries to save and says "Not saved: the server refused the token (403)".
+- In the demo the copy kept in memory wins: a change the demo's owner makes on
+  the server to a file edited here isn't noticed until a reload.
+- Store public URLs isn't disabled in the demo (it is refused when it would
+  make a file public, with "not available in the demo").
+- The SQL report popup still says "Saved" in the demo
+  (the status bar says "Demo · kept in this tab").
+- A link carries its key in the URL: base64 only packages it, and the browser's
+  history keeps the URL the link was opened with, `strip` or not.
+- Disconnecting a link's connection leaves that tab disconnected; the
+  connection saved in this browser is back with a reload or a new tab.
+
 ## Column widths
 
 - A new column's 160 px start lasts until it is measured again with cells in

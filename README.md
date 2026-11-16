@@ -1007,6 +1007,48 @@ types:
   Number of books: { type: rollup, link: Books, field: '', fn: count, after: Books }   # in authors.csvy
 ```
 
+## Demo mode and links
+
+**Demo mode** is on while connected to a Highland space named `demo` with a
+read-only key (`GET /?whoami` answers `"space": "demo"` and `"access":
+"read-only"`). Every load in the demo opens a welcome popup, and a small
+**Demo** badge at the top right (single file and bases) opens it again.
+Nothing is written to the server: a file's edits, its view and a base's
+changes are kept in the page's memory (they list and reopen as saved while
+the page is open), and a reload or another connection clears them. Upload…,
+New file…, New base…, New table…, Save to server…, Save a copy to server…,
+Rename, Move and Delete are disabled with the tooltip "Not available in the
+demo", and moving, deleting or making a file public is refused before
+anything is sent. Recent files and views stay in memory too; theme, text
+size, row height and other display settings save as always.
+
+**Try the demo** in the Connect to your server form fills in the demo's
+server and read-only key and connects. They are `DEMO` in `src/demo.js` (a
+build can set `VITE_DEMO_SERVER` and `VITE_DEMO_KEY`); the button shows only
+while both are set.
+
+**Links** open a server file in one click:
+`/app/?open=<base64url of JSON>`, where the JSON is
+`{ "server", "key", "file", "table"?, "view"?, "strip"? }`: the server's URL,
+a **read-only** key, the file's path (a CSV or CSVY file, or a base),
+`table` the base's table to show, `view` `table`, `gallery` or `text`. The
+page connects, checks the key with `GET /?whoami` and opens the file. A key
+that isn't read-only (or a server that doesn't say) is refused with "Links
+can only carry read-only keys", and nothing is connected or stored. The
+link's connection is for that browser tab only (`sessionStorage`); a
+connection saved in this browser is left as it is and is back in the next
+tab or visit. Without `strip` the link stays in the address bar, so a reload
+(or the same URL shared) opens it afresh; with `"strip": true` it is taken out
+with `history.replaceState` as soon as it is read. Any read-only space works;
+demo mode needs the `demo` space. Base64 only packages the values: anyone
+with the link can read the key.
+
+To make a link:
+
+```sh
+node -e 'console.log("https://csvmax.com/app/?open=" + Buffer.from(JSON.stringify({ server: "https://highland.turan.workers.dev", key: "<read-only key>", file: "books.csvy" })).toString("base64url"))'
+```
+
 ## Your file server
 
 Any server with this API works; the URL is yours, csvmax never has one built in.
@@ -1025,8 +1067,9 @@ Any server with this API works; the URL is yours, csvmax never has one built in.
   the body has `"overwrite": true`. A missing file is a 404.
 - `DELETE <url>/<key>` deletes a file (404 when missing).
 - Optional, as Highland has them: `GET <url>/?whoami` (a JSON object with
-  `space` and `access`) shows **Upload…** in the Server path picker, which
-  frames `<url>/ui/pick/`; `GET` and `POST <url>/<key>?public` read and turn
+  `space` and `access`: `read-write` or `read-only`) turns on demo mode for
+  the `demo` space, lets `?open=` links check that their key is read-only, and
+  shows **Upload…** in the Server path picker, which frames `<url>/ui/pick/`; `GET` and `POST <url>/<key>?public` read and turn
   on a file's public link (`{"public", "url"}`) for **Store public URLs**.
 - Every request sends `Authorization: Bearer <token>`.
 - Text only: UTF-8 without null bytes, up to 10 MB (otherwise 415 or 413; an
@@ -1046,7 +1089,11 @@ token `test-token` (`TOKEN=...` to change it, `NO_CORS=1` to leave out the
 CORS headers). Like Highland it keeps any bytes and serves them with a
 content type from the extension (`BINARY=0` for a text-only server, which
 refuses other bytes with a 403), and `SEED=<dir>` starts it with the files
-under a folder, their paths there as keys.
+under a folder, their paths there as keys. It answers `GET /?whoami` and
+public links as Highland does, and has two read-only keys: `read-only-token`
+for the same space and `demo-token` for a second space, `demo` (its files
+from `DEMO_SEED=<dir>`), whose writes get a 403. `LOG=1` prints each request
+with its method and space, to see what writes.
 
 ## Development
 
@@ -1088,7 +1135,8 @@ index.html                  pre-paint theme script (and the one-time csvhaus:* �
 scripts/mock-server.mjs     a local file server for trying Connect to your server (not part of the build)
 src/
   main.js                   entry
-  Root.vue                  one file (App) or a base (BaseApp, lazy)
+  Root.vue                  one file (App) or a base (BaseApp, lazy); ?open= links; the demo's welcome popup
+  demo.js                   the demo's server and key (Try the demo), when its welcome popup shows
   App.vue                   layout, tabs, toolbar, file open/drop, download options, persistence; one base table in base mode
   BaseApp.vue               base mode (lazy): the base file, an App per table, the URL, favicon and background, base SQL reports
   base.js                   a base file read and written (YAML), table names, renaming a table in reports (lazy)
@@ -1103,7 +1151,7 @@ src/
   mdtable.js                a GitHub-style Markdown table, for Copy as Markdown and SQL results
   prompts.js                Copy prompt for AI: the formula and SQL prompts, with columns and samples
   csvy.js                   CSVY: split off YAML front matter, view ⇄ front matter, js-yaml read/write (lazy)
-  server.js                 Connect to your server: connection, list/read/write/rename/delete requests and their errors, recent files, server CSV files' views, moves for other tabs; Server path cells: the file tree, the path picker's request, images as object URLs
+  server.js                 Connect to your server: connection (a link's for one tab), demo mode (writes kept in memory), list/read/write/rename/delete requests and their errors, recent files, server CSV files' views, moves for other tabs; Server path cells: the file tree, the path picker's request, images as object URLs
   editor.js                 CodeMirror setup for the Text tab: search panel, theme, line endings
   sql.js                    SQL reports: AlaSQL over the parsed rows, MIN/MAX for dates, column checks, examples, SQL editor (lazy)
   sqlfiles.js               SQL reports: other server CSV/CSVY files named in a query, downloaded, typed and rewritten to tables (lazy)
@@ -1137,7 +1185,9 @@ src/
     BaseIcon.vue            a base's icon on its tile
     ViewSwitch.vue          base mode's Table | Gallery | Text
     FullscreenButton.vue    the header's Full screen button, beside the theme toggle
-    ServerConnect.vue       the Connect to your server button and form, in the bottom-right corner; Disconnect
+    DemoBadge.vue           the header's Demo badge in demo mode, which opens the welcome popup
+    DemoWelcome.vue         the demo's welcome popup
+    ServerConnect.vue       the Connect to your server button and form, in the bottom-right corner; Try the demo; Disconnect
     OpenDialog.vue          the Open file dialog while connected: the server's bases, file tree, search and recent files, each file's Rename / Move / Delete; local file; New base…
     ServerPathDialog.vue    New file, Save to server…, Save a copy and Rename / Move…: folder, name, CSV or CSVY, overwrite check
     DeleteDialog.vue        Delete… of a server file: confirm, then delete

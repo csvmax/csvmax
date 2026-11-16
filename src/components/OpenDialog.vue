@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, defineAsyncComponent } from 'vue'
-import { host, listFiles, recentFiles, isTable, isCsvy, isBase, fileTree } from '../server.js'
+import { host, listFiles, recentFiles, isTable, isCsvy, isBase, fileTree, demo, DEMO_OFF } from '../server.js'
 import { Icon } from '../icons.js'
 import { NO_FILL } from '../pickers.js'
 
@@ -40,6 +40,9 @@ async function refresh() {
     error.value = `Couldn’t list the files: ${e.message}.`
   }
 }
+
+// A file's Rename, Move and Delete in the demo: disabled, saying why.
+const off = computed(() => (demo.value ? { disabled: true, title: DEMO_OFF } : {}))
 
 const byKey = computed(() => new Map((files.value ?? []).map((f) => [f.key, f])))
 const recent = computed(() => recentFiles().filter((k) => byKey.value.has(k)))
@@ -95,8 +98,8 @@ defineExpose({ refresh })
       <div v-if="tab === 'server'" class="pane" role="tabpanel">
         <div class="tools">
           <input id="file-search" v-model="query" v-bind="NO_FILL" name="file-search" type="search" placeholder="Search files…" aria-label="Search files" autofocus />
-          <button v-if="!inBase" class="primary" @click="pick('new', files)">New file…</button>
-          <button :class="inBase ? 'primary' : 'second'" @click="pick('new-base')">New base…</button>
+          <button v-if="!inBase" class="primary" :disabled="demo" :title="demo ? DEMO_OFF : undefined" @click="pick('new', files)">New file…</button>
+          <button :class="inBase ? 'primary' : 'second'" :disabled="demo" :title="demo ? DEMO_OFF : undefined" @click="pick('new-base')">New base…</button>
         </div>
         <p v-if="error" class="error" role="alert"><span class="dot" />{{ error }} <button class="link" @click="refresh">Try again</button></p>
         <p v-else-if="!files" class="muted">Loading the files on {{ host }}…</p>
@@ -111,9 +114,9 @@ defineExpose({ refresh })
                 <span class="meta">{{ when(byKey.get(k).uploaded) }}</span>
               </button>
               <span v-if="!inBase" class="acts">
-                <button :aria-label="`Rename ${k}`" @click="emit('move', k, 'name')">Rename</button>
-                <button :aria-label="`Move ${k}`" @click="emit('move', k, 'folder')">Move</button>
-                <button :aria-label="`Delete ${k}`" class="del" @click="emit('delete', k)">Delete</button>
+                <button :aria-label="`Rename ${k}`" v-bind="off" @click="emit('move', k, 'name')">Rename</button>
+                <button :aria-label="`Move ${k}`" v-bind="off" @click="emit('move', k, 'folder')">Move</button>
+                <button :aria-label="`Delete ${k}`" class="del" v-bind="off" @click="emit('delete', k)">Delete</button>
               </span>
             </div>
           </section>
@@ -135,9 +138,9 @@ defineExpose({ refresh })
                 <span v-if="r.file" class="meta">{{ size(r.file.size) }} · {{ when(r.file.uploaded) }}</span>
               </button>
               <span v-if="r.file && !inBase" class="acts">
-                <button :aria-label="`Rename ${r.path}`" @click="emit('move', r.path, 'name')">Rename</button>
-                <button :aria-label="`Move ${r.path}`" @click="emit('move', r.path, 'folder')">Move</button>
-                <button :aria-label="`Delete ${r.path}`" class="del" @click="emit('delete', r.path)">Delete</button>
+                <button :aria-label="`Rename ${r.path}`" v-bind="off" @click="emit('move', r.path, 'name')">Rename</button>
+                <button :aria-label="`Move ${r.path}`" v-bind="off" @click="emit('move', r.path, 'folder')">Move</button>
+                <button :aria-label="`Delete ${r.path}`" class="del" v-bind="off" @click="emit('delete', r.path)">Delete</button>
               </span>
             </div>
             <p v-if="!rows.length" class="muted">
@@ -203,9 +206,11 @@ button { border: none; background: transparent; color: var(--ink); font: inherit
 .tools input:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
 .primary, .actions button, .foot button { padding: 6px 14px; border: 1px solid var(--edge); }
 .primary { font-weight: 600; background: var(--fill); border-color: var(--fill); color: var(--fill-ink); }
-.primary:hover { background: var(--red); border-color: var(--red); color: #fff; }
+.primary:hover:not(:disabled) { background: var(--red); border-color: var(--red); color: #fff; }
 .second { padding: 6px 14px; border: 1px solid var(--edge); }
-.second:hover { background: var(--hover); }
+.second:hover:not(:disabled) { background: var(--hover); }
+/* Not available in the demo. */
+.tools button:disabled { opacity: 0.45; cursor: default; }
 .actions button:not(.primary):hover, .foot button:hover { background: var(--hover); }
 .recent, .tree { display: flex; flex-direction: column; }
 .recent { margin-bottom: 6px; }
@@ -241,8 +246,9 @@ button { border: none; background: transparent; color: var(--ink); font: inherit
 .acts { display: none; flex: none; gap: 2px; padding-right: 6px; }
 .item:hover .acts, .item:focus-within .acts { display: flex; }
 .acts button { padding: 2px 8px; font-size: 12.5px; color: var(--muted-2); }
-.acts button:hover, .acts button:focus-visible { background: var(--surface); color: var(--ink); outline: 1px solid var(--edge); outline-offset: -1px; }
-.acts .del:hover, .acts .del:focus-visible { color: var(--red); }
+.acts button:disabled { opacity: 0.5; cursor: default; }
+.acts button:hover:not(:disabled), .acts button:focus-visible { background: var(--surface); color: var(--ink); outline: 1px solid var(--edge); outline-offset: -1px; }
+.acts .del:hover:not(:disabled), .acts .del:focus-visible { color: var(--red); }
 @media (hover: none) { .acts { display: flex; } }
 .open-mark { flex: none; padding: 0 6px; border: 1px solid var(--line); color: var(--muted-2); font-size: 11px; }
 /* File and folder icons (icons.js), centered on the name's line by the row's align-items. */

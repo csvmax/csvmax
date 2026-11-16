@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import BaseIcon from './BaseIcon.vue'
 import ServerPathDialog from './ServerPathDialog.vue'
 import { NO_FILL } from '../pickers.js'
-import { pickPath, pathValues, isCsvy, writeFile } from '../server.js'
+import { pickPath, pathValues, isCsvy, writeFile, demo, DEMO_OFF } from '../server.js'
 import { Icon } from '../icons.js'
 import { ICON_COLORS, BACKGROUNDS, searchIcons, loadIcons, iconNodes, isIcon, hexColor, darkBackground } from '../base-icons.js'
 import { tableNameProblem, nameFromPath } from '../base.js'
@@ -253,7 +253,7 @@ onMounted(() => dialog.value.showModal())
           <p v-else class="muted">No tables yet.</p>
           <div class="adds">
             <button type="button" class="add" @click="addTables">Add tables…</button>
-            <button type="button" class="add" @click="newTable = true">New table…</button>
+            <button type="button" class="add" :disabled="demo" :title="demo ? DEMO_OFF : undefined" @click="newTable = true">New table…</button>
           </div>
         </fieldset>
       </div>
@@ -339,7 +339,8 @@ input:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
 .arrow.down { clip-path: polygon(0 0, 100% 0, 50% 100%); }
 .adds { display: flex; gap: 8px; }
 .add { padding: 5px 12px; border: 1px solid var(--edge); background: transparent; }
-.add:hover { background: var(--hover); }
+.add:hover:not(:disabled) { background: var(--hover); }
+.add:disabled { opacity: 0.45; cursor: default; }
 .muted { color: var(--muted-2); }
 .bad { color: var(--red); }
 .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }

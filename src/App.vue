@@ -21,6 +21,8 @@ import { DELIMITERS, delimiterName, parse, serialize, columnNames, guessHeader, 
 import { samplesOf } from './prompts.js'
 import { theme, toggleTheme } from './theme.js'
 import FullscreenButton from './components/FullscreenButton.vue'
+import DemoBadge from './components/DemoBadge.vue'
+import { showWelcome } from './demo.js'
 import { columnType, columnTypes } from './types.js'
 import { isSummary } from './summary.js'
 import { needsAll, everywhere } from './filter.js'
@@ -684,7 +686,9 @@ const SAVE_COPY = {
   note: 'Upload a copy under a new name. You keep editing this file.',
 }
 const downloads = computed(() =>
-  server.connection.value ? [...DOWNLOADS, serverKey.value ? SAVE_COPY : SAVE_TO_SERVER] : DOWNLOADS
+  server.connection.value
+    ? [...DOWNLOADS, { ...(serverKey.value ? SAVE_COPY : SAVE_TO_SERVER), off: server.demo.value ? server.DEMO_OFF : '' }]
+    : DOWNLOADS
 )
 
 async function download(id) {
@@ -999,7 +1003,7 @@ let saving = null
 const openLabel = computed(() => (server.connection.value ? 'Open file…' : 'Open local file…'))
 const saveLabel = computed(
   () =>
-    ({ new: 'New · saves with the first edit', saved: 'Saved', saving: 'Saving…' })[saveState.value] ??
+    ({ new: 'New · saves with the first edit', saved: server.demo.value ? 'Demo · kept in this tab' : 'Saved', saving: 'Saving…' })[saveState.value] ??
     `Not saved: ${saveError.value}`
 )
 
@@ -1008,7 +1012,7 @@ const saveLabel = computed(
 watch([serverKey, pendingKey, tab], ([key, pending, t]) => {
   // A base's URL is BaseApp's.
   if (pending || inBase) return
-  const url = key ? `${server.pagePath(key)}${t === 'table' ? '' : `?view=${t}`}` : server.homePath
+  const url = server.withLink(key ? `${server.pagePath(key)}${t === 'table' ? '' : `?view=${t}`}` : server.homePath)
   if (url !== location.pathname + location.search) history.replaceState(history.state, '', url)
 })
 
@@ -1430,6 +1434,14 @@ async function disconnectServer() {
   await openLocal()
 }
 
+/** Try the demo connected: its files to pick from, under the welcome popup. */
+async function startDemo() {
+  if (inBase || pendingKey.value) return
+  openDialog.value = true
+  await nextTick()
+  showWelcome()
+}
+
 function openPicker() {
   if (inBase) emit('open-dialog')
   else if (server.connection.value) openDialog.value = true
@@ -1554,6 +1566,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
         <button class="tab" :class="{ on: tab === 'text' }" @click="showTab('text')">Text</button>
       </template>
       <div class="spacer" />
+      <DemoBadge />
       <FullscreenButton />
       <button
         class="theme"
@@ -1941,7 +1954,10 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
             <button class="primary" @click="openPicker">{{ openLabel }}</button>
             <button @click="pasteDocument">Paste</button>
           </div>
-          <p v-if="server.connection.value" class="note">
+          <p v-if="server.demo.value" class="note">
+            Connected to the csvmax demo: changes stay in this tab until you reload. Local files stay in this browser.
+          </p>
+          <p v-else-if="server.connection.value" class="note">
             Connected to {{ server.host.value }}: files opened from it save back there. Local files stay in this browser.
           </p>
           <p v-else class="note">Everything stays in this browser. Nothing is uploaded.</p>
@@ -1960,7 +1976,8 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
       <template v-if="serverKey">
         <button
           class="meta name mono rename"
-          :title="`${server.connection.value?.url}/${serverKey} — click to rename or move`"
+          :disabled="server.demo.value"
+          :title="`${server.connection.value?.url}/${serverKey} — ${server.demo.value ? `renaming and moving aren’t available in the demo` : 'click to rename or move'}`"
           @click="moveDialog = { key: serverKey, focus: 'name' }"
         >
           {{ serverKey }}
@@ -1980,7 +1997,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
       <div class="spacer" />
       <span v-if="doc && tab === 'table'" class="hint">Double-click or Enter to edit · Right-click for rows and columns</span>
       <span v-else-if="doc && tab === 'gallery'" class="hint">Click a card to open it · {{ sort ? 'Clear the sort to drag cards' : 'Drag to reorder' }}</span>
-      <ServerConnect ref="connectButton" :inert="!!busy" @disconnect="disconnectServer" />
+      <ServerConnect ref="connectButton" :inert="!!busy" @disconnect="disconnectServer" @demo="startDemo" />
     </footer>
 
     <SqlDialog
@@ -2329,7 +2346,8 @@ button.more-item .changed::before { content: ''; display: inline-block; width: 7
 .meta { color: var(--muted-2); }
 .name { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
 .rename { padding: 2px 4px; margin: -2px -4px; border: none; background: none; text-align: left; }
-.rename:hover { background: var(--hover); color: var(--ink); text-decoration: underline; }
+.rename:hover:not(:disabled) { background: var(--hover); color: var(--ink); text-decoration: underline; }
+.rename:disabled { color: inherit; cursor: default; }
 .edited { display: flex; align-items: center; gap: 7px; }
 .edited .tri { width: 10px; height: 10px; }
 .hint { color: var(--muted); }

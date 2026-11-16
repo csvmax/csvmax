@@ -2,7 +2,8 @@
 import { ref, nextTick, onMounted, onUnmounted, useId } from 'vue'
 
 defineProps({
-  // [{ id, title, note }]: one menu item per way of downloading, the note saying what is and isn't in the file.
+  // [{ id, title, note, off? }]: one menu item per way of downloading, the note saying what is and isn't in the file;
+  // off: why the item is disabled (shown in its note's place), or '' for none.
   options: { type: Array, default: () => [] },
   disabled: Boolean,
   // The trigger's text; the Copy as menu uses this one too.
@@ -16,7 +17,7 @@ const emit = defineEmits(['pick'])
 const open = ref(false)
 const root = ref(null)
 
-const items = () => [...(root.value?.querySelectorAll('[role="menuitem"]') ?? [])]
+const items = () => [...(root.value?.querySelectorAll('[role="menuitem"]:not(:disabled)') ?? [])]
 
 async function toggleOpen(focusFirst = false) {
   open.value = !open.value
@@ -78,10 +79,12 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
         tabindex="-1"
         :aria-labelledby="`${uid}-${o.id}-title`"
         :aria-describedby="`${uid}-${o.id}-note`"
+        :disabled="!!o.off"
+        :title="o.off || undefined"
         @click="pick(o.id)"
       >
         <span :id="`${uid}-${o.id}-title`" class="title">{{ o.title }}</span>
-        <span :id="`${uid}-${o.id}-note`" class="note">{{ o.note }}</span>
+        <span :id="`${uid}-${o.id}-note`" class="note">{{ o.off || o.note }}</span>
       </button>
     </div>
   </div>
@@ -130,7 +133,8 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
   background: transparent;
   text-align: left;
 }
-.menu button:hover, .menu button:focus-visible { background: var(--hover); outline: none; }
+.menu button:hover:not(:disabled), .menu button:focus-visible { background: var(--hover); outline: none; }
+.menu button:disabled { color: var(--muted); cursor: default; }
 .title { font-weight: 600; }
 .status { color: var(--blue); font-size: 12.5px; }
 .note { font-size: 12px; color: var(--muted-2); line-height: 1.35; }

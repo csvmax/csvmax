@@ -1,7 +1,9 @@
 <script setup>
 import { ref, shallowRef, defineAsyncComponent } from 'vue'
 import App from './App.vue'
+import DemoWelcome from './components/DemoWelcome.vue'
 import * as server from './server.js'
+import { welcome } from './demo.js'
 
 // Base mode, loaded with the first base opened: the app's own code stays as it was for a single file.
 const BaseApp = defineAsyncComponent(() => import('./BaseApp.vue'))
@@ -9,8 +11,11 @@ const BaseApp = defineAsyncComponent(() => import('./BaseApp.vue'))
 // What the page shows: one file (App, as the URL names it), or a base (BaseApp) while one is open: { key, create },
 // create for a new base not written yet. A link to a base while not connected opens App, which asks to connect
 // and then hands the base over (open-base).
-const urlKey = server.keyFromPath(location.pathname)
-const base = shallowRef(urlKey && server.isBase(urlKey) && server.connection.value ? { key: urlKey, create: false } : null)
+const base = shallowRef(null)
+function start() {
+  const urlKey = server.keyFromPath(location.pathname)
+  base.value = urlKey && server.isBase(urlKey) && server.connection.value ? { key: urlKey, create: false } : null
+}
 // After a base closes, App starts with nothing open (blank) at the root URL; key remounts it.
 const blank = ref(false)
 const appKey = ref(0)
@@ -20,21 +25,114 @@ function openBase(key, { create = false } = {}) {
 }
 /** The base closed: to url (server.homePath, /app/, with nothing open, or a file's page, which then opens). */
 function leaveBase(url, { empty = false } = {}) {
-  history.replaceState(history.state, '', url)
+  history.replaceState(history.state, '', server.withLink(url))
   base.value = null
   blank.value = empty
   appKey.value++
 }
+
+// --- ?open= links ------------------------------------------------------------------------------------------------
+// /app/?open=<base64url of JSON { server, key, file, table?, view?, strip? }> connects to server with key for this
+// browser tab only (server.js connectLink, which refuses a key that isn't read-only), then opens file: a CSV or CSVY
+// file, or a base on its table, on view (table, gallery or text). The link stays in the address bar, so a reload
+// opens it afresh, unless strip is true: then it is taken out as soon as it is read. Nothing shows until it is done.
+const open = new URLSearchParams(location.search).get('open')
+const linking = ref(open !== null)
+const linkError = ref('')
+const withoutOpen = () => {
+  const q = new URLSearchParams(location.search)
+  q.delete('open')
+  const s = q.toString()
+  return `${location.pathname}${s ? `?${s}` : ''}`
+}
+
+/** The link's JSON, or null when it isn't one. Base64 with + and / (and padding) is read too. */
+function readLink(raw) {
+  try {
+    const b64 = raw.replace(/ /g, '+').replace(/-/g, '+').replace(/_/g, '/')
+    const link = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))))
+    const text = (x) => typeof x === 'string' && x.trim() !== ''
+    return link && text(link.server) && text(link.key) && text(link.file) ? link : null
+  } catch {
+    return null
+  }
+}
+
+async function openLink() {
+  const link = readLink(open)
+  if (!link) return (linkError.value = 'This link is broken: its ?open= part isn’t a csvmax link. Check that it was copied whole.')
+  if (link.strip === true) history.replaceState(history.state, '', withoutOpen())
+  try {
+    await server.connectLink(link.server, link.key)
+  } catch (e) {
+    linkError.value = e.message
+    return
+  }
+  if (link.strip !== true) server.keepLink(open.replace(/ /g, '+').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''))
+  const q = new URLSearchParams()
+  if (typeof link.table === 'string' && link.table) q.set('table', link.table)
+  if (['gallery', 'text'].includes(link.view)) q.set('view', link.view)
+  const s = q.toString()
+  history.replaceState(history.state, '', server.withLink(`${server.pagePath(server.pathKey(link.file))}${s ? `?${s}` : ''}`))
+  start()
+  linking.value = false
+}
+/** Past a link that couldn't open: the page as it would be without it, on the browser's own connection. */
+function skipLink() {
+  history.replaceState(history.state, '', withoutOpen())
+  start()
+  linking.value = false
+}
+
+if (linking.value) openLink()
+else start()
 </script>
 
 <template>
-  <BaseApp
-    v-if="base"
-    :key="base.key"
-    :base-key="base.key"
-    :create="base.create"
-    @open-base="openBase"
-    @leave="leaveBase"
-  />
-  <App v-else :key="appKey" :blank="blank" @open-base="openBase" />
+  <div v-if="linking" class="link-page">
+    <template v-if="linkError">
+      <p class="lead">Couldn’t open the link</p>
+      <p class="error" role="alert"><span class="dot" />{{ linkError }}</p>
+      <p>Nothing was connected or saved.</p>
+      <div class="actions">
+        <button class="primary" @click="skipLink">Continue to csvmax</button>
+      </div>
+    </template>
+    <p v-else class="lead" role="status">Opening the link…</p>
+  </div>
+  <template v-else>
+    <BaseApp
+      v-if="base"
+      :key="base.key"
+      :base-key="base.key"
+      :create="base.create"
+      @open-base="openBase"
+      @leave="leaveBase"
+    />
+    <App v-else :key="appKey" :blank="blank" @open-base="openBase" />
+  </template>
+  <DemoWelcome v-if="welcome && !linking" />
 </template>
+
+<style scoped>
+.link-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 100%;
+  padding: 24px;
+  background: var(--bg);
+  color: var(--muted-2);
+  text-align: center;
+}
+.link-page p { margin: 0; max-width: 560px; }
+.lead { margin-bottom: 4px; color: var(--ink); font-size: 18px; font-weight: 600; }
+.error { display: flex; align-items: baseline; gap: 8px; color: var(--red); text-align: left; }
+.dot { flex: none; width: 10px; height: 10px; background: var(--red); }
+.actions { display: flex; gap: 8px; margin-top: 18px; }
+.actions button { padding: 7px 16px; border: 1px solid var(--edge); background: transparent; color: var(--ink); font: inherit; }
+.actions button.primary { font-weight: 600; background: var(--fill); border-color: var(--fill); color: var(--fill-ink); }
+.actions button.primary:hover { background: var(--red); border-color: var(--red); color: #fff; }
+</style>
