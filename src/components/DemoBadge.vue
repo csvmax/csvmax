@@ -9,13 +9,14 @@ import { showWelcome } from '../demo.js'
 </template>
 
 <style scoped>
+/* As tall as the Full screen button and theme switch beside it (same font size, padding and border). */
 .demo-badge {
-  margin: 0 10px 12px 0;
-  padding: 1px 7px;
+  margin: 0 8px 8px 0;
+  padding: 5px 10px;
   border: 1px solid var(--blue);
   background: transparent;
   color: var(--blue);
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
