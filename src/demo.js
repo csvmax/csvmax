@@ -2,11 +2,12 @@
 import { ref, watch, nextTick } from 'vue'
 import { demo } from './server.js'
 
-// The demo's server and read-only key, for Try the demo (ServerConnect). It shows only while both are set; a build
-// can set them with VITE_DEMO_SERVER and VITE_DEMO_KEY.
+// The demo's server and read-only key, for Try the demo (ServerConnect). The key only reads the demo space, so it
+// can be public (it is in the page anyway). The button shows only while both are set; a build can set them with
+// VITE_DEMO_SERVER and VITE_DEMO_KEY.
 export const DEMO = {
-  server: import.meta.env.VITE_DEMO_SERVER ?? 'https://highland.turan.workers.dev',
-  key: import.meta.env.VITE_DEMO_KEY ?? '',
+  server: import.meta.env.VITE_DEMO_SERVER ?? 'https://demo.csvmax.com',
+  key: import.meta.env.VITE_DEMO_KEY ?? 'hl_ThlwmaGoJrlx_3mvTaLqQzu9p1NDYFJNimJJgjeeQP8',
 }
 
 // The welcome popup (DemoWelcome, in Root): up at each load in the demo, and again from the Demo badge.

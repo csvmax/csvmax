@@ -104,9 +104,9 @@ Remove an item when it is fixed; add new ones as they come up.
 
 ## Demo mode and links
 
-- The demo's server URL and read-only key aren't known yet: `DEMO` in
-  `src/demo.js` has Highland's URL and an empty key, so Try the demo is hidden
-  until the key is filled in (or set with `VITE_DEMO_KEY` at build time).
+- The demo's read-only key is in `src/demo.js`, so it is in the repository as
+  well as in the page: anyone can read the demo space with it (by design). A
+  new key needs a commit (or `VITE_DEMO_KEY` at build time).
 - Try the demo connects as the form does, so the demo connection is kept in
   `localStorage` like any other: the next visit is the demo again (welcome
   popup and all) until Disconnect.

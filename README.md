@@ -1023,9 +1023,9 @@ anything is sent. Recent files and views stay in memory too; theme, text
 size, row height and other display settings save as always.
 
 **Try the demo** in the Connect to your server form fills in the demo's
-server and read-only key and connects. They are `DEMO` in `src/demo.js` (a
-build can set `VITE_DEMO_SERVER` and `VITE_DEMO_KEY`); the button shows only
-while both are set.
+server (`https://demo.csvmax.com`) and read-only key and connects. They are
+`DEMO` in `src/demo.js` (a build can set `VITE_DEMO_SERVER` and
+`VITE_DEMO_KEY`); the button shows only while both are set.
 
 **Links** open a server file in one click:
 `/app/?open=<base64url of JSON>`, where the JSON is
