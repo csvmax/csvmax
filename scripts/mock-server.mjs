@@ -10,6 +10,10 @@
 //   SEED=dir          start "test" with the files under dir (keys are their paths in it)
 //   DEMO_SEED=dir     the same for "demo"
 //   LOG=1             print each request (method, path, space), to see what writes
+//   THUMB_FAIL=regex  keys listed with "thumb": true whose ?thumb is a 404 anyway, as when an image changes between
+//                     Highland's list and the request
+// Thumbnails, as Highland's thumbnails module has them: a seed's .thumbs/<key> is <key>'s thumbnail, GET /<key>?thumb
+// sends it (404 when there is none) and GET / lists <key> with "thumb": true. A write, move or delete of <key> drops it.
 // Like Highland, GET /?whoami answers { space, key, access, modules }, and a read-only key's writes get a 403.
 import { createServer } from 'node:http'
 import { readdirSync, readFileSync } from 'node:fs'
@@ -22,6 +26,8 @@ const binary = process.env.BINARY !== '0'
 const log = !!process.env.LOG
 const spaces = { test: new Map(), demo: new Map() } // space → key → { body: Buffer, uploaded }
 const published = new Set() // `${space}/${key}` with a public link
+const thumbs = { test: new Map(), demo: new Map() } // space → key → thumbnail bytes
+const thumbFail = process.env.THUMB_FAIL ? new RegExp(process.env.THUMB_FAIL) : null
 // Bearer token → the key: its space, name and access.
 const keys = new Map([
   [process.env.TOKEN ?? 'test-token', { space: 'test', key: 'main', access: 'read-write' }],
@@ -51,8 +57,11 @@ const walk = (dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]))
 for (const [space, dir] of [['test', process.env.SEED], ['demo', process.env.DEMO_SEED]])
   if (dir)
-    for (const path of walk(dir))
-      spaces[space].set(relative(dir, path).split('\\').join('/'), { body: readFileSync(path), uploaded: new Date().toISOString() })
+    for (const path of walk(dir)) {
+      const key = relative(dir, path).split('\\').join('/')
+      if (key.startsWith('.thumbs/')) thumbs[space].set(key.slice('.thumbs/'.length), readFileSync(path))
+      else spaces[space].set(key, { body: readFileSync(path), uploaded: new Date().toISOString() })
+    }
 
 function send(res, status, body, type = 'application/json') {
   if (cors) {
@@ -74,6 +83,7 @@ createServer(async (req, res) => {
   const publicInfo = (key) =>
     published.has(`${who.space}/${key}`) ? { public: true, url: `http://localhost:${port}/p/${who.space}/${key}` } : { public: false }
   const info = (key) => ({ key, size: files.get(key).body.length, uploaded: files.get(key).uploaded })
+  const listed = (key) => ({ ...info(key), thumb: thumbs[who.space].has(key) || null })
   const url = new URL(req.url, 'http://x')
   const key = decodeURIComponent(url.pathname.slice(1))
   if (key === 'mcp' || key.startsWith('mcp/')) return fail(res, 400, 'mcp is reserved')
@@ -82,13 +92,15 @@ createServer(async (req, res) => {
 
   if (req.method === 'GET') {
     if (!key && url.searchParams.has('whoami'))
-      return send(res, 200, { space: who.space, key: who.key, access: who.access, modules: { binary, public: false, thumbnails: false, csvmax: true } })
+      return send(res, 200, { space: who.space, key: who.key, access: who.access, modules: { binary, public: false, thumbnails: thumbs[who.space].size > 0, csvmax: true } })
     if (!key) {
-      const list = [...files.keys()].sort().map(info)
+      const list = [...files.keys()].sort().map(listed)
       return send(res, 200, { count: list.length, files: list })
     }
     if (!files.has(key)) return fail(res, 404, 'not found')
     if (url.searchParams.has('public')) return send(res, 200, publicInfo(key))
+    if (url.searchParams.has('thumb'))
+      return thumbs[who.space].has(key) && !thumbFail?.test(key) ? send(res, 200, thumbs[who.space].get(key), 'image/webp') : fail(res, 404, 'no thumbnail')
     return send(res, 200, files.get(key).body, typeOf(key, files.get(key).body))
   }
 
@@ -112,6 +124,7 @@ createServer(async (req, res) => {
     if (!body.length) return fail(res, 400, 'empty body')
     if (!binary && !isText(body)) return fail(res, 403, 'The binary module is off for this space')
     files.set(key, { body, uploaded: new Date().toISOString() })
+    thumbs[who.space].delete(key)
     return send(res, 200, info(key))
   }
 
@@ -119,6 +132,7 @@ createServer(async (req, res) => {
   if (req.method === 'DELETE') {
     if (!files.has(key)) return send(res, 404, { op: 'delete', path: key, status: 404, error: `No such object: ${key}` })
     files.delete(key)
+    thumbs[who.space].delete(key)
     return send(res, 200, { op: 'delete', path: key, status: 200, deleted: [key] })
   }
 
@@ -151,12 +165,14 @@ createServer(async (req, res) => {
     // A copy, then the original deleted: the moved file has a new uploaded time.
     files.set(to, { body: files.get(key).body, uploaded: new Date().toISOString() })
     files.delete(key)
+    thumbs[who.space].delete(key)
+    thumbs[who.space].delete(to)
     return send(res, 200, { ...rename, status: 200, moved: [{ from: key, to }] })
   }
 
   fail(res, 405, 'method not allowed')
 }).listen(port, () =>
   console.log(
-    `mock file server on http://localhost:${port} (${[...keys].map(([t, k]) => `${t}: ${k.space} ${k.access}`).join(', ')}${cors ? '' : ', no CORS'}${binary ? '' : ', text only'}; ${spaces.test.size} files in test, ${spaces.demo.size} in demo)`
+    `mock file server on http://localhost:${port} (${[...keys].map(([t, k]) => `${t}: ${k.space} ${k.access}`).join(', ')}${cors ? '' : ', no CORS'}${binary ? '' : ', text only'}; ${spaces.test.size} files in test, ${spaces.demo.size} in demo, ${thumbs.test.size + thumbs.demo.size} thumbnails)`
   )
 )

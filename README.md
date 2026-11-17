@@ -102,6 +102,19 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   the file's name). **+ New card** stays last, a square as tall as its row.
   Only the rows in view are drawn, so large files scroll as they do with
   other cards. On or off per file, in CSVY too.
+- **Thumbnails**: on S and M cards, image-only cards and covers load a
+  Server path image's thumbnail instead of the image when the server has
+  one: Highland's thumbnails module makes 320 px WebP thumbnails, `GET /`
+  marks the images that have a current one with `"thumb": true`, and
+  `GET <url>/<key>?thumb` sends it (a public link loads its own `?thumb`).
+  Which images have one is read from the list once per open file or base.
+  An image without a thumbnail, or whose thumbnail can't be downloaded or
+  read, loads whole, so a card never breaks over it. L cards always load
+  the image itself (320 px looks soft at that size on a high-density
+  screen), and so do the card popup and its side image. A thumbnail and
+  its image are kept apart, each downloaded once per open file: going from
+  S or M to L downloads the images, and back again shows the thumbnails
+  already there.
 - **Card popup**: click a card to see every field, larger; ← and → go to the
   previous and next card, Esc closes. Click a value to edit it with the
   table's own editors (date and time pickers, chips with their dictionary,
@@ -1124,7 +1137,8 @@ Any server with this API works; the URL is yours, csvmax never has one built in.
   `space` and `access`: `read-write` or `read-only`) turns on demo mode for
   the `demo` space, lets `?open=` links check that their key is read-only, and
   shows **Upload…** in the Server path picker, which frames `<url>/ui/pick/`; `GET` and `POST <url>/<key>?public` read and turn
-  on a file's public link (`{"public", "url"}`) for **Store public URLs**.
+  on a file's public link (`{"public", "url"}`) for **Store public URLs**; `"thumb": true` on an image in `GET /` and
+  `GET <url>/<key>?thumb` (its thumbnail, or a 404) give S and M gallery cards **Thumbnails**.
 - Every request sends `Authorization: Bearer <token>`.
 - Text only: UTF-8 without null bytes, up to 10 MB (otherwise 415 or 413; an
   empty body is a 400). `mcp` is reserved. Errors are JSON `{"error": "..."}`.
@@ -1147,7 +1161,10 @@ under a folder, their paths there as keys. It answers `GET /?whoami` and
 public links as Highland does, and has two read-only keys: `read-only-token`
 for the same space and `demo-token` for a second space, `demo` (its files
 from `DEMO_SEED=<dir>`), whose writes get a 403. `LOG=1` prints each request
-with its method and space, to see what writes.
+with its method and space, to see what writes. Thumbnails come from the seed
+too: `.thumbs/<key>` in a seed folder is `<key>`'s thumbnail, which `GET /`
+lists with `"thumb": true` and `?thumb` sends; `THUMB_FAIL=<regex>` lists
+matching keys but answers their `?thumb` with a 404, to try the fallback.
 
 ## Icons and the browser tab
 

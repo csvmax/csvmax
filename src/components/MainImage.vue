@@ -1,6 +1,6 @@
 <script setup>
 import { ref, watch, onMounted, onUnmounted } from 'vue'
-import { imageUrl, thumbOf, firstValue, baseName } from '../server.js'
+import { imageUrl, thumbUrl, firstValue, baseName } from '../server.js'
 import { safeImage } from '../htmltags.js'
 import { linkOf } from '../links.js'
 
@@ -10,14 +10,17 @@ import { linkOf } from '../links.js'
 // the card popup (mode 'side') it scales to its sidebar, a click opening it full size ('open' with its address);
 // on cards (mode 'cover', with lazy) it fills a band on top and only loads once on screen; as an image-only card
 // (mode 'fit', with lazy) it fills the card, which GalleryView shapes to the image's proportions ('ratio' says them
-// once it loads). A Server path cell with several files shows the first; a public URL loads without the token, and
-// as a cover its thumbnail (?thumb).
+// once it loads). A Server path cell with several files shows the first; a public URL loads without the token.
+// With small (S and M cards), a Server path image loads its thumbnail when it has one (server.js thumbUrl), and the
+// image itself when it has none or the thumbnail can't be read.
 const props = defineProps({
   // The column's kind: 'url' or 'serverpath'.
   kind: { type: String, required: true },
   value: { type: String, default: '' },
   mode: { type: String, default: 'side' },
   lazy: Boolean,
+  // S and M cards: a thumbnail, where the server has one.
+  small: Boolean,
 })
 const emit = defineEmits(['open', 'ratio'])
 
@@ -36,9 +39,12 @@ const urlOf = (text) => {
 const name = () => (props.kind === 'url' ? props.value.trim().split(/[?#]/)[0].split('/').filter(Boolean).at(-1) ?? props.value : baseName(firstValue(props.value)))
 
 let run = 0
-async function load() {
+// src is a thumbnail: one that can't be read gives way to the image.
+let thumb = false
+async function load(full = false) {
   const n = ++run
   src.value = ''
+  thumb = false
   broken.value = false
   reason.value = ''
   if (!props.value.trim() || !seen.value) return
@@ -50,15 +56,18 @@ async function load() {
   }
   try {
     const first = firstValue(props.value)
-    const url = await (props.mode === 'cover' ? thumbOf(first) : imageUrl(first))
-    if (n === run) src.value = url
+    const small = props.small && !full ? await thumbUrl(first) : null
+    const url = small ?? (await imageUrl(first))
+    if (n !== run) return
+    src.value = url
+    thumb = !!small
   } catch (e) {
     if (n !== run) return
     broken.value = true
     reason.value = e.status === 404 ? 'Missing: this file isn’t on the server' : `Can’t show it: ${e.message}`
   }
 }
-watch(() => [props.value, props.kind, seen.value], load, { immediate: true })
+watch(() => [props.value, props.kind, props.small, seen.value], () => load(), { immediate: true })
 
 let observer = null
 onMounted(() => {
@@ -78,6 +87,7 @@ function onLoad(e) {
   if (w > 0 && h > 0) emit('ratio', w / h)
 }
 function onError() {
+  if (thumb) return load(true)
   broken.value = true
   reason.value ||= 'The image can’t be read'
 }

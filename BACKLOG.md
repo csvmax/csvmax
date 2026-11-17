@@ -231,11 +231,14 @@ Remove an item when it is fixed; add new ones as they come up.
   cards does.
 - Main content: Comark's components syntax (`::name`, `:name[…]{…}`) and
   attributes (`{.class}`) are off, so they show as written.
-- **A hidden main-image column breaks the gallery**: when a table's `hidden:`
-  list has the gallery's `mainImage` column, each card shows the file name on
-  a grey placeholder and no `<img>` is drawn (seen with `showOnlyMainImage:
-  true`, `cardSize: large`, a Server path column). Hiding a column in the
-  table shouldn't change the gallery. (Reading log demo keeps Cover visible.)
+- Thumbnails (S and M cards): which images have one is read from the
+  server's list once per open file or base, so a thumbnail made while it is
+  open shows only once it is opened again. One listed but gone by the time
+  it is asked for (a 404), or that can't be read, loads the image instead;
+  a key whose thumbnail failed isn't asked for again until then. S and M
+  cards take thumbnails whatever the Gallery's text size, so at 200% they
+  can look soft too. Public links' `?thumb` (and its fallback) wasn't tried
+  against a server: the mock's `/p/` links serve nothing.
 
 ## Opening a row
 

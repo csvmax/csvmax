@@ -315,8 +315,9 @@ export function baseName(value) {
 }
 // A Highland public link: /p/<id>/…, whose ?thumb is its thumbnail (or redirects to the image when it has none).
 const PUBLIC_LINK = /^https?:\/\/[^/]+\/p\/[0-9a-f]+\//i
-/** A small version of an image value for lists and card covers: a public link's ?thumb, else the image itself. */
-export const thumbOf = (value) => (PUBLIC_LINK.test(value) && !/\.svg$/i.test(pathOf(value)) ? Promise.resolve(`${value}?thumb`) : imageUrl(value))
+const publicThumb = (value) => (PUBLIC_LINK.test(value) && !/\.svg$/i.test(pathOf(value)) ? `${value}?thumb` : null)
+/** A small version of an image value for the card popup's file lists: a public link's ?thumb, else the image itself. */
+export const thumbOf = (value) => (publicThumb(value) ? Promise.resolve(publicThumb(value)) : imageUrl(value))
 /** Every folder files are in, from their keys' prefixes: a/b/c.md is in a and a/b. Sorted. */
 export const foldersOf = (files) =>
   [...new Set(files.flatMap((f) => f.key.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/'))))].sort()
@@ -334,14 +335,18 @@ const images = new Map()
 export function imageUrl(key) {
   // A public URL loads as it is, without the token.
   if (isUrlValue(key)) return Promise.resolve(key.trim())
-  const id = `${connection.value?.url}\n${key}`
+  return download(key)
+}
+// query: '' for the image, '?thumb' for its thumbnail: two entries, each downloaded once.
+function download(key, query = '') {
+  const id = `${connection.value?.url}\n${key}${query}`
   let url = images.get(id)
   if (!url) {
     url = (async () => {
       if (!connection.value) throw new ServerError('not connected')
       let res
       try {
-        res = await request(connection.value, key)
+        res = await request(connection.value, key, { query })
       } catch (e) {
         if (e.status === 403) throw new ServerError(`the server refused to send it (403${e.reason ? `: ${e.reason}` : ''})`, 403)
         throw e
@@ -369,6 +374,25 @@ export function forgetImages() {
   for (const url of images.values()) url.then(URL.revokeObjectURL, () => {})
   images.clear()
   imageRatios.clear()
+  thumbs = null
+}
+
+// Highland's thumbnails (its thumbnails module): GET /<key>?thumb is a 320 px WebP of an image, and GET / marks the
+// images that have one for their current version with "thumb": true. Which ones do is read from the list once, the
+// first time a card asks, and kept until forgetImages, as the images are: { url, keys: Promise<Set> }.
+let thumbs = null
+/**
+ * A thumbnail of an image value for S and M cards, or null when it has none (load the image instead): a key's ?thumb
+ * when the server lists it with "thumb": true and sends it, a public link's ?thumb (which redirects to the image when
+ * there is none). Never rejects.
+ */
+export async function thumbUrl(value) {
+  if (isUrlValue(value)) return publicThumb(value.trim())
+  const url = connection.value?.url
+  if (thumbs?.url !== url)
+    thumbs = { url, keys: fileList().then((files) => new Set(files.filter((f) => f.thumb === true).map((f) => f.key)), () => new Set()) }
+  if (!(await thumbs.keys).has(value)) return null
+  return download(value, '?thumb').catch(() => null)
 }
 // Images' width / height as image-only cards found them (GalleryView), by the cell's text, until forgetImages: a
 // card scrolled back into view keeps its shape instead of starting square again.

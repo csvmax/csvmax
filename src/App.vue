@@ -1936,6 +1936,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
           :settings="cardSettings"
           :scale="galleryZoom"
           :width="cardWidth"
+          :thumbs="cardSize !== 'large'"
           :display="popupDisplay"
           :context="inBase ? tableName : ''"
           :depth="stackDepth"

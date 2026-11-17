@@ -32,6 +32,9 @@ const props = defineProps({
   scale: { type: Number, default: 1 },
   // The narrowest a card gets at 100%, in px (Card size); image-only rows aim at PHOTO_HEIGHT of it.
   width: { type: Number, default: 240 },
+  // Card size S or M: Server path images load as Highland's thumbnails where it has them (MainImage small). L loads
+  // the images themselves, as 320 px looks soft at its size.
+  thumbs: Boolean,
   // The card popup's size and zoom (see CardPopup), not the cards'.
   display: { type: Object, required: true },
   // In a base: the table's name for the popup's title, and how many popups the base stacks on it (CardPopup).
@@ -595,7 +598,7 @@ const bindRow = (row) => (el) => el && (el.__row = row)
           @pointermove="moveTip"
           @pointerleave="hideTip"
         >
-          <MainImage v-if="t.text.trim()" :kind="imageCol.kind" :value="t.text" mode="fit" lazy @ratio="(r) => setRatio(t.text, r)" />
+          <MainImage v-if="t.text.trim()" :kind="imageCol.kind" :value="t.text" mode="fit" lazy :small="thumbs" @ratio="(r) => setRatio(t.text, r)" />
           <div v-else class="photo-empty">{{ t.tip }}</div>
         </div>
         <button v-else class="new-card photo" :style="t.style" title="Add a row at the end of the file and open it" @click="addCard()">
@@ -632,6 +635,7 @@ const bindRow = (row) => (el) => el && (el.__row = row)
             :value="api.text(card.row, settings.image)"
             mode="cover"
             lazy
+            :small="thumbs"
           />
           <div v-if="card.title" v-node="card.title" class="card-title" />
           <div v-else class="card-title" :class="{ untitled: !card.named }">{{ card.label }}</div>
