@@ -1463,6 +1463,19 @@ async function tryDemo() {
 // In the demo with no base open, its picker of bases (DemoWelcome with picker, up while welcome is) takes the place
 // of the Open file dialog: the demo is for its bases.
 const demoPicker = computed(() => !inBase && server.demo.value && welcome.value)
+// The picker closed without a base picked (its close follows a pick too): with nothing open, the demo is over, so the
+// page is the app's own blank one, not an empty page connected to the demo.
+let pickedDemoBase = false
+function pickDemoBase(key) {
+  pickedDemoBase = true
+  openBase(key)
+}
+function closeDemoPicker() {
+  openNote.value = ''
+  if (pickedDemoBase || doc.value || !server.demo.value) return
+  server.leaveDemo()
+  history.replaceState(history.state, '', server.homePath)
+}
 /** The Open file dialog, or the demo's picker, with note saying why it opened ('' for none). */
 function showOpen(note = '') {
   openNote.value = note
@@ -2062,7 +2075,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
     <div v-if="dragging" class="drop"><span>Drop to open</span></div>
     <div v-if="busy" class="busy" role="status"><span>{{ busy }}</span></div>
 
-    <DemoWelcome v-if="demoPicker" picker :note="openNote" @open-base="openBase" @close="openNote = ''" />
+    <DemoWelcome v-if="demoPicker" picker :note="openNote" @open-base="pickDemoBase" @close="closeDemoPicker" />
     <OpenDialog
       v-if="openDialog"
       ref="openDialogRef"

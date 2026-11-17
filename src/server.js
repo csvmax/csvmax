@@ -613,6 +613,8 @@ async function check(url, token) {
 
 /** Forget the connection: a link's only in this tab, where the browser's own one stays for the next visit. */
 export const disconnect = () => use(null)
+/** Out of the demo (its picker closed, or its base): back to the browser's own connection, or none, as a reload would. */
+export const leaveDemo = () => demo.value && use(valid(read(CONNECTION_KEY)))
 
 export const isCsvy = (key) => /\.csvy$/i.test(key)
 export const isTable = (key) => /\.csvy?$/i.test(key)

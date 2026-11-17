@@ -29,6 +29,8 @@ function openBase(key, { create = false } = {}) {
 }
 /** The base closed: to url (server.homePath, /app/, with nothing open, or a file's page, which then opens). */
 function leaveBase(url, { empty = false } = {}) {
+  // A demo base closed to the home page ends the demo: the app's own blank page, not one connected to the demo.
+  if (url === server.homePath) server.leaveDemo()
   history.replaceState(history.state, '', server.withLink(url))
   base.value = null
   blank.value = empty
