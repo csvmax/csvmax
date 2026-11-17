@@ -469,8 +469,9 @@ function onContextMenu(e, row) {
   root.append(Object.assign(document.createElement('div'), { className: 'tabulator-menu-separator' }))
   item('Delete card', () => deleteCard(row), 'danger')
   document.body.append(root)
-  root.style.left = `${Math.min(e.clientX, innerWidth - root.offsetWidth - 8)}px`
-  root.style.top = `${Math.min(e.clientY, innerHeight - root.offsetHeight - 8)}px`
+  // window's: the component has its own innerWidth (the grid's), which made this NaN and left the menu at 0.
+  root.style.left = `${Math.min(e.clientX, window.innerWidth - root.offsetWidth - 8)}px`
+  root.style.top = `${Math.min(e.clientY, window.innerHeight - root.offsetHeight - 8)}px`
   menu = root
   document.addEventListener('pointerdown', menuOutside, true)
   document.addEventListener('keydown', menuKey, true)
