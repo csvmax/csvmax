@@ -12,6 +12,15 @@
             "value": "frame-ancestors 'self'"
           }
         ]
+      },
+      {
+        "regex": "^/app/(?:[^a].*|a(?:[^s].*)?|as(?:[^s].*)?|ass(?:[^e].*)?|asse(?:[^t].*)?|asset(?:[^s].*)?|assets(?:[^/].*)?)?$",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
       }
     ],
     "redirects": [
@@ -20,7 +29,7 @@
     ],
     "rewrites": [
       {
-        "source": "/app/**",
+        "regex": "^/app/(?:[^a].*|a(?:[^s].*)?|as(?:[^s].*)?|ass(?:[^e].*)?|asse(?:[^t].*)?|asset(?:[^s].*)?|assets(?:[^/].*)?)?$",
         "destination": "/app/index.html"
       }
     ]

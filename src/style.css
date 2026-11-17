@@ -134,6 +134,39 @@ textarea:focus, input:focus { outline: none; }
 #fs-rim2 .top { stop-opacity: var(--rim2-top); }
 #fs-rim2 .side { stop-opacity: 0; }
 
+/* "csvmax was updated. Reload" (update.js): bottom right, above the status bar (two rows high when it wraps). */
+.update-notice {
+  inset: auto 16px 92px auto;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 14px;
+  border: 2px solid var(--edge);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+.update-notice:not(:popover-open) { display: none; }
+.update-notice button {
+  padding: 4px 12px;
+  border: 1px solid var(--fill);
+  background: var(--fill);
+  color: var(--fill-ink);
+  font-weight: 600;
+}
+.update-notice button:hover { background: var(--red); border-color: var(--red); color: #fff; }
+.update-notice .close {
+  display: flex;
+  padding: 4px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted-2);
+  font-size: 16px;
+}
+.update-notice .close:hover { background: var(--hover); border-color: transparent; color: var(--ink); }
+
 .mono {
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 13px;

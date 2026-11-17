@@ -355,6 +355,17 @@ Remove an item when it is fixed; add new ones as they come up.
   (it left the first download for links' panels): on a slow connection the
   first double-click on a header may wait for it.
 
+## After a deploy
+
+- "csvmax was updated. Reload" (`update.js`) shows for any lazy part that
+  fails to load, so also when the network is down: it then says csvmax was
+  updated when it wasn't (Reload is still the way out).
+- While a modal dialog is open, the notice shows over it but can't be
+  clicked until the dialog closes (a modal dialog makes the rest of the page
+  inert).
+- A tab on an old build only learns of the update when it next loads a lazy
+  part; until then it runs the old build without saying so.
+
 ## Other
 
 - An edit doesn't re-run filters: a row that stops matching the quick filter

@@ -1162,11 +1162,24 @@ npm run firebase-deploy
 ```
 
 The app is built with Vite's base `/app/` into `dist/app/`, and the site
-serves `dist`, so every file and page sits under `/app/`: `/app/**` falls back
-to `/app/index.html`, `/` redirects to `/app/`, and old links `/f/<path>` to
-`/app/f/<path>` (query kept). No URL in the app names a host, so it works the
-same at csv-max.web.app/app and csvmax.com/app, where csvmax.com passes `/app`
-and `/app/*` through to this site.
+serves `dist`, so every file and page sits under `/app/`: every `/app/` path
+that isn't a file falls back to `/app/index.html`, except under
+`/app/assets/`, where a missing file is a 404, `/` redirects to `/app/`, and
+old links `/f/<path>` to `/app/f/<path>` (query kept). Those same paths (the
+page and everything but `/app/assets/`) are sent with `Cache-Control:
+no-cache`, so a browser checks for a new page after a deploy instead of
+keeping the old one for an hour. The rule is a regular expression without
+lookahead, which RE2 doesn't have. No URL in the app names a host, so it
+works the same at csv-max.web.app/app and csvmax.com/app, where csvmax.com
+passes `/app` and `/app/*` through to this site.
+
+**After a deploy**, a tab opened before it still runs the old build, whose
+lazily loaded parts (dialogs, SQL reports, the Markdown reader…) the deploy
+removed. When one fails to load (Vite's `vite:preloadError`, which every
+`import()` and lazy component goes through), `src/update.js` shows "csvmax was
+updated." with a **Reload** button at the bottom right, once per page. It
+never reloads by itself: unsaved edits in a local file or the demo would be
+lost.
 
 Every path is served with `Content-Security-Policy: frame-ancestors 'self'`,
 so no other site can frame the app.
@@ -1184,6 +1197,7 @@ public/icons/               the CSV and CSVY file icons (file-csv.svg, file-csvy
 scripts/mock-server.mjs     a local file server for trying Connect to your server (not part of the build)
 src/
   main.js                   entry
+  update.js                 "csvmax was updated. Reload" when a lazy part of an older build fails to load
   favicon.js                the browser tab's favicon: the app's own, the open file's kind or a base's tile
   Root.vue                  one file (App) or a base (BaseApp, lazy); ?open= links; the demo's welcome popup
   demo.js                   the demo's server and key (Try the demo), when its welcome popup shows
