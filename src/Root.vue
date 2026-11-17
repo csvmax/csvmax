@@ -3,7 +3,7 @@ import { ref, shallowRef, watch, defineAsyncComponent } from 'vue'
 import App from './App.vue'
 import DemoWelcome from './components/DemoWelcome.vue'
 import * as server from './server.js'
-import { welcome, DEMO } from './demo.js'
+import { welcome, DEMO, leftDemo } from './demo.js'
 
 // Base mode, loaded with the first base opened: the app's own code stays as it was for a single file.
 const BaseApp = defineAsyncComponent(() => import('./BaseApp.vue'))
@@ -37,8 +37,9 @@ function leaveBase(url, { empty = false } = {}) {
 
 // --- ?open= links ------------------------------------------------------------------------------------------------
 // /app/?open=<base64url of JSON { server?, key?, file, table?, view?, strip? }> connects to server with key for this
-// browser tab only (server.js connectLink, which refuses a key that isn't read-only), then opens file: a CSV or CSVY
-// file, or a base on its table, on view (table, gallery or text). Without server it is the demo's (DEMO), and the
+// browser tab only, the demo for this page only (server.js connectLink, which refuses a key that isn't read-only),
+// then opens file: a CSV or CSVY file, or a base on its table, on view (table, gallery or text). Without server it is
+// the demo's (DEMO), and the
 // demo's server without key takes the demo's key; another server without key is refused, so the demo's key never
 // goes anywhere else. The link stays in the address bar, so a reload
 // opens it afresh, unless strip is true: then it is taken out as soon as it is read. Nothing shows until it is done.
@@ -110,6 +111,8 @@ function skipLink() {
   linking.value = false
 }
 
+// A tab reloaded after the demo, without its link: the app's home, not the demo file its URL may name.
+if (!linking.value && leftDemo()) history.replaceState(history.state, '', server.homePath)
 if (linking.value) openLink()
 else start()
 </script>
@@ -138,7 +141,8 @@ else start()
     />
     <App v-else :key="appKey" :blank="blank" @open-base="openBase" />
   </template>
-  <DemoWelcome v-if="welcome && !linking && !(base && baseWelcome === null)" :text="base ? baseWelcome : ''" />
+  <!-- With no base open, App shows the demo's picker of bases instead. -->
+  <DemoWelcome v-if="welcome && !linking && base && baseWelcome !== null" :text="baseWelcome" />
 </template>
 
 <style scoped>

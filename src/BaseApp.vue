@@ -92,6 +92,8 @@ async function load() {
     loading.value = false
   }
 }
+// Server path images of the file or base open before (its tables keep them while this base is open: App loadText).
+server.forgetImages()
 load()
 watch(
   () => (loading.value ? null : (base.value?.welcome ?? '')),

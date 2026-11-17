@@ -1024,6 +1024,25 @@ With a base open whose file has `welcome:` (see [Bases](#bases)), the popup
 shows that text in place of its "csvmax is…" intro; its title and the note
 that nothing is saved stay. A single file, or a base without `welcome:`, gets
 the standard popup.
+With no base open (after Try the demo, or a link to a file that isn't there),
+the popup is the demo's **picker** in place of the Open file dialog: the
+standard intro, then a card for each base in the demo space (its icon on its
+color, its name, and the first paragraph of its `welcome:` as plain text).
+A card opens its base; **Browse all files…** opens the Open file dialog. The
+Demo badge and Open file… bring the picker back while no base is open.
+
+The demo's connection is **never stored**, however it was reached (Try the
+demo, a link, or its server and key typed in the form): it lives in the
+page's memory only. A reload is the regular app on the browser's own
+connection (or none), which trying the demo leaves untouched; only a URL that
+still carries its `?open=` link opens the demo again. A reloaded tab that was
+in the demo opens the app's home even when its URL names a demo file (a
+`csvmax:demo-tab` mark in `sessionStorage`, which holds no server or key). A
+demo connection an older version stored is dropped at load.
+In the demo the bottom-right button reads "Connect to your server": the
+demo isn't your connection. Connecting your own server there replaces the
+demo: it is saved as usual and the page reloads onto it at `/app/`, dropping
+the demo's changes.
 Nothing is written to the server: a file's edits, its view and a base's
 changes are kept in the page's memory (they list and reopen as saved while
 the page is open), and a reload or another connection clears them. Upload…,
@@ -1054,7 +1073,7 @@ anywhere else. The page connects, checks the key with `GET /?whoami` and opens
 the file. A key that isn't read-only (or a server that doesn't say) is
 refused with "Links can only carry read-only keys", and nothing is connected
 or stored; this holds for demo links too. The link's connection is for that
-browser tab only (`sessionStorage`); a connection saved in this browser is
+browser tab only (`sessionStorage`; a demo link's, for that page only); a connection saved in this browser is
 left as it is and is back in the next tab or visit. Without `strip` the link
 stays in the address bar, so a reload (or the same URL shared) opens it
 afresh; with `"strip": true` it is taken out with `history.replaceState` as
@@ -1199,8 +1218,8 @@ src/
   main.js                   entry
   update.js                 "csvmax was updated. Reload" when a lazy part of an older build fails to load
   favicon.js                the browser tab's favicon: the app's own, the open file's kind or a base's tile
-  Root.vue                  one file (App) or a base (BaseApp, lazy); ?open= links; the demo's welcome popup
-  demo.js                   the demo's server and key (Try the demo), when its welcome popup shows
+  Root.vue                  one file (App) or a base (BaseApp, lazy); ?open= links; the demo's welcome popup over a base
+  demo.js                   the demo's server and key (Try the demo), when its welcome popup or picker shows, the tab's demo mark
   App.vue                   layout, tabs, toolbar, file open/drop, download options, persistence; one base table in base mode
   BaseApp.vue               base mode (lazy): the base file, an App per table, the URL, favicon and background, base SQL reports
   base.js                   a base file read and written (YAML), table names, renaming a table in reports (lazy)
@@ -1250,7 +1269,8 @@ src/
     ViewSwitch.vue          base mode's Table | Gallery | Text
     FullscreenButton.vue    the header's Full screen button, beside the theme toggle
     DemoBadge.vue           the header's Demo badge in demo mode, which opens the welcome popup
-    DemoWelcome.vue         the demo's welcome popup
+    DemoWelcome.vue         the demo's welcome popup, and its picker of bases with no base open
+    DemoBases.vue           the picker's cards: the demo's bases (lazy)
     ServerConnect.vue       the Connect to your server button and form, in the bottom-right corner; Try the demo; Disconnect
     OpenDialog.vue          the Open file dialog while connected: the server's bases, file tree, search and recent files, each file's Rename / Move / Delete; local file; New base…
     ServerPathDialog.vue    New file, Save to server…, Save a copy and Rename / Move…: folder, name, CSV or CSVY, overwrite check

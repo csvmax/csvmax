@@ -1,14 +1,16 @@
 <script setup>
-import { ref, nextTick, onMounted, onUnmounted } from 'vue'
-import { connection, host, connect, demo } from '../server.js'
+import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
+import { connection, host, connect, connectNext, homePath, demo } from '../server.js'
 import { DEMO } from '../demo.js'
 
-// demo: connected with Try the demo.
-const emit = defineEmits(['disconnect', 'demo'])
+const emit = defineEmits(['disconnect'])
 
+// In the demo the button is the one for connecting your own server: the demo isn't a connection of yours (it is kept
+// in this page only, server.js use), and connecting yours replaces it (submit).
+const mine = computed(() => (demo.value ? null : connection.value))
 const open = ref(false)
 const root = ref(null)
-const url = ref(connection.value?.url ?? '')
+const url = ref(mine.value?.url ?? '')
 const token = ref('')
 const error = ref('')
 const testing = ref(false)
@@ -34,7 +36,12 @@ async function submit() {
   error.value = ''
   testing.value = true
   try {
-    await connect(url.value, token.value)
+    // From the demo: kept for this browser, then the page starts afresh on it at the app's home, leaving nothing open
+    // from the demo that could save to it. The demo's own server and key just close the form.
+    if (demo.value) {
+      if (await connectNext(url.value, token.value)) return void location.assign(homePath)
+    } else await connect(url.value, token.value)
+    url.value = mine.value?.url ?? ''
     token.value = ''
     close(true)
     return true
@@ -45,11 +52,11 @@ async function submit() {
   }
 }
 
-/** Try the demo: its server and read-only key filled in, then connected. */
+/** Try the demo: its server and read-only key filled in, then connected (App then shows the demo's picker). */
 async function tryDemo() {
   url.value = DEMO.server
   token.value = DEMO.key
-  if (await submit()) emit('demo')
+  await submit()
 }
 
 function disconnect() {
@@ -66,28 +73,27 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
   <div ref="root" class="connect" @keydown.esc="close(true)">
     <button
       class="trigger"
-      :class="{ on: open, connected: connection }"
+      :class="{ on: open, connected: mine }"
       aria-haspopup="dialog"
       :aria-expanded="open"
-      :title="connection ? `Connected to ${connection.url}` : 'Open and save files on your own server'"
+      :title="mine ? `Connected to ${mine.url}` : 'Open and save files on your own server'"
       @click="toggle"
     >
       <span class="led" />
-      <template v-if="connection">{{ host }}</template>
+      <template v-if="mine">{{ host }}</template>
       <template v-else>Connect to your server</template>
     </button>
-    <div v-if="open" class="panel" role="dialog" :aria-label="connection ? 'Server connection' : 'Connect to your server'">
-      <template v-if="connection">
-        <p class="title">{{ demo ? 'Connected to the demo' : 'Connected' }}</p>
-        <p class="url mono">{{ connection.url }}</p>
-        <p v-if="demo" class="note">Nothing is saved to the demo: your changes stay in this tab until you reload.</p>
-        <p v-else-if="connection.tab" class="note">The link’s key is read-only, so changes can’t be saved there.</p>
+    <div v-if="open" class="panel" role="dialog" :aria-label="mine ? 'Server connection' : 'Connect to your server'">
+      <template v-if="mine">
+        <p class="title">Connected</p>
+        <p class="url mono">{{ mine.url }}</p>
+        <p v-if="mine.tab" class="note">The link’s key is read-only, so changes can’t be saved there.</p>
         <p v-else class="note">Files opened from it save back there as you edit.</p>
-        <p v-if="connection.tab" class="note">Opened from a link, for this tab only.</p>
+        <p v-if="mine.tab" class="note">Opened from a link, for this tab only.</p>
         <div class="actions">
           <button type="button" class="primary" @click="disconnect">Disconnect</button>
         </div>
-        <p v-if="connection.tab" class="note">
+        <p v-if="mine.tab" class="note">
           Disconnecting forgets the link’s server in this tab and closes a file open from it. A connection saved in this
           browser is back in a new tab.
         </p>
@@ -105,12 +111,13 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
         </label>
         <p v-if="error" class="error" role="alert"><span class="dot" />{{ error }}</p>
         <div class="actions">
-          <button v-if="DEMO.server && DEMO.key" type="button" class="demo" :disabled="testing" title="Connect to the csvmax demo: sample files, nothing saved" @click="tryDemo">
+          <button v-if="DEMO.server && DEMO.key && !demo" type="button" class="demo" :disabled="testing" title="Connect to the csvmax demo: sample files, nothing saved" @click="tryDemo">
             Try the demo
           </button>
           <button type="button" @click="close(true)">Cancel</button>
           <button type="submit" class="primary" :disabled="testing">{{ testing ? 'Connecting…' : 'Connect' }}</button>
         </div>
+        <p v-if="demo" class="note">You’re in the demo. Connecting leaves it: the page reloads on your server, and changes made in the demo are dropped.</p>
         <p class="note">
           Kept in this browser’s storage. The server must allow cross-origin requests (CORS) with an Authorization
           header.

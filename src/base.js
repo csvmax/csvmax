@@ -2,7 +2,7 @@
 // (BaseApp.vue). README's Bases section describes the file. Loaded with base mode, not with the app.
 import { readYaml, toYaml } from './csvy.js'
 import { DEFAULT_ICON, DEFAULT_ICON_COLOR, hexColor } from './base-icons.js'
-import { isTable, pathKey } from './server.js'
+import { isTable, pathKey, readFile } from './server.js'
 
 // Keys this version reads and writes; any other key in the file is kept as it is when the base is saved.
 const KNOWN = ['name', 'icon', 'iconColor', 'background', 'welcome', 'tables', 'reports', 'links']
@@ -62,6 +62,21 @@ export async function readBase(text, key) {
     links: readLinks(raw.links, tables.map((t) => t.name)),
     rest: Object.fromEntries(Object.entries(raw).filter(([k]) => !KNOWN.includes(k))),
   }
+}
+
+// By key, size and time: a base file read once per change for the lists of bases (BaseList, DemoPicker).
+const infos = new Map()
+/** What a list shows of a base file f ({ key, size, uploaded }): { name, icon, iconColor, welcome, tables } (a count), or null when it can't be read. */
+export function baseInfo(f) {
+  const id = `${f.key}\n${f.size}\n${f.uploaded}`
+  if (!infos.has(id))
+    infos.set(
+      id,
+      readFile(f.key)
+        .then((text) => readBase(text, f.key))
+        .then((b) => ({ name: b.name, icon: b.icon, iconColor: b.iconColor, welcome: b.welcome, tables: b.tables.length }), () => null)
+    )
+  return infos.get(id)
 }
 
 const json = (x) => JSON.stringify(x)

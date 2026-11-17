@@ -107,9 +107,14 @@ Remove an item when it is fixed; add new ones as they come up.
 - The demo's read-only key is in `src/demo.js`, so it is in the repository as
   well as in the page: anyone can read the demo space with it (by design). A
   new key needs a commit (or `VITE_DEMO_KEY` at build time).
-- Try the demo connects as the form does, so the demo connection is kept in
-  `localStorage` like any other: the next visit is the demo again (welcome
-  popup and all) until Disconnect.
+- Picking a base in the demo's picker opens it without its own welcome popup
+  (the picker was just up, and its card shows the first paragraph); the Demo
+  badge shows it.
+- The picker reads every base file in the demo space when it opens (each once
+  per page load while its size and time stay the same), as the Open file
+  dialog does.
+- Connecting your own server from the demo reloads the page: anything open in
+  the demo is dropped without asking (it was never saved anyway).
 - Outside the demo, a link's read-only key has no memory-only mode: an edit
   tries to save and says "Not saved: the server refused the token (403)".
 - In the demo the copy kept in memory wins: a change the demo's owner makes on
@@ -192,9 +197,10 @@ Remove an item when it is fixed; add new ones as they come up.
   Sections nest 16 deep in the reader; deeper ones are text. An `<img>`
   height in percent is kept as an attribute but has nothing to be a percent
   of, so the image keeps its own height.
-- Server path images (popup and card covers) are kept per file open, and so
-  is a failure: an image uploaded after it was found missing shows once the
-  file is opened again.
+- Server path images (popup and card covers) are kept per file open (per base
+  while a base is open: its tables share them), and so is a failure: an image
+  uploaded after it was found missing shows once the file or base is opened
+  again.
 - A Server path main content with unsaved edits asks before going to
   another card or closing; Delete card, an undo that takes the row away, or
   opening another file drop them without asking.

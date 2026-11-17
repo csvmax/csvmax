@@ -22,7 +22,8 @@ import { samplesOf } from './prompts.js'
 import { theme, toggleTheme } from './theme.js'
 import FullscreenButton from './components/FullscreenButton.vue'
 import DemoBadge from './components/DemoBadge.vue'
-import { DEMO, showWelcome } from './demo.js'
+import DemoWelcome from './components/DemoWelcome.vue'
+import { DEMO, welcome, showWelcome } from './demo.js'
 import { columnType, columnTypes } from './types.js'
 import { isSummary } from './summary.js'
 import { needsAll, everywhere } from './filter.js'
@@ -565,8 +566,9 @@ async function loadText(content, fileName = '', { view: fallback = null, csvy: a
   }
   clearTimeout(tableTimer)
   tablePending = false
-  // Server path images downloaded for the last file.
-  server.forgetImages()
+  // Server path images downloaded for the last file. A base's tables share them, kept while the base is open
+  // (BaseApp forgets them as it opens): a table loading after another mustn't take away the images it shows.
+  if (!inBase) server.forgetImages()
   text.value = front ? front.csv : content
   name.value = fileName
   edited.value = false
@@ -1220,10 +1222,11 @@ async function openUrlFile() {
       pendingKey.value = ''
       // A base's table whose file is missing says so in its pane (missing): the base names it.
       if (inBase) return void (missing.value = true)
-      openNote.value = server.isTable(key)
-        ? `${key} isn’t on ${where}. Pick another file, or check the link.`
-        : `The link names ${key}, which isn’t a CSV or CSVY file. Pick a file to open.`
-      openDialog.value = true
+      showOpen(
+        server.isTable(key)
+          ? `${key} isn’t on ${where}. Pick another file, or check the link.`
+          : `The link names ${key}, which isn’t a CSV or CSVY file. Pick a file to open.`
+      )
       return
     }
     // A base's tables aren't recent files: the base is.
@@ -1323,7 +1326,7 @@ async function closeServerFile() {
     return
   }
   await openLocal()
-  openDialog.value = true
+  showOpen()
 }
 
 /**
@@ -1448,27 +1451,28 @@ async function tryDemo() {
   demoError.value = ''
   demoConnecting.value = true
   try {
+    // Connected, the demo's picker comes up (demo.js welcome).
     await server.connect(DEMO.server, DEMO.key)
   } catch (e) {
     demoError.value = e.message
-    return
   } finally {
     demoConnecting.value = false
   }
-  await startDemo()
 }
 
-/** Try the demo connected: its files to pick from, under the welcome popup. */
-async function startDemo() {
-  if (inBase || pendingKey.value) return
-  openDialog.value = true
-  await nextTick()
-  showWelcome()
+// In the demo with no base open, its picker of bases (DemoWelcome with picker, up while welcome is) takes the place
+// of the Open file dialog; its Browse all files… leads there.
+const demoPicker = computed(() => !inBase && server.demo.value && welcome.value)
+/** The Open file dialog, or the demo's picker, with note saying why it opened ('' for none). */
+function showOpen(note = '') {
+  openNote.value = note
+  if (server.demo.value && !inBase) showWelcome()
+  else openDialog.value = true
 }
 
 function openPicker() {
   if (inBase) emit('open-dialog')
-  else if (server.connection.value) openDialog.value = true
+  else if (server.connection.value) showOpen()
   else fileInput.value.click()
 }
 function closeOpenDialog() {
@@ -1539,7 +1543,7 @@ onUnmounted(() => {
 applyText()
 if (pendingKey.value && server.connection.value) openUrlFile()
 else if (pendingKey.value) onMounted(() => connectButton.value.show())
-else if (server.connection.value) openDialog.value = true
+else if (server.connection.value) showOpen()
 
 // For BaseApp: leave (save what's waiting, or ask; false to stay), and the table for a base's SQL report, as this
 // file's own reports read it (sqlSource, sqlColumns), or a throw saying why there is none.
@@ -2030,7 +2034,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
       <div class="spacer" />
       <span v-if="doc && tab === 'table'" class="hint">Double-click or Enter to edit · Right-click for rows and columns</span>
       <span v-else-if="doc && tab === 'gallery'" class="hint">Click a card to open it · {{ sort ? 'Clear the sort to drag cards' : 'Drag to reorder' }}</span>
-      <ServerConnect ref="connectButton" :inert="!!busy" @disconnect="disconnectServer" @demo="startDemo" />
+      <ServerConnect ref="connectButton" :inert="!!busy" @disconnect="disconnectServer" />
     </footer>
 
     <SqlDialog
@@ -2049,6 +2053,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
     <div v-if="dragging" class="drop"><span>Drop to open</span></div>
     <div v-if="busy" class="busy" role="status"><span>{{ busy }}</span></div>
 
+    <DemoWelcome v-if="demoPicker" picker :note="openNote" @open-base="openBase" @browse="openDialog = true" @close="openDialog || (openNote = '')" />
     <OpenDialog
       v-if="openDialog"
       ref="openDialogRef"

@@ -1,13 +1,12 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import BaseIcon from './BaseIcon.vue'
-import { readFile } from '../server.js'
-import { readBase, nameFromKey } from '../base.js'
+import { baseInfo, nameFromKey } from '../base.js'
 import { DEFAULT_ICON, DEFAULT_ICON_COLOR } from '../base-icons.js'
 
 // The Open file dialog's Bases: every *.base.yaml file on the server with its icon and name, above the files. Each
-// is read to find them (kept here while its size and time stay the same); one that can't be read shows its file
-// name and says so.
+// is read to find them (base.js baseInfo, kept while its size and time stay the same); one that can't be read shows
+// its file name and says so.
 const props = defineProps({
   // [{ key, size, uploaded }]
   bases: { type: Array, required: true },
@@ -20,17 +19,7 @@ const read = ref(new Map())
 watch(
   () => props.bases,
   (bases) => {
-    for (const f of bases) {
-      const id = `${f.key}\n${f.size}\n${f.uploaded}`
-      if (!cache.has(id))
-        cache.set(
-          id,
-          readFile(f.key)
-            .then((text) => readBase(text, f.key))
-            .then((b) => ({ name: b.name, icon: b.icon, iconColor: b.iconColor, tables: b.tables.length }), () => null)
-        )
-      cache.get(id).then((info) => (read.value = new Map(read.value).set(f.key, info ?? { broken: true })))
-    }
+    for (const f of bases) baseInfo(f).then((info) => (read.value = new Map(read.value).set(f.key, info ?? { broken: true })))
   },
   { immediate: true }
 )
@@ -43,11 +32,6 @@ const rows = computed(() => {
     .filter((r) => !q || r.key.toLowerCase().includes(q) || r.name.toLowerCase().includes(q))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
 })
-</script>
-
-<script>
-// By key, size and time: a base read once per change.
-const cache = new Map()
 </script>
 
 <template>

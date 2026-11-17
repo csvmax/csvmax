@@ -45,10 +45,14 @@ const writeTab = (value) => {
   } catch {}
 }
 const valid = (c) => (c && typeof c.url === 'string' && typeof c.token === 'string' ? c : null)
+// The demo's connection is never kept (see use): one an older version kept is dropped here, so the page opens as if
+// it had never been tried.
+if (read(CONNECTION_KEY)?.demo === true) write(CONNECTION_KEY, null)
+if (readTab()?.demo === true) writeTab(null)
 const tabbed = valid(readTab())
 /**
- * { url, token, demo?, tab? } while connected, else null. demo: the demo (whoami said so when connecting); tab: an
- * ?open= link's connection, for this browser tab only.
+ * { url, token, demo?, tab? } while connected, else null. demo: the demo (whoami said so when connecting), kept in
+ * this page's memory only; tab: an ?open= link's connection, for this browser tab only.
  */
 export const connection = ref(tabbed ? { ...tabbed, tab: true } : valid(read(CONNECTION_KEY)))
 const same = (a, b) => !!a && !!b && a.url === b.url && a.token === b.token
@@ -72,18 +76,20 @@ const isDemo = async (conn = connection.value) => (same(conn, connection.value) 
 
 /**
  * Make conn the connection (null: none): the demo's memory starts empty, and it is stored for this tab (a link's) or
- * for this browser. Leaving a link's connection leaves the browser's own as it is.
+ * for this browser. The demo's is stored nowhere, however it was reached: a reload is the browser's own connection
+ * again (only a URL with its ?open= link reconnects it). Leaving a link's or the demo's connection leaves the
+ * browser's own as it is.
  */
 function use(conn) {
-  const wasTab = !!connection.value?.tab
+  const wasOwn = !!connection.value && !connection.value.tab && !demo.value
   kept.clear()
   keptViews.clear()
   keptRecent = []
   keptLink = ''
   connection.value = conn
   demo.value = conn?.demo === true
-  writeTab(conn?.tab ? conn : null)
-  if (conn ? !conn.tab : !wasTab) write(CONNECTION_KEY, conn)
+  writeTab(conn?.tab && !conn.demo ? conn : null)
+  if (conn ? !conn.tab && !conn.demo : wasOwn) write(CONNECTION_KEY, conn)
 }
 
 // The ?open= link the page came from, kept in the address bar unless the link said strip (Root.vue): every page URL
@@ -319,7 +325,7 @@ export const existsIn = (files, key, folder = false) =>
   folder ? files.some((f) => f.key.startsWith(`${key}/`)) : files.some((f) => f.key === key)
 
 // Images of Server path cells as object URLs, by server URL and key: each is downloaded once and kept (or its
-// failure) until forgetImages, when another file opens.
+// failure) until forgetImages, when another file or base opens.
 const images = new Map()
 /**
  * An image file as an object URL for <img>. Rejects with a ServerError saying why not: missing, refused, or sent as
@@ -513,6 +519,19 @@ export async function connect(url, token) {
 }
 
 /**
+ * Connect to your server from the demo: url and token tested as connect does, then kept for this browser without
+ * switching to them in this page, which reloads onto them (ServerConnect): nothing open from the demo can save to
+ * them meanwhile. False, keeping nothing, when they are the demo's.
+ */
+export async function connectNext(url, token) {
+  const conn = await check(url, token)
+  if (isDemoInfo(await serverInfo(conn))) return false
+  write(CONNECTION_KEY, conn)
+  writeTab(null)
+  return true
+}
+
+/**
  * An ?open= link's server and key: tested as connect does, then kept for this browser tab only, but only a key whoami
  * calls read-only; any other is refused before anything is kept. Resolves to the connection.
  */
@@ -604,8 +623,12 @@ export function saveServerView(key, view) {
 }
 
 // Whether the connection is the demo, asked again at each load: the flag kept with it only covers the time until
-// whoami answers.
+// whoami answers. One that turns out to be the demo stays for this page but is no longer kept.
 if (connection.value) {
   const conn = connection.value
-  serverInfo(conn).then((info) => same(conn, connection.value) && (demo.value = isDemoInfo(info)))
+  serverInfo(conn).then((info) => {
+    if (!same(conn, connection.value) || !(demo.value = isDemoInfo(info))) return
+    if (conn.tab) writeTab(null)
+    else write(CONNECTION_KEY, null)
+  })
 }
