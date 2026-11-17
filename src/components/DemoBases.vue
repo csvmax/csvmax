@@ -41,7 +41,7 @@ onMounted(load)
 
 <template>
   <section class="demo-bases" aria-labelledby="demo-bases-title">
-    <h3 id="demo-bases-title">Pick a base to start with</h3>
+    <h3 id="demo-bases-title">Pick a demo base to start with</h3>
     <p v-if="error" class="error" role="alert"><span class="dot" />{{ error }} <button type="button" class="link" @click="load">Try again</button></p>
     <p v-else-if="!cards" class="muted">Loading the demo’s bases…</p>
     <p v-else-if="!cards.length" class="muted">The demo has no bases right now. Browse its files instead.</p>
