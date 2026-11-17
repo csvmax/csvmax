@@ -36,12 +36,12 @@ const PATHS = {
   // The CSV file icon (public/icons/file-csv.svg) drawn in lines: a 3×3 grid
   // with the top-left cell filled yellow. The fill is drawn first so the
   // outline stays on top.
-  'file-csv': '<rect x="2" y="3" width="6.67" height="6" fill="#f2c318" stroke="none"/>' +
+  'file-csv': '<rect x="2" y="3" width="6.67" height="6" fill="#b88600" stroke="none"/>' +
     '<rect x="2" y="3" width="20" height="18"/><path d="M2 9h20M2 15h20M8.67 3v18M15.33 3v18"/>',
   // CSVY (public/icons/file-csvy.svg): the same grid, a little shorter, under
   // a thin yellow line (the YAML front matter).
-  'file-csvy': '<path d="M2 1.5h20" stroke="#f2c318" stroke-width="1.5"/>' +
-    '<rect x="2" y="5" width="6.67" height="5.33" fill="#f2c318" stroke="none"/>' +
+  'file-csvy': '<path d="M2 1.5h20" stroke="#b88600" stroke-width="1.5"/>' +
+    '<rect x="2" y="5" width="6.67" height="5.33" fill="#b88600" stroke="none"/>' +
     '<rect x="2" y="5" width="20" height="16"/><path d="M2 10.33h20M2 15.67h20M8.67 5v16M15.33 5v16"/>',
   // Field types (types.js TYPES), shown before header names and in type lists. Path data copied from
   // Lucide (https://lucide.dev), ISC License, Copyright (c) Lucide Contributors; the Lucide name follows each.

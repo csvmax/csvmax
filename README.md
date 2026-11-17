@@ -1149,10 +1149,11 @@ with its method and space, to see what writes.
   transparency with black) and the manifest's maskable `maskable-512x512.png`
   put it on the app's dark background, `#161616`; the maskable one keeps it
   inside the middle 58% so a round mask doesn't cut it.
-- **File icons**, in `public/icons`: `file-csv.svg` (a black rounded tile with
-  a yellow 3×3 grid, its top-left cell filled: the app's icon before the
-  penguin) and `file-csvy.svg` (the same tile with a thin yellow line along
-  its top edge, the front matter). `icons.js` has them in line form
+- **File icons**, in `public/icons`: `file-csv.svg` (a dark amber `#b88600`
+  3×3 grid with its top-left cell filled, on a transparent background: the
+  app's icon before the penguin, without its black tile) and `file-csvy.svg`
+  (a yellow bar, the front matter, above the same grid made a little
+  shorter). The amber is 3.3:1 on white and 5.6:1 on `#161616`. `icons.js` has them in line form
   (`file-csv`, `file-csvy`) for the Open file dialog, the path picker and
   Edit details.
 - **The tab's favicon** (`src/favicon.js`) is the open file's icon, CSV or
