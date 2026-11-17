@@ -34,8 +34,9 @@ const props = defineProps({
   create: Boolean,
 })
 // open-base (key, { create }): another base; leave (url, { empty }): back to one file, at url (server.homePath with empty for
-// nothing open and the Open file dialog up).
-const emit = defineEmits(['open-base', 'leave'])
+// nothing open and the Open file dialog up); welcome (text): the base file's welcome text ('' for none) once read, and
+// again when it changes (for the demo's welcome popup, in Root).
+const emit = defineEmits(['open-base', 'leave', 'welcome'])
 
 // { name, icon, iconColor, background, reports, rest } once read (base.js readBase), without its tables.
 const base = ref(null)
@@ -93,6 +94,11 @@ async function load() {
   }
 }
 load()
+watch(
+  () => (loading.value ? null : (base.value?.welcome ?? '')),
+  (text) => text !== null && emit('welcome', text),
+  { immediate: true }
+)
 
 /** fn after the base file's last read or write is done. */
 function queue(fn) {

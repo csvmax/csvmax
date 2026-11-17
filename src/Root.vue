@@ -1,9 +1,9 @@
 <script setup>
-import { ref, shallowRef, defineAsyncComponent } from 'vue'
+import { ref, shallowRef, watch, defineAsyncComponent } from 'vue'
 import App from './App.vue'
 import DemoWelcome from './components/DemoWelcome.vue'
 import * as server from './server.js'
-import { welcome } from './demo.js'
+import { welcome, DEMO } from './demo.js'
 
 // Base mode, loaded with the first base opened: the app's own code stays as it was for a single file.
 const BaseApp = defineAsyncComponent(() => import('./BaseApp.vue'))
@@ -12,6 +12,10 @@ const BaseApp = defineAsyncComponent(() => import('./BaseApp.vue'))
 // create for a new base not written yet. A link to a base while not connected opens App, which asks to connect
 // and then hands the base over (open-base).
 const base = shallowRef(null)
+// The open base's welcome text for the demo's popup (BaseApp's welcome): null until the base is read, so the popup
+// waits for it rather than showing csvmax's own intro first.
+const baseWelcome = ref(null)
+watch(() => base.value?.key, () => (baseWelcome.value = null))
 function start() {
   const urlKey = server.keyFromPath(location.pathname)
   base.value = urlKey && server.isBase(urlKey) && server.connection.value ? { key: urlKey, create: false } : null
@@ -32,9 +36,11 @@ function leaveBase(url, { empty = false } = {}) {
 }
 
 // --- ?open= links ------------------------------------------------------------------------------------------------
-// /app/?open=<base64url of JSON { server, key, file, table?, view?, strip? }> connects to server with key for this
+// /app/?open=<base64url of JSON { server?, key?, file, table?, view?, strip? }> connects to server with key for this
 // browser tab only (server.js connectLink, which refuses a key that isn't read-only), then opens file: a CSV or CSVY
-// file, or a base on its table, on view (table, gallery or text). The link stays in the address bar, so a reload
+// file, or a base on its table, on view (table, gallery or text). Without server it is the demo's (DEMO), and the
+// demo's server without key takes the demo's key; another server without key is refused, so the demo's key never
+// goes anywhere else. The link stays in the address bar, so a reload
 // opens it afresh, unless strip is true: then it is taken out as soon as it is read. Nothing shows until it is done.
 const open = new URLSearchParams(location.search).get('open')
 const linking = ref(open !== null)
@@ -52,9 +58,25 @@ function readLink(raw) {
     const b64 = raw.replace(/ /g, '+').replace(/-/g, '+').replace(/_/g, '/')
     const link = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))))
     const text = (x) => typeof x === 'string' && x.trim() !== ''
-    return link && text(link.server) && text(link.key) && text(link.file) ? link : null
+    const optional = (x) => x === undefined || text(x)
+    return link && optional(link.server) && optional(link.key) && text(link.file) ? link : null
   } catch {
     return null
+  }
+}
+
+const sameUrl = (a, b) => {
+  try {
+    return server.normalUrl(a) === server.normalUrl(b)
+  } catch {
+    return false
+  }
+}
+const hostOf = (url) => {
+  try {
+    return new URL(url.trim()).host
+  } catch {
+    return url
   }
 }
 
@@ -63,7 +85,11 @@ async function openLink() {
   if (!link) return (linkError.value = 'This link is broken: its ?open= part isn’t a csvmax link. Check that it was copied whole.')
   if (link.strip === true) history.replaceState(history.state, '', withoutOpen())
   try {
-    await server.connectLink(link.server, link.key)
+    const url = link.server ?? DEMO.server
+    if (!url) throw new Error('This link names no server, and this csvmax has no demo to open it on.')
+    const key = link.key ?? (!!DEMO.server && sameUrl(url, DEMO.server) && DEMO.key)
+    if (!key) throw new Error(`This link has no key for ${hostOf(url)}. Only links to the csvmax demo can leave the key out.`)
+    await server.connectLink(url, key)
   } catch (e) {
     linkError.value = e.message
     return
@@ -108,10 +134,11 @@ else start()
       :create="base.create"
       @open-base="openBase"
       @leave="leaveBase"
+      @welcome="(text) => (baseWelcome = text)"
     />
     <App v-else :key="appKey" :blank="blank" @open-base="openBase" />
   </template>
-  <DemoWelcome v-if="welcome && !linking" />
+  <DemoWelcome v-if="welcome && !linking && !(base && baseWelcome === null)" :text="base ? baseWelcome : ''" />
 </template>
 
 <style scoped>

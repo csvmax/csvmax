@@ -120,6 +120,9 @@ Remove an item when it is fixed; add new ones as they come up.
   (the status bar says "Demo · kept in this tab").
 - A link carries its key in the URL: base64 only packages it, and the browser's
   history keeps the URL the link was opened with, `strip` or not.
+- A base's `welcome:` is edited in its file only (Edit details has no field for
+  it), and the popup draws it with the card popup's reader: anything that
+  reader shows (lists, images, code) shows there too, not only short text.
 - Disconnecting a link's connection leaves that tab disconnected; the
   connection saved in this browser is back with a reload or a new tab.
 

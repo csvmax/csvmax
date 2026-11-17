@@ -5,7 +5,7 @@ import { DEFAULT_ICON, DEFAULT_ICON_COLOR, hexColor } from './base-icons.js'
 import { isTable, pathKey } from './server.js'
 
 // Keys this version reads and writes; any other key in the file is kept as it is when the base is saved.
-const KNOWN = ['name', 'icon', 'iconColor', 'background', 'tables', 'reports', 'links']
+const KNOWN = ['name', 'icon', 'iconColor', 'background', 'welcome', 'tables', 'reports', 'links']
 
 /** The name a base file starts with: its file name without .base.yaml. */
 export const nameFromKey = (key) => key.split('/').at(-1).replace(/\.base\.yaml$/i, '')
@@ -28,7 +28,7 @@ export function tableNameProblem(name, others = []) {
 }
 
 /**
- * A base file's text as { name, icon, iconColor, background, tables: [{ name, path }], reports: [{ title, query }],
+ * A base file's text as { name, icon, iconColor, background, welcome, tables: [{ name, path }], reports: [{ title, query }],
  * rest }: what isn't valid is left out or made valid (a missing name from the file's, a table given only as a path
  * named after its file, a repeated table name numbered), and rest holds the keys this version doesn't know. Throws
  * when the text isn't YAML or isn't a mapping.
@@ -53,6 +53,8 @@ export async function readBase(text, key) {
     iconColor: hexColor(raw.iconColor) ?? DEFAULT_ICON_COLOR,
     // null: the app's own background.
     background: hexColor(raw.background),
+    // The demo's welcome popup shows it (Markdown) in place of its own intro; '' for none.
+    welcome: typeof raw.welcome === 'string' ? raw.welcome : '',
     tables,
     reports: (Array.isArray(raw.reports) ? raw.reports : [])
       .filter((r) => r && typeof r.query === 'string')
@@ -72,6 +74,7 @@ export const snapshot = (b, tables) =>
     icon: b.icon,
     iconColor: b.iconColor,
     background: b.background ?? null,
+    welcome: b.welcome ?? '',
     tables: tables.map(({ name, path }) => ({ name, path })),
     reports: b.reports.map(({ title, query }) => ({ title, query })),
     links: b.links ?? [],
@@ -94,6 +97,7 @@ export function writeBase(base) {
     icon: base.icon,
     iconColor: base.iconColor,
     ...(base.background ? { background: base.background } : {}),
+    ...(base.welcome ? { welcome: base.welcome } : {}),
     tables: base.tables.map(({ name, path }) => ({ name, path })),
     ...(base.reports.length ? { reports: base.reports.map(({ title, query }) => ({ title, query })) } : {}),
     ...(base.links?.length ? { links: base.links.map(([a, b]) => ({ [a.table]: a.field, [b.table]: b.field })) } : {}),

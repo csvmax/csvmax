@@ -914,6 +914,9 @@ name: Watch List          # shown in the header; defaults to the file's name
 icon: film                # any Lucide icon name (lucide.dev/icons); defaults to database
 iconColor: '#141414'      # the icon's tile, light theme; defaults to #141414
 background: '#e2ecf5'     # the page's background, light theme; none: the app's own
+welcome: |                # the demo's welcome popup, in place of its intro (Markdown); none: csvmax's own
+  Two lists side by side: **Movies** and *TV Shows*.
+  Read more on [csvmax.com](https://csvmax.com).
 tables:                   # in tab order
   - name: Movies          # the tab, and the table's name in SQL reports
     path: watch/movies.csvy
@@ -931,6 +934,10 @@ supported). Colors are `#rrggbb`
 (`#rgb` is read too). A table's name can't hold brackets, a backslash, quotes or a backtick, be `data` or
 `file1`, `file2`… (SQL reports use those), or repeat another's in any case;
 a file with such names gets them changed when it is read.
+
+`welcome` is short Markdown (paragraphs, bold, italics, links; a YAML `|`
+block keeps its lines) that only [demo mode](#demo-mode-and-links) shows;
+anywhere else it is kept in the file and does nothing.
 
 ### Links between tables
 
@@ -1013,6 +1020,10 @@ types:
 read-only key (`GET /?whoami` answers `"space": "demo"` and `"access":
 "read-only"`). Every load in the demo opens a welcome popup, and a small
 **Demo** badge at the top right (single file and bases) opens it again.
+With a base open whose file has `welcome:` (see [Bases](#bases)), the popup
+shows that text in place of its "csvmax is…" intro; its title and the note
+that nothing is saved stay. A single file, or a base without `welcome:`, gets
+the standard popup.
 Nothing is written to the server: a file's edits, its view and a base's
 changes are kept in the page's memory (they list and reopen as saved while
 the page is open), and a reload or another connection clears them. Upload…,
@@ -1031,25 +1042,37 @@ server (`https://demo.csvmax.com`) and read-only key and connects. They are
 
 **Links** open a server file in one click:
 `/app/?open=<base64url of JSON>`, where the JSON is
-`{ "server", "key", "file", "table"?, "view"?, "strip"? }`: the server's URL,
-a **read-only** key, the file's path (a CSV or CSVY file, or a base),
-`table` the base's table to show, `view` `table`, `gallery` or `text`. The
-page connects, checks the key with `GET /?whoami` and opens the file. A key
-that isn't read-only (or a server that doesn't say) is refused with "Links
-can only carry read-only keys", and nothing is connected or stored. The
-link's connection is for that browser tab only (`sessionStorage`); a
-connection saved in this browser is left as it is and is back in the next
-tab or visit. Without `strip` the link stays in the address bar, so a reload
-(or the same URL shared) opens it afresh; with `"strip": true` it is taken out
-with `history.replaceState` as soon as it is read. Any read-only space works;
-demo mode needs the `demo` space. Base64 only packages the values: anyone
-with the link can read the key.
+`{ "server"?, "key"?, "file", "table"?, "view"?, "strip"? }`: the file's path
+(a CSV or CSVY file, or a base), `table` the base's table to show, `view`
+`table`, `gallery` or `text`, and the server's URL and a **read-only** key.
+Without `server` and `key` the link opens the file in the demo
+(`DEMO.server` and `DEMO.key` in `src/demo.js`), so a demo link is only
+`{ "file": "reading-log/Reading log.base.yaml" }`. The demo's server
+without `key` takes the demo's key too; another server without `key` is
+refused ("This link has no key for …"), so the demo's key is never sent
+anywhere else. The page connects, checks the key with `GET /?whoami` and opens
+the file. A key that isn't read-only (or a server that doesn't say) is
+refused with "Links can only carry read-only keys", and nothing is connected
+or stored; this holds for demo links too. The link's connection is for that
+browser tab only (`sessionStorage`); a connection saved in this browser is
+left as it is and is back in the next tab or visit. Without `strip` the link
+stays in the address bar, so a reload (or the same URL shared) opens it
+afresh; with `"strip": true` it is taken out with `history.replaceState` as
+soon as it is read. Any read-only space works; demo mode needs the `demo`
+space. Base64 only packages the values: anyone with the link can read the
+key.
 
-To make a link:
+To make a link to a file in the demo:
 
 ```sh
-node -e 'console.log("https://csvmax.com/app/?open=" + Buffer.from(JSON.stringify({ server: "https://highland.turan.workers.dev", key: "<read-only key>", file: "books.csvy" })).toString("base64url"))'
+node -e 'console.log("https://csvmax.com/app/?open=" + Buffer.from(JSON.stringify({ file: "reading-log/Reading log.base.yaml" })).toString("base64url"))'
 ```
+
+The demo's Reading log:
+https://csvmax.com/app/?open=eyJmaWxlIjoicmVhZGluZy1sb2cvUmVhZGluZyBsb2cuYmFzZS55YW1sIn0
+
+On another server, add its URL and a read-only key:
+`{ server: "https://highland.turan.workers.dev", key: "<read-only key>", file: "books.csvy" }`.
 
 ## Your file server
 
