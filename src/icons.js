@@ -33,14 +33,16 @@ const PATHS = {
   maximize: '<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>',
   minimize: '<path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/>',
   folder: '<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
-  // The app icon (public/favicon/favicon.svg): a 3×3 grid with the top-left
-  // cell filled yellow. The fill is drawn first so the outline stays on top.
+  // The CSV file icon (public/icons/file-csv.svg) drawn in lines: a 3×3 grid
+  // with the top-left cell filled yellow. The fill is drawn first so the
+  // outline stays on top.
   'file-csv': '<rect x="2" y="3" width="6.67" height="6" fill="#f2c318" stroke="none"/>' +
     '<rect x="2" y="3" width="20" height="18"/><path d="M2 9h20M2 15h20M8.67 3v18M15.33 3v18"/>',
-  // CSVY: the same grid under a solid bar (the YAML front matter).
-  'file-csvy': '<rect x="1" y="1" width="22" height="4" rx="1" fill="currentColor" stroke="none"/>' +
-    '<rect x="2" y="8" width="6.67" height="5" fill="#f2c318" stroke="none"/>' +
-    '<rect x="2" y="8" width="20" height="15"/><path d="M2 13h20M2 18h20M8.67 8v15M15.33 8v15"/>',
+  // CSVY (public/icons/file-csvy.svg): the same grid, a little shorter, under
+  // a thin yellow line (the YAML front matter).
+  'file-csvy': '<path d="M2 1.5h20" stroke="#f2c318" stroke-width="1.5"/>' +
+    '<rect x="2" y="5" width="6.67" height="5.33" fill="#f2c318" stroke="none"/>' +
+    '<rect x="2" y="5" width="20" height="16"/><path d="M2 10.33h20M2 15.67h20M8.67 5v16M15.33 5v16"/>',
   // Field types (types.js TYPES), shown before header names and in type lists. Path data copied from
   // Lucide (https://lucide.dev), ISC License, Copyright (c) Lucide Contributors; the Lucide name follows each.
   'type-text': '<path d="M12 4v16"/><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"/><path d="M9 20h6"/>', // type

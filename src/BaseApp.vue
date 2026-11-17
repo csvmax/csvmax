@@ -1,8 +1,6 @@
 <script>
-// The app's own favicons, found once, and the one link a base puts in their place. The base that set it last (owner)
-// restores them when it closes: a base opened from another one mounts before the other one's cleanup runs.
-const appIcons = [...document.querySelectorAll('link[rel~="icon"]')]
-const favicon = Object.assign(document.createElement('link'), { rel: 'icon', type: 'image/svg+xml' })
+// The base that set the favicon and background last (owner) takes them away when it closes: a base opened from
+// another one mounts before the other one's cleanup runs.
 let owner = null
 </script>
 
@@ -19,6 +17,7 @@ import DemoBadge from './components/DemoBadge.vue'
 import { readBase, writeBase, renameTable, renameLinks, snapshot, merge, same, copy } from './base.js'
 import { createHub } from './linkhub.js'
 import { darkBackground, faviconFor } from './base-icons.js'
+import { setFavicon, clearFavicon } from './favicon.js'
 import { baseSqlPrompt } from './prompts.js'
 
 const SqlDialog = defineAsyncComponent(() => import('./components/SqlDialog.vue'))
@@ -446,7 +445,7 @@ watchEffect(() => {
   if (url !== location.pathname + location.search) history.replaceState(history.state, '', url)
 })
 watchEffect(() => {
-  document.title = base.value ? `csvmax • ${base.value.name}${active.value ? ` · ${active.value.name}` : ''}` : 'csvmax'
+  document.title = base.value ? `${base.value.name}${active.value ? ` · ${active.value.name}` : ''}` : 'csvmax'
 })
 
 // The favicon: the base's icon on its color, in place of the app's own icons, which come back when it closes.
@@ -455,11 +454,7 @@ watchEffect(() => {
   const href = base.value && faviconFor(base.value.icon, base.value.iconColor)
   if (!href) return
   owner = me
-  if (!favicon.isConnected) {
-    for (const l of appIcons) l.remove()
-    document.head.append(favicon)
-  }
-  favicon.href = href
+  setFavicon(me, href)
 })
 
 // The background: the base's in the light theme, a dark one worked out from it in the dark theme; hovers follow it.
@@ -490,8 +485,7 @@ onUnmounted(() => {
   document.removeEventListener('visibilitychange', syncBase)
   if (owner !== me) return
   owner = null
-  favicon.remove()
-  document.head.append(...appIcons)
+  clearFavicon(me)
   rootStyle.removeProperty('--bg')
   rootStyle.removeProperty('--hover')
 })

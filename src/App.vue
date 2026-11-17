@@ -28,6 +28,7 @@ import { isSummary } from './summary.js'
 import { needsAll, everywhere } from './filter.js'
 import { splitFrontMatter, toMeta, fromMeta, readYaml, writeCsvy } from './csvy.js'
 import * as server from './server.js'
+import { setFavicon, clearFavicon, fileIcon } from './favicon.js'
 import { Icon } from './icons.js'
 import { shiftHeld } from './shift.js'
 
@@ -1024,6 +1025,12 @@ if (!inBase)
     ([key, connected]) => (document.title = connected && key ? `csvmax • ${key.split('/').pop()}` : 'csvmax'),
     { immediate: true }
   )
+// Its favicon is the open file's icon, CSV or CSVY (local or server); the app's own with nothing open.
+if (!inBase) {
+  const me = {}
+  watch([doc, serverKey, csvy], ([d, key, y]) => (d || key ? setFavicon(me, fileIcon(y)) : clearFavicon(me)), { immediate: true })
+  onUnmounted(() => clearFavicon(me))
+}
 
 // Server files this browser tab created with New file… (sessionStorage, see NEW_FILES_KEY).
 function newFiles() {

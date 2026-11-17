@@ -1120,6 +1120,28 @@ for the same space and `demo-token` for a second space, `demo` (its files
 from `DEMO_SEED=<dir>`), whose writes get a 403. `LOG=1` prints each request
 with its method and space, to see what writes.
 
+## Icons and the browser tab
+
+- **The app's icon** is the csvmax penguin, teal `#00BFC9` on a transparent
+  background: `public/favicon/favicon.svg` is `brand/mark.svg` from
+  csvmax/csvmax-website as it is, and `favicon.ico` (16, 32, 48),
+  `favicon-16x16.png`, `favicon-32x32.png` and `android-chrome-192x192.png` /
+  `-512x512.png` are drawn from it. `apple-touch-icon.png` (iOS fills
+  transparency with black) and the manifest's maskable `maskable-512x512.png`
+  put it on the app's dark background, `#161616`; the maskable one keeps it
+  inside the middle 58% so a round mask doesn't cut it.
+- **File icons**, in `public/icons`: `file-csv.svg` (a black rounded tile with
+  a yellow 3×3 grid, its top-left cell filled: the app's icon before the
+  penguin) and `file-csvy.svg` (the same tile with a thin yellow line along
+  its top edge, the front matter). `icons.js` has them in line form
+  (`file-csv`, `file-csvy`) for the Open file dialog, the path picker and
+  Edit details.
+- **The tab's favicon** (`src/favicon.js`) is the open file's icon, CSV or
+  CSVY, local or from the server; the penguin with nothing open; a base's
+  tile while a base is open. **The tab's title** is `csvmax • <file name>`
+  for a server file, `csvmax` otherwise, and `<base name> · <table name>` in
+  base mode.
+
 ## Development
 
 ```sh
@@ -1157,9 +1179,12 @@ load after the rename (the script in `index.html`).
 
 ```
 index.html                  pre-paint theme script (and the one-time csvhaus:* → csvmax:* key move), icons, manifest
+public/favicon/             the app's icons (the penguin) and site.webmanifest
+public/icons/               the CSV and CSVY file icons (file-csv.svg, file-csvy.svg)
 scripts/mock-server.mjs     a local file server for trying Connect to your server (not part of the build)
 src/
   main.js                   entry
+  favicon.js                the browser tab's favicon: the app's own, the open file's kind or a base's tile
   Root.vue                  one file (App) or a base (BaseApp, lazy); ?open= links; the demo's welcome popup
   demo.js                   the demo's server and key (Try the demo), when its welcome popup shows
   App.vue                   layout, tabs, toolbar, file open/drop, download options, persistence; one base table in base mode
