@@ -1,8 +1,8 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import BaseIcon from './BaseIcon.vue'
-import { listFiles, isBase } from '../server.js'
-import { baseInfo, nameFromKey } from '../base.js'
+import { listFiles, isBase, readFile, pathKey } from '../server.js'
+import { basesInfo, nameFromKey } from '../base.js'
 import { plain } from '../markdown.js'
 import { DEFAULT_ICON, DEFAULT_ICON_COLOR } from '../base-icons.js'
 
@@ -10,28 +10,50 @@ import { DEFAULT_ICON, DEFAULT_ICON_COLOR } from '../base-icons.js'
 // and the first paragraph of its welcome text as plain text. Loaded with the picker, not with the app.
 const emit = defineEmits(['pick'])
 
-// [{ key, name, icon, iconColor, blurb }] by name; null while loading.
+// The demo's own list of bases to show, in order: a JSON array of base paths at the space's root. A base it doesn't
+// list is left off the cards (a link still opens it), and a path that isn't a base on the server is skipped. Without
+// the file, or with one that isn't such an array, or naming no base there is, every base shows, by name.
+const ORDER = 'demo-bases.json'
+
+// [{ key, name, icon, iconColor, blurb }]; null while loading.
 const cards = ref(null)
 const error = ref('')
 
 /** The welcome text's first paragraph (or line, when it has no blank line), without its Markdown. */
 const blurb = (md) => plain(String(md ?? '').trim().split(/\n\s*\n/)[0] ?? '').replace(/\s*\n\s*/g, ' ').trim()
 
+/** The keys ORDER lists, or null without a usable one. */
+async function listed(files) {
+  if (!files.some((f) => f.key === ORDER)) return null
+  try {
+    const keys = JSON.parse(await readFile(ORDER))
+    return Array.isArray(keys) ? keys.filter((k) => typeof k === 'string').map(pathKey) : null
+  } catch {
+    return null
+  }
+}
+
 async function load() {
   error.value = ''
   cards.value = null
   try {
-    const files = (await listFiles()).filter((f) => isBase(f.key))
-    const read = await Promise.all(files.map(async (f) => ({ key: f.key, info: await baseInfo(f) })))
-    cards.value = read
-      .map(({ key, info }) => ({
-        key,
-        name: info?.name ?? nameFromKey(key),
+    const files = await listFiles()
+    const bases = files.filter((f) => isBase(f.key))
+    const order = await listed(files)
+    const picked = order && [...new Set(order)].map((k) => bases.find((f) => f.key === k)).filter(Boolean)
+    const shown = picked?.length ? picked : bases
+    const infos = await basesInfo(shown)
+    const all = shown.map((f) => {
+      const info = infos.get(f.key)
+      return {
+        key: f.key,
+        name: info?.name ?? nameFromKey(f.key),
         icon: info?.icon ?? DEFAULT_ICON,
         iconColor: info?.iconColor ?? DEFAULT_ICON_COLOR,
         blurb: info ? blurb(info.welcome) : 'Can’t be read.',
-      }))
-      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
+      }
+    })
+    cards.value = picked?.length ? all : all.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
   } catch (e) {
     error.value = `Couldn’t list the demo’s bases: ${e.message}.`
   }
@@ -44,7 +66,7 @@ onMounted(load)
     <h3 id="demo-bases-title">Pick a demo base to start with</h3>
     <p v-if="error" class="error" role="alert"><span class="dot" />{{ error }} <button type="button" class="link" @click="load">Try again</button></p>
     <p v-else-if="!cards" class="muted">Loading the demo’s bases…</p>
-    <p v-else-if="!cards.length" class="muted">The demo has no bases right now. Browse its files instead.</p>
+    <p v-else-if="!cards.length" class="muted">The demo has no bases right now.</p>
     <div v-else class="cards">
       <button v-for="c in cards" :key="c.key" type="button" class="card" :title="`Open the base ${c.key}`" @click="emit('pick', c.key)">
         <BaseIcon :icon="c.icon" :color="c.iconColor" class="tile" />

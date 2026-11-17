@@ -7,17 +7,17 @@ import { Reader, loadReader } from '../reader.js'
 const DemoBases = defineAsyncComponent(() => import('./DemoBases.vue'))
 
 // The demo's welcome popup (demo.js welcome): what csvmax is, and that nothing in the demo is saved. text: the open
-// base's welcome text (Markdown, its file's welcome:), shown by the rich reader in place of csvmax's own intro.
-// picker (App, with no base open): the demo's bases as cards under the intro, in place of the Open file dialog; note
-// says why it opened, as the Open file dialog's does (a link to a file that isn't there).
+// base's welcome text (Markdown, its file's welcome:), which says what that base is: shown by the rich reader after
+// one line on what csvmax is, in place of csvmax's own intro. picker (App, with no base open): the demo's bases as
+// cards under the intro, in place of the Open file dialog, closed with its × (or Esc); note says why it opened, as the
+// Open file dialog's does (a link to a file that isn't there).
 const props = defineProps({
   text: { type: String, default: '' },
   picker: Boolean,
   note: { type: String, default: '' },
 })
-// open-base (key): a card picked; browse: Browse all files… (the Open file dialog). Either closes the popup first, and
-// close follows.
-const emit = defineEmits(['open-base', 'browse', 'close'])
+// open-base (key): a card picked, which closes the popup first; close follows.
+const emit = defineEmits(['open-base', 'close'])
 
 const dialog = ref(null)
 const ComarkReader = shallowRef(Reader)
@@ -39,8 +39,14 @@ function leave(event, ...args) {
 <template>
   <dialog ref="dialog" class="cleanup-dialog demo-welcome" :class="{ picker }" aria-labelledby="demo-title" @close="closed">
     <form method="dialog">
-      <h2 id="demo-title">Welcome to the csvmax demo</h2>
-      <component :is="ComarkReader" v-if="text && ComarkReader" :source="text" class="intro" />
+      <div class="head">
+        <h2 id="demo-title">Welcome to the csvmax demo</h2>
+        <button v-if="picker" type="submit" class="close" title="Close (Esc)" aria-label="Close"><span class="x" /></button>
+      </div>
+      <template v-if="text && ComarkReader">
+        <p>csvmax is a spreadsheet-style editor for CSV and CSVY files, in your browser.</p>
+        <component :is="ComarkReader" :source="text" class="intro" />
+      </template>
       <p v-else>
         csvmax is a spreadsheet-style editor for CSV and CSVY files. Sort, filter, link tables into bases and query
         them with SQL, all in your browser.
@@ -49,10 +55,6 @@ function leave(event, ...args) {
       <template v-if="picker">
         <p v-if="note" class="error" role="alert"><span class="dot" />{{ note }}</p>
         <DemoBases @pick="(key) => leave('open-base', key)" />
-        <div class="actions">
-          <button type="button" class="browse" @click="leave('browse')">Browse all files…</button>
-          <button type="submit">Close</button>
-        </div>
       </template>
       <template v-else>
         <p class="note">To keep your work, connect to your own space with a read-write key.</p>
@@ -72,6 +74,14 @@ p, .intro { margin: 0; font-size: 14px; line-height: 1.5; }
 .note { color: var(--muted-2); font-size: 13px; }
 .error { display: flex; align-items: baseline; gap: 8px; color: var(--red); font-size: 13px; }
 .dot { flex: none; width: 10px; height: 10px; background: var(--red); }
-/* Browse all files…: at the start of the row, away from Close. */
-.actions .browse { margin-right: auto; }
+/* The picker's ×, at the title's end, as the other dialogs' close buttons. */
+.head { display: flex; align-items: flex-start; gap: 12px; }
+.head h2 { flex: 1; }
+.close { display: grid; flex: none; place-items: center; width: 28px; height: 28px; margin: -4px -6px 0 0; padding: 0; }
+.close:hover, .close:focus-visible { background: var(--hover); }
+.x { position: relative; width: 14px; height: 14px; }
+.x::before, .x::after { content: ''; position: absolute; top: 6px; left: -1px; width: 16px; height: 2px; background: currentColor; transform: rotate(45deg); }
+.x::after { transform: rotate(-45deg); }
+/* The picker's last part is the cards: a little more room under them, as the actions row had. */
+.picker form { padding-bottom: 22px; }
 </style>

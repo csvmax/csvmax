@@ -1,12 +1,12 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import BaseIcon from './BaseIcon.vue'
-import { baseInfo, nameFromKey } from '../base.js'
+import { basesInfo, nameFromKey } from '../base.js'
 import { DEFAULT_ICON, DEFAULT_ICON_COLOR } from '../base-icons.js'
 
-// The Open file dialog's Bases: every *.base.yaml file on the server with its icon and name, above the files. Each
-// is read to find them (base.js baseInfo, kept while its size and time stay the same); one that can't be read shows
-// its file name and says so.
+// The Open file dialog's Bases: every *.base.yaml file on the server with its icon and name, above the files. The
+// server's list says which there are; what they hold comes from one GET /?bases where the server has it, else each
+// file is read (base.js basesInfo). One that can't be read shows its file name and says so.
 const props = defineProps({
   // [{ key, size, uploaded }]
   bases: { type: Array, required: true },
@@ -18,8 +18,9 @@ const emit = defineEmits(['pick'])
 const read = ref(new Map())
 watch(
   () => props.bases,
-  (bases) => {
-    for (const f of bases) baseInfo(f).then((info) => (read.value = new Map(read.value).set(f.key, info ?? { broken: true })))
+  async (bases) => {
+    const infos = await basesInfo(bases)
+    if (bases === props.bases) read.value = new Map([...infos].map(([key, info]) => [key, info ?? { broken: true }]))
   },
   { immediate: true }
 )

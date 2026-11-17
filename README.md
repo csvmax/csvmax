@@ -739,7 +739,10 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   in the other, and a file's line endings are kept as they are. The editor is
   loaded the first time the tab is opened.
 - **Connect to your server**: the button in the bottom-right corner takes the
-  URL of your own file server and a bearer token, tests them with `GET /`, and
+  URL of your own file server and a bearer token (the same form opens in the
+  middle of the page from the empty page's "Already have a server?" block,
+  under Try the demo while not connected, and from a link's "Connect to your
+  server…"), tests them with `GET /`, and
   says what went wrong (a refused token, a server that can't be reached or
   doesn't allow CORS, a URL that isn't one). A URL ending in `/mcp` (or
   `/mcp/`), such as Highland's MCP endpoint, is taken as the server it is
@@ -859,7 +862,10 @@ supported (as a missing table does), with a note that bases hold CSVY files;
 save a CSVY copy of it and point the table there.
 
 - **Opening one**: the Open file dialog lists every `*.base.yaml` on the server
-  under **Bases**, above the files, each with its icon and name; **New base…**
+  under **Bases**, above the files, each with its icon and name. Which bases
+  there are comes from the file list (`GET /`); their names, icons and table
+  counts come from one `GET /?bases` where the server has it (Highland with its
+  csvmax module), else from reading each base file. **New base…**
   there asks for a folder and name, writes the file and opens **Edit
   details** to fill it in. A link to a base opens it too.
 - **Base mode** changes only the header and the toolbar. In place of the
@@ -930,7 +936,7 @@ name: Watch List          # shown in the header; defaults to the file's name
 icon: film                # any Lucide icon name (lucide.dev/icons); defaults to database
 iconColor: '#141414'      # the icon's tile, light theme; defaults to #141414
 background: '#e2ecf5'     # the page's background, light theme; none: the app's own
-welcome: |                # the demo's welcome popup, in place of its intro (Markdown); none: csvmax's own
+welcome: |                # what this base is, for the demo's welcome popup (Markdown); none: csvmax's own intro
   Two lists side by side: **Movies** and *TV Shows*.
   Read more on [csvmax.com](https://csvmax.com).
 tables:                   # in tab order
@@ -953,7 +959,9 @@ a file with such names gets them changed when it is read.
 
 `welcome` is short Markdown (paragraphs, bold, italics, links; a YAML `|`
 block keeps its lines) that only [demo mode](#demo-mode-and-links) shows;
-anywhere else it is kept in the file and does nothing.
+anywhere else it is kept in the file and does nothing. It describes only its
+base: the popup puts one line on what csvmax is above it, and the picker's
+card shows its first paragraph.
 
 ### Links between tables
 
@@ -1042,15 +1050,30 @@ read-only key (`GET /?whoami` answers `"space": "demo"` and `"access":
 "read-only"`). Every load in the demo opens a welcome popup, and a small
 **Demo** badge at the top right (single file and bases) opens it again.
 With a base open whose file has `welcome:` (see [Bases](#bases)), the popup
-shows that text in place of its "csvmax is…" intro; its title and the note
-that nothing is saved stay. A single file, or a base without `welcome:`, gets
-the standard popup.
+shows one fixed line on what csvmax is ("csvmax is a spreadsheet-style editor
+for CSV and CSVY files, in your browser."), then that text, in place of its
+longer intro; its title and the note that nothing is saved stay. A single
+file, or a base without `welcome:`, gets the standard popup.
 With no base open (after Try the demo, or a link to a file that isn't there),
 the popup is the demo's **picker** in place of the Open file dialog: the
 standard intro, then a card for each base in the demo space (its icon on its
 color, its name, and the first paragraph of its `welcome:` as plain text).
-A card opens its base; **Browse all files…** opens the Open file dialog. The
-Demo badge and Open file… bring the picker back while no base is open.
+A card opens its base; the × at the top right (or Esc) closes the picker.
+The demo is for its bases, so the picker doesn't lead to the Open file
+dialog. The Demo badge and Open file… bring the picker back while no base is
+open.
+
+Which bases the picker shows, in which order, is up to `demo-bases.json` at
+the demo space's root: a JSON array of base paths, such as
+`["reading-log/Reading log.base.yaml", "hiking-log/Hiking log.base.yaml"]`.
+The picker shows exactly those, in that order, skipping a path that isn't a
+base on the server. A base it doesn't list is left off the picker but still
+opens from an `?open=` link, so a new demo base can be staged before it is
+listed. Without the file, or with one that isn't such an array (or names no
+base there is), the picker shows every base, by name. Only the demo reads
+it. The cards' names, icons and texts come from one `GET /?bases`, as in the
+Open file dialog (each listed base file is read instead where the server
+doesn't answer it).
 
 The demo's connection is **never stored**, however it was reached (Try the
 demo, a link, or its server and key typed in the form): it lives in the
@@ -1139,6 +1162,16 @@ Any server with this API works; the URL is yours, csvmax never has one built in.
   shows **Upload…** in the Server path picker, which frames `<url>/ui/pick/`; `GET` and `POST <url>/<key>?public` read and turn
   on a file's public link (`{"public", "url"}`) for **Store public URLs**; `"thumb": true` on an image in `GET /` and
   `GET <url>/<key>?thumb` (its thumbnail, or a 404) give S and M gallery cards **Thumbnails**.
+  `GET <url>/?bases` (Highland's csvmax module) answers every `*.base.yaml`
+  file at once, `{"bases": [{"key", "name", "icon", "iconColor", "background",
+  "welcome", "tables"}]}` with each field only when the file has it (`tables`:
+  how many it lists) and `{"key", "error"}` for one that can't be read; the
+  Open file dialog and the demo's picker take their bases' details from it in
+  one request. csvmax asks it with `cache: no-store`, matches its entries to
+  `GET /` by key, and asks again only when a listed base's size or time
+  changed (or it is new); a base it leaves out is read on its own. A 404 (the
+  module off) or any other answer turns it off for the connection until the
+  page reloads, and each base file is read as before.
 - Every request sends `Authorization: Bearer <token>`.
 - Text only: UTF-8 without null bytes, up to 10 MB (otherwise 415 or 413; an
   empty body is a 400). `mcp` is reserved. Errors are JSON `{"error": "..."}`.
@@ -1165,6 +1198,8 @@ with its method and space, to see what writes. Thumbnails come from the seed
 too: `.thumbs/<key>` in a seed folder is `<key>`'s thumbnail, which `GET /`
 lists with `"thumb": true` and `?thumb` sends; `THUMB_FAIL=<regex>` lists
 matching keys but answers their `?thumb` with a 404, to try the fallback.
+`GET /?bases` answers as Highland's does (with an ETag, and a 304 for
+`If-None-Match`); `BASES=0` makes it a 404, as with the csvmax module off.
 
 ## Icons and the browser tab
 

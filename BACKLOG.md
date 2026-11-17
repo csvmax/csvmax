@@ -101,6 +101,9 @@ Remove an item when it is fixed; add new ones as they come up.
   the tab that made it; a link to it elsewhere says it is missing.
 - Disconnecting in one browser tab leaves the others connected until they
   reload; connecting doesn't reach other tabs either.
+- The connect form opened in the middle of the page (the empty page's
+  Connect…) doesn't keep Tab inside it: the keyboard can reach the page
+  behind its backdrop. Esc or a click on the backdrop closes it.
 
 ## Demo mode and links
 
@@ -110,9 +113,9 @@ Remove an item when it is fixed; add new ones as they come up.
 - Picking a base in the demo's picker opens it without its own welcome popup
   (the picker was just up, and its card shows the first paragraph); the Demo
   badge shows it.
-- The picker reads every base file in the demo space when it opens (each once
-  per page load while its size and time stay the same), as the Open file
-  dialog does.
+- `demo-bases.json` is read each time the picker opens (one more request).
+  A file that lists no base there is (all paths wrong, or `[]`) shows every
+  base, as no file does, rather than an empty picker.
 - Connecting your own server from the demo reloads the page: anything open in
   the demo is dropped without asking (it was never saved anyway).
 - Outside the demo, a link's read-only key has no memory-only mode: an edit
@@ -298,8 +301,11 @@ Remove an item when it is fixed; add new ones as they come up.
   missing.
 - In base mode the Open file dialog has no Rename, Move or Delete, and a file
   dropped on the page is ignored.
-- The Open file dialog reads every base file to show its icon and name (each
-  once per page load while its size and time stay the same).
+- The Open file dialog and the demo's picker get their bases' details from
+  one `GET /?bases` (Highland's csvmax module); a server without it gets each
+  base file read (once per page load while its size and time stay the same).
+  A base that `?bases` leaves out while `GET /` lists it is read on its own,
+  and `?bases` is asked again at each open until it has it.
 - The base's background replaces `--bg` and `--hover` only; lines, the table
   and dialogs keep the app's colors.
 - New table… writes its file as soon as Create table is pressed: canceling Edit

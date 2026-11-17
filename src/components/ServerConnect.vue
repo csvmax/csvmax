@@ -9,27 +9,32 @@ const emit = defineEmits(['disconnect'])
 // in this page only, server.js use), and connecting yours replaces it (submit).
 const mine = computed(() => (demo.value ? null : connection.value))
 const open = ref(false)
+// Opened from the page (the empty page's Connect…): the same form, as a dialog in the middle of the window over a
+// backdrop, instead of over the button. opener gets the focus back when it closes.
+const centered = ref(false)
+let opener = null
 const root = ref(null)
 const url = ref(mine.value?.url ?? '')
 const token = ref('')
 const error = ref('')
 const testing = ref(false)
 
-async function toggle() {
-  open.value = !open.value
+async function openForm(middle) {
+  centered.value = middle
+  opener = middle ? document.activeElement : null
+  open.value = true
   error.value = ''
-  if (!open.value) return
   await nextTick()
   root.value?.querySelector('.panel input, .panel button')?.focus()
 }
-/** Open the form (a link to a server file while not connected). */
-async function show() {
-  if (!open.value) await toggle()
-}
+const toggle = () => (open.value && !centered.value ? close() : openForm(false))
+/** Open the form, from the page rather than the button: with centered, in the middle of the window. */
+const show = ({ centered = false } = {}) => openForm(centered)
 defineExpose({ show })
 function close(refocus = false) {
   open.value = false
-  if (refocus) root.value?.querySelector('.trigger')?.focus()
+  if (refocus) (opener?.isConnected ? opener : root.value?.querySelector('.trigger'))?.focus()
+  opener = null
 }
 
 async function submit() {
@@ -73,9 +78,9 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
   <div ref="root" class="connect" @keydown.esc="close(true)">
     <button
       class="trigger"
-      :class="{ on: open, connected: mine }"
+      :class="{ on: open && !centered, connected: mine }"
       aria-haspopup="dialog"
-      :aria-expanded="open"
+      :aria-expanded="open && !centered"
       :title="mine ? `Connected to ${mine.url}` : 'Open and save files on your own server'"
       @click="toggle"
     >
@@ -83,7 +88,15 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
       <template v-if="mine">{{ host }}</template>
       <template v-else>Connect to your server</template>
     </button>
-    <div v-if="open" class="panel" role="dialog" :aria-label="mine ? 'Server connection' : 'Connect to your server'">
+    <div v-if="open && centered" class="backdrop" @pointerdown="close(true)" />
+    <div
+      v-if="open"
+      class="panel"
+      :class="{ centered }"
+      role="dialog"
+      :aria-modal="centered || undefined"
+      :aria-label="mine ? 'Server connection' : 'Connect to your server'"
+    >
       <template v-if="mine">
         <p class="title">Connected</p>
         <p class="url mono">{{ mine.url }}</p>
@@ -152,6 +165,18 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
   border: 2px solid var(--edge);
   background: var(--surface);
 }
+/* Opened from the page: the same panel, in the middle of the window. */
+.panel.centered {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  transform: translate(-50%, -50%);
+}
+.backdrop { position: fixed; inset: 0; z-index: 30; background: color-mix(in srgb, var(--bg) 60%, transparent); }
 form { display: flex; flex-direction: column; gap: 10px; }
 .panel p { margin: 0; }
 .title { font-size: 15px; font-weight: 600; }

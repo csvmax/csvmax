@@ -1461,7 +1461,7 @@ async function tryDemo() {
 }
 
 // In the demo with no base open, its picker of bases (DemoWelcome with picker, up while welcome is) takes the place
-// of the Open file dialog; its Browse all files… leads there.
+// of the Open file dialog: the demo is for its bases.
 const demoPicker = computed(() => !inBase && server.demo.value && welcome.value)
 /** The Open file dialog, or the demo's picker, with note saying why it opened ('' for none). */
 function showOpen(note = '') {
@@ -1542,7 +1542,7 @@ onUnmounted(() => {
 // root URL opens the Open file dialog over it.
 applyText()
 if (pendingKey.value && server.connection.value) openUrlFile()
-else if (pendingKey.value) onMounted(() => connectButton.value.show())
+else if (pendingKey.value) onMounted(() => connectButton.value.show({ centered: true }))
 else if (server.connection.value) showOpen()
 
 // For BaseApp: leave (save what's waiting, or ask; false to stay), and the table for a base's SQL report, as this
@@ -1972,7 +1972,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
           <p class="lead">Connect to your server to open <span class="mono">{{ pendingKey }}</span>.</p>
           <p>The link names a file on your server. Once connected, it opens here.</p>
           <div class="actions">
-            <button class="primary" @click="connectButton.show()">Connect to your server…</button>
+            <button class="primary" @click="connectButton.show({ centered: true })">Connect to your server…</button>
             <button @click="detach(), openLocal()">Open the local file instead</button>
           </div>
         </div>
@@ -1998,6 +1998,14 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
             <p>Take it for a spin with sample tables, a base of linked tables and SQL reports. Change anything you like: nothing is saved.</p>
             <p v-if="demoError" class="demo-error" role="alert"><span class="dot" />{{ demoError }}</p>
             <button class="try" :disabled="demoConnecting" @click="tryDemo">{{ demoConnecting ? 'Connecting…' : 'Try the demo' }}<span v-if="!demoConnecting" class="arrow" aria-hidden="true">→</span></button>
+          </section>
+          <!-- For people with a server of their own: the bottom-right button's form, in the middle of the page. -->
+          <section v-if="!server.connection.value" class="own-server" aria-labelledby="own-server-title">
+            <div>
+              <h2 id="own-server-title">Already have a server?</h2>
+              <p>Connect your Highland space or another file server to open and save files there.</p>
+            </div>
+            <button @click="connectButton.show({ centered: true })">Connect…</button>
           </section>
         </div>
       </div>
@@ -2054,7 +2062,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
     <div v-if="dragging" class="drop"><span>Drop to open</span></div>
     <div v-if="busy" class="busy" role="status"><span>{{ busy }}</span></div>
 
-    <DemoWelcome v-if="demoPicker" picker :note="openNote" @open-base="openBase" @browse="openDialog = true" @close="openDialog || (openNote = '')" />
+    <DemoWelcome v-if="demoPicker" picker :note="openNote" @open-base="openBase" @close="openNote = ''" />
     <OpenDialog
       v-if="openDialog"
       ref="openDialogRef"
@@ -2341,12 +2349,16 @@ button.more-item .changed::before { content: ''; display: inline-block; width: 7
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   gap: 4px;
   padding: 24px;
+  overflow-y: auto;
   color: var(--muted-2);
   text-align: center;
 }
+/* Centered between the toolbar and the status bar by these margins, not justify-content: taller than the page's
+   middle, it scrolls from its top instead of being cut off at both ends. */
+.empty > :first-child { margin-top: auto; }
+.empty > :last-child { margin-bottom: auto; }
 .empty p { margin: 0; }
 .empty .lead { font-size: 18px; font-weight: 600; color: var(--ink); margin-bottom: 4px; }
 .empty .note { margin-top: 18px; font-size: 13px; color: var(--muted); }
@@ -2398,6 +2410,26 @@ button.more-item .changed::before { content: ''; display: inline-block; width: 7
 .try .arrow { transition: transform 0.15s; }
 .try:hover:not(:disabled) .arrow { transform: translateX(3px); }
 .demo-error { display: flex; align-items: baseline; gap: 8px; color: var(--red); font-size: 13px; }
+/* Connect your own server: Try the demo's shape, quieter (a thin line, no fill or marks, a plain button), so the
+   demo is what a first look finds. */
+.own-server {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  width: min(440px, 100%);
+  margin-top: 40px;
+  padding: 14px 22px;
+  border: 1px solid var(--line);
+  color: var(--muted-2);
+  font-size: 13px;
+  text-align: left;
+  line-height: 1.45;
+}
+.try-demo + .own-server { margin-top: 12px; }
+.own-server > div { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.own-server h2 { margin: 0; color: var(--ink); font-size: 14px; font-weight: 600; }
+.own-server button { flex: none; padding: 6px 14px; border: 1px solid var(--edge); background: transparent; }
+.own-server button:hover { background: var(--hover); }
 .demo-error .dot { flex: none; width: 10px; height: 10px; background: var(--red); }
 
 .status {

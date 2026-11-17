@@ -10,20 +10,27 @@
 //   SEED=dir          start "test" with the files under dir (keys are their paths in it)
 //   DEMO_SEED=dir     the same for "demo"
 //   LOG=1             print each request (method, path, space), to see what writes
+//   BASES=0           GET /?bases is a 404, as Highland's with its csvmax module off
 //   THUMB_FAIL=regex  keys listed with "thumb": true whose ?thumb is a 404 anyway, as when an image changes between
 //                     Highland's list and the request
 // Thumbnails, as Highland's thumbnails module has them: a seed's .thumbs/<key> is <key>'s thumbnail, GET /<key>?thumb
 // sends it (404 when there is none) and GET / lists <key> with "thumb": true. A write, move or delete of <key> drops it.
 // Like Highland, GET /?whoami answers { space, key, access, modules }, and a read-only key's writes get a 403.
+// GET /?bases (Highland's csvmax module) answers { bases: [{ key, name, icon, iconColor, background, welcome, tables }] }
+// for every *.base.yaml file (any case), each field only when the file has it (tables: how many it lists), with an
+// ETag (If-None-Match: 304); a file that can't be read as a YAML mapping is { key, error }.
 import { createServer } from 'node:http'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import { load } from 'js-yaml'
+import { createHash } from 'node:crypto'
 
 const port = Number(process.argv[2] ?? process.env.PORT ?? 8787)
 const cors = !process.env.NO_CORS
 const MAX = 10 * 1024 * 1024
 const binary = process.env.BINARY !== '0'
 const log = !!process.env.LOG
+const bases = process.env.BASES !== '0'
 const spaces = { test: new Map(), demo: new Map() } // space → key → { body: Buffer, uploaded }
 const published = new Set() // `${space}/${key}` with a public link
 const thumbs = { test: new Map(), demo: new Map() } // space → key → thumbnail bytes
@@ -63,16 +70,37 @@ for (const [space, dir] of [['test', process.env.SEED], ['demo', process.env.DEM
       else spaces[space].set(key, { body: readFileSync(path), uploaded: new Date().toISOString() })
     }
 
-function send(res, status, body, type = 'application/json') {
+function send(res, status, body, type = 'application/json', headers = {}) {
   if (cors) {
     res.setHeader('Access-Control-Allow-Origin', '*')
     res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type')
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS')
   }
-  res.writeHead(status, { 'Content-Type': type })
+  res.writeHead(status, { 'Content-Type': type, ...headers })
   res.end(type === 'application/json' ? JSON.stringify(body) : body)
 }
 const fail = (res, status, error) => send(res, status, { error })
+
+/** What GET /?bases says of a base file, as Highland does: its fields that the file has, or why it can't be read. */
+function baseEntry(key, body) {
+  if (!body.length) return { key, error: 'Empty file' }
+  if (body.length > 1024 * 1024) return { key, error: 'Over 1 MB' }
+  if (!isText(body)) return { key, error: 'Not a text file' }
+  let raw
+  try {
+    raw = load(body.toString('utf8'))
+  } catch (e) {
+    return { key, error: `Invalid YAML: ${e.reason ?? e.message} (line ${(e.mark?.line ?? 0) + 1})` }
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+    return { key, error: `Not a YAML mapping (it's ${Array.isArray(raw) ? 'a list' : raw === null || raw === undefined ? 'empty' : `a ${typeof raw}`})` }
+  // A number or boolean comes back as a string; a list, map or null is left out. tables: how many the list has.
+  const entry = { key }
+  for (const f of ['name', 'icon', 'iconColor', 'background', 'welcome'])
+    if (['string', 'number', 'boolean'].includes(typeof raw[f])) entry[f] = String(raw[f])
+  if (Array.isArray(raw.tables)) entry.tables = raw.tables.length
+  return entry
+}
 
 createServer(async (req, res) => {
   if (req.method === 'OPTIONS') return send(res, 204, '', 'text/plain')
@@ -92,7 +120,15 @@ createServer(async (req, res) => {
 
   if (req.method === 'GET') {
     if (!key && url.searchParams.has('whoami'))
-      return send(res, 200, { space: who.space, key: who.key, access: who.access, modules: { binary, public: false, thumbnails: thumbs[who.space].size > 0, csvmax: true } })
+      return send(res, 200, { space: who.space, key: who.key, access: who.access, modules: { binary, public: false, thumbnails: thumbs[who.space].size > 0, csvmax: bases } })
+    if (!key && url.searchParams.has('bases')) {
+      if (!bases) return fail(res, 404, 'The csvmax module is off for this space, so it has no bases list')
+      const list = [...files.keys()].filter((k) => /\.base\.yaml$/i.test(k)).sort().map((k) => baseEntry(k, files.get(k).body))
+      const etag = `"${createHash('sha1').update(JSON.stringify(list)).digest('hex').slice(0, 16)}"`
+      const headers = { 'Cache-Control': 'private, max-age=60', ETag: etag, Vary: 'Authorization' }
+      if (req.headers['if-none-match'] === etag) return send(res, 304, '', 'text/plain', headers)
+      return send(res, 200, { bases: list }, 'application/json', headers)
+    }
     if (!key) {
       const list = [...files.keys()].sort().map(listed)
       return send(res, 200, { count: list.length, files: list })
@@ -173,6 +209,6 @@ createServer(async (req, res) => {
   fail(res, 405, 'method not allowed')
 }).listen(port, () =>
   console.log(
-    `mock file server on http://localhost:${port} (${[...keys].map(([t, k]) => `${t}: ${k.space} ${k.access}`).join(', ')}${cors ? '' : ', no CORS'}${binary ? '' : ', text only'}; ${spaces.test.size} files in test, ${spaces.demo.size} in demo, ${thumbs.test.size + thumbs.demo.size} thumbnails)`
+    `mock file server on http://localhost:${port} (${[...keys].map(([t, k]) => `${t}: ${k.space} ${k.access}`).join(', ')}${cors ? '' : ', no CORS'}${binary ? '' : ', text only'}${bases ? '' : ', no ?bases'}; ${spaces.test.size} files in test, ${spaces.demo.size} in demo, ${thumbs.test.size + thumbs.demo.size} thumbnails)`
   )
 )

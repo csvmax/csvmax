@@ -2,7 +2,7 @@
 // (BaseApp.vue). README's Bases section describes the file. Loaded with base mode, not with the app.
 import { readYaml, toYaml } from './csvy.js'
 import { DEFAULT_ICON, DEFAULT_ICON_COLOR, hexColor } from './base-icons.js'
-import { isTable, pathKey, readFile } from './server.js'
+import { connection, isTable, keptInPage, listBases, pathKey, readFile } from './server.js'
 
 // Keys this version reads and writes; any other key in the file is kept as it is when the base is saved.
 const KNOWN = ['name', 'icon', 'iconColor', 'background', 'welcome', 'tables', 'reports', 'links']
@@ -64,7 +64,8 @@ export async function readBase(text, key) {
   }
 }
 
-// By key, size and time: a base file read once per change for the lists of bases (BaseList, DemoPicker).
+// By key, size and time: a base file read once per change for the lists of bases (BaseList, DemoBases), where
+// GET /?bases (basesInfo) doesn't have it.
 const infos = new Map()
 /** What a list shows of a base file f ({ key, size, uploaded }): { name, icon, iconColor, welcome, tables } (a count), or null when it can't be read. */
 export function baseInfo(f) {
@@ -77,6 +78,49 @@ export function baseInfo(f) {
         .then((b) => ({ name: b.name, icon: b.icon, iconColor: b.iconColor, welcome: b.welcome, tables: b.tables.length }), () => null)
     )
   return infos.get(id)
+}
+
+// What GET /?bases said of each base (server.js listBases), with the size and time the file list gave the file when it
+// was asked: still good while the list gives the same. So the list says which bases there are (one created, renamed
+// or deleted a moment ago included), and ?bases is asked again only when a listed base has none of its own (new,
+// changed or renamed, here or elsewhere). Per connection; off for one whose server doesn't answer ?bases.
+let fromSpace = { id: '', off: false, entries: new Map() }
+const stamp = (f) => `${f.size}\n${f.uploaded}`
+const text = (x) => (typeof x === 'string' ? x.trim() : '')
+/** baseInfo's answer from a ?bases entry: the same defaults readBase gives a file without the field. */
+const listedInfo = (b) =>
+  'error' in b
+    ? null
+    : {
+        name: text(b.name) || nameFromKey(b.key),
+        icon: /^[a-z0-9-]+$/.test(text(b.icon)) ? text(b.icon) : DEFAULT_ICON,
+        iconColor: hexColor(b.iconColor) ?? DEFAULT_ICON_COLOR,
+        welcome: typeof b.welcome === 'string' ? b.welcome : '',
+        tables: Number.isInteger(b.tables) && b.tables >= 0 ? b.tables : 0,
+      }
+
+/**
+ * baseInfo of each base file in files ([{ key, size, uploaded }], from listFiles), as a Map by key, from one GET
+ * /?bases where the server has it; each file is read on its own where it doesn't (a 404 or any other answer, offline),
+ * for a base ?bases leaves out, and for a demo file saved in this page's memory.
+ */
+export async function basesInfo(files) {
+  const id = `${connection.value?.url}\n${connection.value?.token}`
+  if (fromSpace.id !== id) fromSpace = { id, off: false, entries: new Map() }
+  const space = fromSpace
+  const known = (f) => !keptInPage(f.key) && space.entries.get(f.key)?.stamp === stamp(f)
+  if (!space.off && files.some((f) => !keptInPage(f.key) && !known(f))) {
+    try {
+      const listed = await listBases()
+      if (!listed) space.off = true
+      else
+        for (const f of files) {
+          const b = listed.find((x) => x.key === f.key)
+          if (b) space.entries.set(f.key, { stamp: stamp(f), info: listedInfo(b) })
+        }
+    } catch {}
+  }
+  return new Map(await Promise.all(files.map(async (f) => [f.key, known(f) ? space.entries.get(f.key).info : await baseInfo(f)])))
 }
 
 const json = (x) => JSON.stringify(x)

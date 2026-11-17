@@ -205,6 +205,26 @@ export async function listFiles(conn = connection.value) {
   return [...listed, ...[...kept.values()].filter((k) => !files.some((f) => f.key === k.key)).map(entry)]
 }
 
+/**
+ * The space's bases in one request (Highland's GET /?bases, with its csvmax module): [{ key, name?, icon?, iconColor?,
+ * background?, welcome?, tables?, error? }] as the server has them, each field only when the file has it, or null when
+ * the server doesn't answer it (a 404, or anything else than { bases: [...] }: a server that ignores ?bases sends its
+ * list of files). Other failures throw a ServerError. base.js basesInfo uses it.
+ */
+export async function listBases(conn = connection.value) {
+  let res
+  try {
+    res = await request(conn, '', { query: '?bases' })
+  } catch (e) {
+    if (e.status === 404) return null
+    throw e
+  }
+  const data = await res.json().catch(() => null)
+  return Array.isArray(data?.bases) ? data.bases.filter((b) => b && typeof b === 'object' && typeof b.key === 'string') : null
+}
+/** Whether key is a demo file saved in this page's memory (which the server's answers don't have). */
+export const keptInPage = (key) => kept.has(key)
+
 /** A file's text, exactly as stored (in the demo, as saved in memory). */
 export async function readFile(key) {
   if (kept.has(key)) return kept.get(key).text
