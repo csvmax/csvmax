@@ -98,7 +98,8 @@ async function openLink() {
   if (link.strip !== true) server.keepLink(open.replace(/ /g, '+').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''))
   const q = new URLSearchParams()
   if (typeof link.table === 'string' && link.table) q.set('table', link.table)
-  if (['gallery', 'text'].includes(link.view)) q.set('view', link.view)
+  // view=table too: a base's table without view opens on its own saved tab.
+  if (['table', 'gallery', 'text'].includes(link.view)) q.set('view', link.view)
   const s = q.toString()
   history.replaceState(history.state, '', server.withLink(`${server.pagePath(server.pathKey(link.file))}${s ? `?${s}` : ''}`))
   start()

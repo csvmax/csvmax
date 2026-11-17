@@ -527,9 +527,11 @@ function looseDateTime(s, f) {
   return d === null || sec === null ? null : d + sec * 1000
 }
 
+// Rounded to the last unit shown (an average's 90.5 seconds is 0:02 without seconds).
 function formatDuration(sec, { seconds }) {
-  const neg = sec < 0
-  const a = Math.abs(sec)
+  const unit = seconds ? 1 : 60
+  const a = Math.round(Math.abs(sec) / unit) * unit
+  const neg = sec < 0 && a > 0
   const h = Math.floor(a / 3600)
   return `${neg ? '-' : ''}${h}:${pad(Math.floor(a / 60) % 60)}${seconds ? `:${pad(a % 60)}` : ''}`
 }

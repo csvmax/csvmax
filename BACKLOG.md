@@ -59,14 +59,6 @@ Remove an item when it is fixed; add new ones as they come up.
   None in the dialog.
 - Auto-number: a repeated number is still a whole number, so the next row
   goes on from the largest of all of them, repeats included.
-- **Rollup min/max over a Date column shows the raw number**: `{type: rollup,
-  link: Hikes, field: Date, fn: max}` over `{type: date, pattern: D MMM YYYY}`
-  shows `1763596800000`, not `20 Nov 2025`. The value is right; min and max
-  should show in the rolled-up column's date format. (Found building the
-  Hiking log demo, which uses a Km walked sum instead.)
-- **Duration has no Sum (or Average) in the summary row**: only Min, Max and
-  Range (`summary.js` keeps Sum to number kinds), so a log can't show its
-  total time. (Hiking log demo shows Max for now.)
 
 ## Formulas
 
@@ -138,9 +130,6 @@ Remove an item when it is fixed; add new ones as they come up.
   reader shows (lists, images, code) shows there too, not only short text.
 - Disconnecting a link's connection leaves that tab disconnected; the
   connection saved in this browser is back with a reload or a new tab.
-- **`?open=` ignores `view: "table"`**: Root.vue passes on only gallery and
-  text, so a CSVY saved with `tab: gallery` opens in Gallery even when the
-  link asks for the table. README lists table as a valid `view`.
 
 ## Column widths
 
@@ -367,6 +356,9 @@ Remove an item when it is fixed; add new ones as they come up.
 - A table in a link builds its grid while hidden, so a base whose tables are
   all linked builds every grid when it opens. A table shown in its Text view
   has no grid: link changes reach it when it shows a table again.
+- A rollup's Function list offers Sum and Average for any column: over a Date
+  or Time column they show plain numbers (a date's milliseconds), as the
+  summary row has no Sum for them to follow.
 - Lookups and rollups show `#BASE!` (with error marks) when their table is
   opened outside its base. A Lookup's commas join every linked row's cell,
   repeats included.

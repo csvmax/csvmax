@@ -27,7 +27,7 @@ const BaseDetails = defineAsyncComponent(() => import('./components/BaseDetails.
 // Base mode: the base file baseKey (a *.base.yaml file on the server, see base.js) with every table it lists open
 // at once, one App each, the one picked shown. Each table keeps its own view, undo history and unsaved edits, and
 // saves to its own file as it always does. The base sets the page's background, the browser tab's favicon and title,
-// and the URL: /app/f/<base>?table=<name>, plus &view=gallery or text. create: a new base, written to the server first.
+// and the URL: /app/f/<base>?table=<name>&view=table, gallery or text. create: a new base, written to the server first.
 const props = defineProps({
   baseKey: { type: String, required: true },
   create: Boolean,
@@ -440,8 +440,9 @@ watchEffect(() => {
   const t = active.value
   const q = new URLSearchParams()
   if (t) q.set('table', t.name)
-  const view = t && tabs.value[t.id]
-  if (view && view !== 'table') q.set('view', view)
+  // view=table too: without a view, a reload opens the table on its saved tab, which a read-only key never changes.
+  // A table's App starts on Table and says when its tab changes.
+  if (t) q.set('view', tabs.value[t.id] ?? 'table')
   const s = q.toString()
   const url = server.withLink(`${server.pagePath(props.baseKey)}${s ? `?${s}` : ''}`)
   if (url !== location.pathname + location.search) history.replaceState(history.state, '', url)

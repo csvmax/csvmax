@@ -554,8 +554,10 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
 - **Summary row** under the table, as in Airtable: click a column's cell there
   to pick what it shows: Count, Count empty, Count filled, Unique, and for
   number, currency and percent columns (and untyped ones holding numbers) Sum,
-  Average, Min, Max and Range; date, time and duration columns get Min, Max and
-  Range (earliest, latest, and the span between them, like `211 days 14:15`).
+  Average, Min, Max and Range; duration columns get the same, a total past 24
+  hours included (`35:46`), with an average rounded to the column's minutes or
+  seconds; date and time columns get Min, Max and Range (earliest, latest, and
+  the span between them, like `211 days 14:15`).
   The function's name shows small and muted next to the result; in a column
   too narrow for both, only the result shows and the name is in its tooltip. Results are in
   the column's format, so a Currency column sums to `$2,616.09`; an average
@@ -899,11 +901,12 @@ save a CSVY copy of it and point the table there.
   SQL reports stay as they were, in its toolbar: they read `data`, not the
   base's tables by name, and a query there naming one (`[Authors]`) says so
   and gives its file's path (`[books/Authors.csvy]`, the saved file).
-- **URL**: `/app/f/<base path>?table=<table name>`, plus `&view=gallery` or
-  `&view=text` for that view, for example
+- **URL**: `/app/f/<base path>?table=<table name>&view=<view>`, the view
+  being `table`, `gallery` or `text`, for example
   `/app/f/watch.base.yaml?table=TV+Shows&view=gallery`; a reload opens that
-  table in that view. Without `table` (or with one the base doesn't have) the
-  first table shows.
+  table in that view, even when its file was saved on another. Without `view`
+  the table opens on the tab its file was saved on; without `table` (or with
+  one the base doesn't have) the first table shows.
 - **Close this base** leaves an empty page with the Open file dialog.
 
 The file, in YAML; keys csvmax doesn't know are kept as they are when it saves
@@ -982,8 +985,13 @@ in Frank Herbert's **Books** column in Authors.
 - **Lookups and rollups** (Field settings, or **+**): a **Lookup** shows the
   linked rows' cells in a column of the other table, joined with commas
   ("Author's country"); a **Rollup** works out **Count**, **Sum**, **Average**,
-  **Min** or **Max** over them, or lists them (**List**). They are worked out,
-  like formula columns, and kept in the CSVY file's view.
+  **Min** or **Max** over them, or lists them (**List**). Results are in the
+  rolled-up column's format, as its summary row would show them: a Max of
+  dates is a date (`20 Nov 2025`), a Sum of durations a duration (`25:15`), a
+  Min of prices a price; the summary row, filters and sorting under a rollup
+  go by those values too. A Sum or Average of dates or times (which the summary
+  row doesn't offer) shows a plain number. They are worked out, like formula
+  columns, and kept in the CSVY file's view.
 - **The base file is the source of truth.** Each link column also gets a `link`
   entry in its CSVY file's `types`, so a table opened on its own shows its
   links as chips, read-only (an edit says to open the base); lookups and
@@ -1063,7 +1071,9 @@ server (`https://demo.csvmax.com`) and read-only key and connects. They are
 `/app/?open=<base64url of JSON>`, where the JSON is
 `{ "server"?, "key"?, "file", "table"?, "view"?, "strip"? }`: the file's path
 (a CSV or CSVY file, or a base), `table` the base's table to show, `view`
-`table`, `gallery` or `text`, and the server's URL and a **read-only** key.
+`table`, `gallery` or `text` (whatever tab the file was saved on; without it
+a base's table opens on its saved tab, a single file on Table), and the
+server's URL and a **read-only** key.
 Without `server` and `key` the link opens the file in the demo
 (`DEMO.server` and `DEMO.key` in `src/demo.js`), so a demo link is only
 `{ "file": "reading-log/Reading log.base.yaml" }`. The demo's server

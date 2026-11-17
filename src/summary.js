@@ -7,7 +7,8 @@ import { fieldType, formatValue, kindOf } from './types.js'
 
 // What a column's values are, as types.js kindOf has them; text columns have none.
 const VALUE_KINDS = ['number', 'date', 'time', 'duration']
-const AMOUNTS = ['number']
+// The ones that add up: durations too (a log's total time), in their format past 24 hours (27:30).
+const AMOUNTS = ['number', 'duration']
 
 // label is the menu's, short what the footer shows next to the result.
 export const SUMMARIES = [

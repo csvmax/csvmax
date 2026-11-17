@@ -1678,7 +1678,7 @@ function recompute(some = null) {
     for (const [field, f] of list) {
       const value = f.compiled.error ?? f.compiled.evaluate(inputsOf(f.inputs, data))
       res[field] = value
-      const text = showResult(value, f.format ?? f.def.format)
+      const text = f.format ? rollupText(value, f.format) : showResult(value, f.def.format)
       if (value instanceof Error && !f.problems.has(text)) f.problems.set(text, value.message)
       if (data[field] === text) continue
       changed = true
@@ -1728,6 +1728,14 @@ function formulaInput(field, text) {
 function showResult(value, format) {
   const v = format ? types.resultValue(value, format) : null
   return v === null ? formulaLib.display(value) : types.formatValue(v, format)
+}
+
+/** A rollup's result as its cell shows it: its number is a value of the column it rolls up, in that column's format (f.format). */
+const rollupText = (value, format) => (typeof value === 'number' ? types.formatValue(value, format) : formulaLib.display(value))
+/** A formula or rollup column's result in a row (its data) when it is a number, else null. */
+function rollupValue(data, field) {
+  const v = results.get(data)?.[field]
+  return typeof v === 'number' ? v : null
 }
 
 // Rows whose cells changed (an edit, a paste, an undo) or that were added. They
@@ -2689,11 +2697,14 @@ function changeSuggestion(field) {
 /**
  * How the number-style filters (greater than…) read a column's cells and a
  * rule's value: a typed column by its type, a formula column with a format by
- * its results. Null for text, which filter.js compares itself.
+ * its results, a rollup in a format by its numbers. Null for text, which filter.js compares itself.
  */
 function filterValues(field) {
   if (isFormula(field)) {
-    const format = formulas.get(field)?.def.format
+    const f = formulas.get(field)
+    // A rollup by its numbers, values of the column it rolls up.
+    if (f?.format) return { cell: (data) => rollupValue(data, field), value: (text) => types.read(text, f.format) }
+    const format = f?.def.format
     if (!format) return null
     return { cell: (data) => types.resultValue(results.get(data)?.[field], format), value: (text) => types.read(text, format) }
   }
@@ -2723,9 +2734,11 @@ function summarySource(field) {
   if (isFormula(field)) {
     const f = formulas.get(field)
     const raw = (data) => results.get(data)?.[field]
+    const number = (v) => (typeof v === 'number' ? v : null)
+    // A rollup's numbers are values of the column it rolls up, in its format.
+    if (f.format) return { kind: types.kindOf(f.format), format: f.format, value: (data) => number(raw(data)) }
     const format = f.def.format ?? (f.type === 'date' ? DATE_FORMAT : null)
     if (format) return { kind: types.kindOf(format), format, value: (data) => types.resultValue(raw(data), format) }
-    const number = (v) => (typeof v === 'number' ? v : null)
     return { kind: f.type === 'number' ? 'number' : null, format: null, value: (data) => number(raw(data)) }
   }
   const type = typeOf(field)
@@ -2808,8 +2821,10 @@ function summaryMenu(field) {
   const current = summaryFn(field)
   const item = (label, fn) => ({ label: checkLabel(label, current === fn), action: () => setSummary(field, fn) })
   const items = [item('None', null), { separator: true }]
-  for (const s of summary.summariesFor(kind)) {
-    if (s.value === 'sum' || (s.value === 'min' && kind !== 'number')) items.push({ separator: true })
+  // The counts, then the functions over values.
+  const list = summary.summariesFor(kind)
+  for (const s of list) {
+    if (s === list.find((x) => x.kinds)) items.push({ separator: true })
     items.push(item(s.label, s.value))
   }
   return items
@@ -4182,12 +4197,16 @@ const linkApi = {
   names: () => (table && ready ? fieldsInOrder().map((f) => titles.get(f)) : []),
   has: (name) => !!table && ready && [...titles.values()].includes(name),
   text: (row, name) => String(row.data[byName.get(name)] ?? ''),
-  /** A cell's value for a rollup: a typed column's, a formula's number, else a number written plainly. */
+  /**
+   * A cell's value for a rollup: a typed column's; a formula's result as a value of its format (a date's time), or
+   * its number; a rollup's number; else a number written plainly.
+   */
   value(row, name) {
     const field = byName.get(name)
     if (isFormula(field)) {
-      const v = results.get(row.data)?.[field]
-      return typeof v === 'number' ? v : null
+      const f = formulas.get(field)
+      if (!f.format && f.def.format) return types.resultValue(results.get(row.data)?.[field], f.def.format)
+      return rollupValue(row.data, field)
     }
     const text = String(row.data[field] ?? '')
     const type = typeOf(field)
@@ -4197,7 +4216,7 @@ const linkApi = {
   },
   typeOf: (name) => {
     const field = [...titles].find(([, t]) => t === name)?.[0]
-    return field ? (isFormula(field) ? formulas.get(field).def.format ?? null : typeOf(field)) : null
+    return field ? (isFormula(field) ? formulas.get(field).format ?? formulas.get(field).def.format ?? null : typeOf(field)) : null
   },
   write(row, name, text) {
     const field = byName.get(name)

@@ -17,6 +17,8 @@
 // first such row. When a pair is first seen with both tables open, the links either side has are united.
 
 import { linkValues, joinLinks } from './chips.js'
+import { kindOf, ROLLUP_NUMBERS } from './types.js'
+import { summaryOf } from './summary.js'
 
 const SEP = '\u0001'
 
@@ -325,11 +327,16 @@ export function createHub(base) {
       if (def.fn === 'average') return values.reduce((a, b) => a + b, 0) / values.length
       return def.fn === 'min' ? Math.min(...values) : Math.max(...values)
     },
-    /** The format a rollup's numbers show in: the rolled-up column's value type for sum, average, min and max. */
+    /**
+     * The format a rollup's numbers show in: the rolled-up column's value type, for the functions the summary row
+     * offers that column (summary.js): min and max of any, sum and average of amounts and durations. Its numbers are
+     * that column's values (a date's time, a duration's seconds). Null for plain numbers.
+     */
     formatOf(name, def) {
-      if (def.kind !== 'rollup' || !['sum', 'average', 'min', 'max'].includes(def.fn)) return null
+      if (def.kind !== 'rollup' || !ROLLUP_NUMBERS.includes(def.fn)) return null
       const link = linksOf(name).find((l) => l.field === def.link)
-      return (link && apis.get(link.table)?.typeOf(def.field)) || null
+      const type = (link && apis.get(link.table)?.typeOf(def.field)) || null
+      return type && summaryOf(def.fn).kinds.includes(kindOf(type)) ? type : null
     },
     /** Open a linked row's popup: on top of the stack from a popup, a fresh stack from a table cell. */
     open(name, id, onTop) {
