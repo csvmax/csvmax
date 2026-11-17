@@ -59,6 +59,14 @@ Remove an item when it is fixed; add new ones as they come up.
   None in the dialog.
 - Auto-number: a repeated number is still a whole number, so the next row
   goes on from the largest of all of them, repeats included.
+- **Rollup min/max over a Date column shows the raw number**: `{type: rollup,
+  link: Hikes, field: Date, fn: max}` over `{type: date, pattern: D MMM YYYY}`
+  shows `1763596800000`, not `20 Nov 2025`. The value is right; min and max
+  should show in the rolled-up column's date format. (Found building the
+  Hiking log demo, which uses a Km walked sum instead.)
+- **Duration has no Sum (or Average) in the summary row**: only Min, Max and
+  Range (`summary.js` keeps Sum to number kinds), so a log can't show its
+  total time. (Hiking log demo shows Max for now.)
 
 ## Formulas
 
@@ -130,6 +138,9 @@ Remove an item when it is fixed; add new ones as they come up.
   reader shows (lists, images, code) shows there too, not only short text.
 - Disconnecting a link's connection leaves that tab disconnected; the
   connection saved in this browser is back with a reload or a new tab.
+- **`?open=` ignores `view: "table"`**: Root.vue passes on only gallery and
+  text, so a CSVY saved with `tab: gallery` opens in Gallery even when the
+  link asks for the table. README lists table as a valid `view`.
 
 ## Column widths
 
@@ -231,6 +242,11 @@ Remove an item when it is fixed; add new ones as they come up.
   cards does.
 - Main content: Comark's components syntax (`::name`, `:name[…]{…}`) and
   attributes (`{.class}`) are off, so they show as written.
+- **A hidden main-image column breaks the gallery**: when a table's `hidden:`
+  list has the gallery's `mainImage` column, each card shows the file name on
+  a grey placeholder and no `<img>` is drawn (seen with `showOnlyMainImage:
+  true`, `cardSize: large`, a Server path column). Hiding a column in the
+  table shouldn't change the gallery. (Reading log demo keeps Cover visible.)
 
 ## Opening a row
 
