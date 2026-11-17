@@ -365,6 +365,12 @@ Remove an item when it is fixed; add new ones as they come up.
   inert).
 - A tab on an old build only learns of the update when it next loads a lazy
   part; until then it runs the old build without saying so.
+- On csvmax.com, Cloudflare (in front of the worker) replaces the app's
+  `Cache-Control: no-cache` with `max-age=14400` on URLs ending in a static
+  extension (`.csv`, `.svg`, `.png`…), so a page such as `/app/f/sales.csv`
+  can still come from the browser's cache for 4 hours after a deploy (a blank
+  page: its entry script is gone). csv-max.web.app sends `no-cache`. Fix in
+  the Cloudflare zone: Browser Cache TTL → Respect existing headers.
 
 ## Other
 
