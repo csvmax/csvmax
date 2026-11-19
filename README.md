@@ -343,7 +343,18 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   columns keep the plain text box.
   The cell editor takes any format it can read and saves the column's: type
   1234.5 in a currency column, 2024-03-05 in a date column, 2pm in a time
-  column or 1h 30m in a duration column. Within a family a value keeps its
+  column or 1h 30m in a duration column. ISO 8601 timestamps
+  (`2026-11-02T00:16:20.534Z`, `2026-11-02T02:16:20+02:00`, also `+0200`,
+  `+02` and `z`) are read as their moment's wall-clock time in UTC, the same
+  for every viewer: both are 2 Nov 2026 00:16:20. Typed, pasted or converted
+  into a Date & time column they are written in its format
+  (`2026-11-02 00:16:20`, or `2026-11-02 00:16` without seconds): the time
+  zone and the fractions of a second are dropped, and so are the seconds when
+  the column has none. A Date column takes their UTC day. Plain text with
+  seconds (`2026-11-02 00:16:20`) still isn't cut to fit a column without
+  seconds, and zone names (`UTC`, `CET`) aren't read. Review suggestions
+  offers Date & time (YYYY-MM-DD, 24-hour) for a column of such timestamps.
+  Within a family a value keeps its
   meaning: a percent is its digits (`12.5%` is 12.5, not 0.125 as in Excel),
   so switching a column from Percent to Number to Currency goes 12.5% → 12.5
   → $12.50 and back, a bare 7 becomes 7% when a column turns Percent, and a

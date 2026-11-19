@@ -515,16 +515,39 @@ function strictDateTime(s, f) {
   return d === null || t === null ? null : d + t * 1000
 }
 
-/** A date with a time after it (a space or ISO's T), or a date alone, at midnight. A time zone (Z, +02:00) makes it unclear which wall-clock time to write: null. */
+// A time zone right after a 24-hour time, as ISO 8601 writes it: Z (or z), +02:00, +0200, +02.
+const ZONE = '(z|[+-]\\d{2}(?::?\\d{2})?)'
+const DATE_TIME = new RegExp(`^(.*?)(?:T|\\s+)(?:(\\d{1,2}:\\d{2}(?::\\d{2})?)(\\.\\d+)?${ZONE}?|(\\d{1,2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?\\s*[ap]\\.?\\s*m\\.?))$`, 'i')
+const MINUTE = 60000
+const DAY = 86400000
+const floorTo = (v, unit) => v - (((v % unit) + unit) % unit)
+
+/**
+ * A date with a time after it (a space or ISO's T), or a date alone, at
+ * midnight. A timestamp, a 24-hour time with fractional seconds or a time zone
+ * (2026-11-02T00:16:20.534Z), is a moment a program wrote: it is read as its
+ * wall-clock time in UTC, an offset taken off (02:16:20+02:00 is 00:16:20), the
+ * same for every viewer, and cut to what the column holds: the second, the
+ * minute without seconds, the UTC day in a Date column (f.type 'date'). Zone
+ * names (UTC, CET), a space before the zone and a zone after a 12-hour time or
+ * a date alone aren't read: null.
+ */
 function looseDateTime(s, f) {
   const t = s.trim()
   const own = strictDateTime(t, f)
   if (own !== null) return own
-  const m = t.match(/^(.*?)(?:T|\s+)(\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s*[ap]\.?\s*m\.?)?)$/i)
+  const m = t.match(DATE_TIME)
   if (!m) return looseDate(t, f.pattern)
-  const d = looseDate(m[1], f.pattern)
-  const sec = looseTime(m[2])
-  return d === null || sec === null ? null : d + sec * 1000
+  const [, date, time, fraction, zone, time12] = m
+  const d = looseDate(date, f.pattern)
+  const sec = looseTime(time ?? time12)
+  if (d === null || sec === null) return null
+  if (!fraction && !zone) return d + sec * 1000
+  // Z is +00:00.
+  const [, sign = '+', hh = 0, mm = 0] = zone?.match(/^([+-])(\d{2}):?(\d{2})?$/) ?? []
+  if (hh > 23 || mm > 59) return null
+  const v = d + sec * 1000 - (sign === '-' ? -1 : 1) * (hh * 3600 + mm * 60) * 1000
+  return f.type === 'date' ? floorTo(v, DAY) : f.seconds ? v : floorTo(v, MINUTE)
 }
 
 // Rounded to the last unit shown (an average's 90.5 seconds is 0:02 without seconds).
@@ -562,7 +585,8 @@ const FORMATS = {
   currency: { format: formatCurrency, strict: strictCurrency, loose: looseCurrency },
   percent: { format: formatPercent, strict: strictPercent, loose: loosePercent },
   autonumber: { format: (n) => formatNumber(n, PLAIN), strict: strictWhole, loose: (s) => signed(s, (t) => looseDigits(t, PLAIN)) },
-  // A date with a time is read too: at midnight (2024-03-05T00:00:00) it is that day, else writing it would drop the time.
+  // A date with a time is read too: at midnight (2024-03-05T00:00:00) it is that day, else writing it would drop the
+  // time; a timestamp (a zone or fractional seconds, see looseDateTime) is its UTC day.
   date: { format: (v, f) => formatDate(v, f.pattern), strict: (s, f) => strictDate(s, f.pattern), loose: (s, f) => looseDateTime(s, { ...f, clock: '24', seconds: true }) },
   datetime: { format: formatDateTime, strict: strictDateTime, loose: looseDateTime },
   time: { format: formatTime, strict: strictTime, loose: looseTime },
@@ -787,6 +811,13 @@ function formatsOf(s) {
     for (const pattern of DATE_PATTERNS)
       for (const clock of ['24', '12']) for (const seconds of [false, true]) fits({ type: 'datetime', pattern, clock, seconds })
   }
+  // An ISO 8601 timestamp no format writes as it is (a T, fractional seconds, a time zone) suggests the one it becomes.
+  const iso = t.match(new RegExp(`^\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}(:\\d{2}(?:\\.\\d+)?)?${ZONE}?$`, 'i'))
+  if (iso)
+    for (const seconds of iso[1] ? [true] : [false, true]) {
+      const field = { type: 'datetime', pattern: 'YYYY-MM-DD', clock: '24', seconds }
+      if (strict(t, field) === null && looseDateTime(t, field) !== null) out.push(field)
+    }
   if (/^\d{1,2}:\d{2}(:\d{2})?( [AP]M)?$/.test(t))
     for (const clock of ['24', '12']) for (const seconds of [false, true]) fits({ type: 'time', clock, seconds })
   if (/^-?\d+:\d{2}(:\d{2})?$/.test(t)) for (const seconds of [false, true]) fits({ type: 'duration', seconds })

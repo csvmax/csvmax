@@ -48,6 +48,14 @@ Remove an item when it is fixed; add new ones as they come up.
 - Type suggestions only count cells written exactly in one format; a column
   mixing `2024-03-05` and `05.03.2024` isn't suggested even though applying
   Date would convert both.
+- ISO timestamps: only a zone written right after a 24-hour time is read
+  (`Z`, `+02:00`, `+0200`, `+02`). Zone names (`UTC`, `CET`), a space
+  before the offset (`2026-11-02 00:16:20 +02:00`, as git writes it) and an
+  offset after a 12-hour time are refused. A timestamp without a zone or
+  fractional seconds counts as plain text: `2026-11-02T10:00:00` isn't cut
+  to its day in a Date column, nor to the minute in a column without seconds
+  (marked instead). Review suggestions offers ISO timestamps only with
+  YYYY-MM-DD dates.
 - Auto-number: "Row 14" in Field settings' refusal counts rows in file
   order, which is the row number shown only while the table isn't sorted or
   filtered.
