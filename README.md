@@ -795,7 +795,10 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   whole word; paste, copy, clear (the local table only), open from file. Edits in either tab show up
   in the other, and a file's line endings are kept as they are. The editor is
   loaded the first time the tab is opened.
-- **Connect to your server**: the button in the bottom-right corner takes the
+- **Connect to your server**: the button in the bottom-right corner, "Connect a
+  folder or server", opens a form whose first part, **Connect a local folder**,
+  says to run `npx csvmax` in the folder (with Copy; see Local mode), and whose
+  second, **Connect to a remote server**, takes the
   URL of your own file server and a bearer token (the same form opens in the
   middle of the page from the empty page's "Already have a server?" block,
   under its "New to csvmax?" card while not connected, and from a link's
@@ -1266,7 +1269,7 @@ still carries its `?open=` link opens the demo again. A reloaded tab that was
 in the demo opens the app's home even when its URL names a demo file (a
 `csvmax:demo-tab` mark in `sessionStorage`, which holds no server or key). A
 demo connection an older version stored is dropped at load.
-In the demo the bottom-right button reads "Connect to your server": the
+In the demo the bottom-right button reads "Connect a folder or server": the
 demo isn't your connection. Connecting your own server there replaces the
 demo: it is saved as usual and the page reloads onto it at `/app/`, dropping
 the demo's changes.
@@ -1521,7 +1524,7 @@ src/
     DemoBadge.vue           the header's About this demo (the welcome popup) and Exit demo buttons in demo mode
     DemoWelcome.vue         the demo's welcome popup, and its picker of bases (no base open, or Open another base… in a base)
     DemoBases.vue           the picker's cards: the demo's bases (lazy)
-    ServerConnect.vue       the Connect to your server button and form, in the bottom-right corner; Disconnect
+    ServerConnect.vue       the Connect a folder or server button and form (npx csvmax for a local folder, then a remote server's URL and key), in the bottom-right corner; Disconnect
     OpenDialog.vue          the Open file dialog while connected: the server's bases, file tree, search and recent files, each file's Rename / Move / Delete; Upload… and Paste; New base…; Disconnect while nothing is open
     ConfirmDialog.vue       every question about the local table and uploads (Continue where you left off?, Clear, Discard, Open for editing?), with a table preview
     ServerPathDialog.vue    New file, Save to server (an upload), Save a copy and Rename / Move…: folder, name, CSV or CSVY, overwrite check

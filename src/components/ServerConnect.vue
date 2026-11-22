@@ -18,13 +18,26 @@ const token = ref('')
 const error = ref('')
 const testing = ref(false)
 
+// Local mode is started from a terminal, not from here (bin/csvmax.mjs opens its own tab, connected): the form only
+// says how, with the command to copy.
+const LOCAL_COMMAND = 'npx csvmax'
+const copied = ref(false)
+async function copyCommand() {
+  try {
+    await navigator.clipboard.writeText(LOCAL_COMMAND)
+    copied.value = true
+    setTimeout(() => (copied.value = false), 2000)
+  } catch {}
+}
+
 async function openForm(middle) {
   centered.value = middle
   opener = middle ? document.activeElement : null
   open.value = true
   error.value = ''
   await nextTick()
-  root.value?.querySelector('.panel input, .panel button')?.focus()
+  // The remote server's URL when the form shows (below the local folder's Copy), else the panel's first button.
+  ;(root.value?.querySelector('.panel input') ?? root.value?.querySelector('.panel button'))?.focus()
 }
 const toggle = () => (open.value && !centered.value ? close() : openForm(false))
 /** Open the form, from the page rather than the button: with centered, in the middle of the window. */
@@ -73,12 +86,12 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
       :class="{ on: open && !centered, connected: mine && !stopped, stopped: mine?.local && stopped }"
       aria-haspopup="dialog"
       :aria-expanded="open && !centered"
-      :title="mine?.local && stopped ? `npx csvmax stopped: ${mine.local.root} isn’t connected` : mine ? `Connected to ${mine.local?.root ?? mine.url}` : 'Open and save files on your own server'"
+      :title="mine?.local && stopped ? `npx csvmax stopped: ${mine.local.root} isn’t connected` : mine ? `Connected to ${mine.local?.root ?? mine.url}` : 'Open and save files in a folder on this computer, or on your own server'"
       @click="toggle"
     >
       <span class="led" />
       <template v-if="mine">{{ host }}<span v-if="mine.local && stopped" class="state"> · stopped</span></template>
-      <template v-else>Connect to your server</template>
+      <template v-else>Connect a folder or server</template>
     </button>
     <div v-if="open && centered" class="backdrop" @pointerdown="close(true)" />
     <div
@@ -87,7 +100,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
       :class="{ centered }"
       role="dialog"
       :aria-modal="centered || undefined"
-      :aria-label="mine?.local ? 'Local folder' : mine ? 'Server connection' : 'Connect to your server'"
+      :aria-label="mine?.local ? 'Local folder' : mine ? 'Server connection' : 'Connect a folder or server'"
     >
       <template v-if="mine?.local">
         <p class="title">Local folder</p>
@@ -119,7 +132,17 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
         <p v-else class="note">Disconnecting forgets the URL and token in this browser and closes a file open from the server.</p>
       </template>
       <form v-else novalidate @submit.prevent="submit">
-        <p class="title">Connect to your server</p>
+        <section class="local" aria-labelledby="connect-local-title">
+          <p id="connect-local-title" class="title">Connect a local folder</p>
+          <p class="note">Run this in a terminal, in the folder you want to work on. csvmax opens in a new tab, connected to it, and saves back to the folder as you edit.</p>
+          <div class="command">
+            <code class="mono">{{ LOCAL_COMMAND }}</code>
+            <button type="button" @click="copyCommand">{{ copied ? 'Copied' : 'Copy' }}</button>
+          </div>
+          <p class="note">Needs Node.js. Works in Chrome and Firefox (allow csvmax to reach apps on your device), not Safari.</p>
+        </section>
+        <p class="or" aria-hidden="true"><span>or</span></p>
+        <p class="title">Connect to a remote server</p>
         <label class="field">
           <span>Server URL</span>
           <input v-model="url" type="url" placeholder="https://files.example.com" autocomplete="url" spellcheck="false" required />
@@ -204,4 +227,12 @@ input:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
 .actions .primary { font-weight: 600; background: var(--fill); border-color: var(--fill); color: var(--fill-ink); }
 .actions .primary:hover:not(:disabled) { background: var(--red); border-color: var(--red); color: #fff; }
 .actions button:disabled { opacity: 0.6; cursor: default; }
+.local { display: flex; flex-direction: column; gap: 8px; }
+.command { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; border: 1px solid var(--line); background: var(--bg); }
+.command code { flex: 1; font-size: 13px; }
+.command button { flex: none; padding: 3px 12px; border: 1px solid var(--edge); background: transparent; font-size: 13px; }
+.command button:hover { background: var(--hover); }
+.mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+.or { display: flex; align-items: center; gap: 10px; margin: 4px 0 !important; color: var(--muted-2); font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
+.or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 </style>
