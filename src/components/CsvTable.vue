@@ -52,7 +52,7 @@ import { markdownTable } from '../mdtable.js'
 import { formulaPrompt, samplesOf } from '../prompts.js'
 import * as summary from '../summary.js'
 import { tableToSvg } from '../svg.js'
-import { compile } from '../filter.js'
+import { compile, isActive } from '../filter.js'
 import { ONE_COLOR, chipParts, joinParts, looksMulti, wordColor, linkValues, joinLinks } from '../chips.js'
 import * as types from '../types.js'
 import * as cleanup from '../cleanup.js'
@@ -1197,10 +1197,17 @@ function clickAway(e) {
   else deselect()
 }
 
-/** With nothing selected, an arrow key selects the first cell instead of moving from nowhere. */
+/**
+ * With nothing selected, an arrow key selects the first cell instead of moving from nowhere: one pressed in the
+ * grid, or with nothing focused (as when the table has just loaded) while the grid is on screen and uncovered.
+ */
 function reselect(e) {
   const ranges = table?.modules.selectRange
   if (!e.key.startsWith('Arrow') || !ready || !ranges || ranges.getActiveCell()) return
+  if (e.target === document.body) {
+    const r = table.rowManager.element.getBoundingClientRect()
+    if (!host.value.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))) return
+  } else if (!host.value.contains(e.target)) return
   e.preventDefault()
   e.stopPropagation()
   ranges.resetRanges()
@@ -3429,8 +3436,29 @@ function onCopyEvent(e) {
   clipText = null
 }
 
-/** Copy the selection as a tab-separated block; with cut, then clear it (one ⌘Z). */
+/**
+ * The rows a copy takes instead of the selected cells, as a right-click takes them (see targetRows): the checked
+ * rows shown, in the order shown, when the active cell is in one of them or nothing is selected; else null.
+ */
+function checkedToCopy() {
+  if (!checked.size || !ready) return null
+  const active = table.modules.selectRange?.getActiveCell()
+  if (active && !checked.has(active.row)) return null
+  const rows = table.rowManager.getRows('active').filter((r) => checked.has(r))
+  return rows.length ? rows : null
+}
+
+/**
+ * Copy the selection as a tab-separated block; with cut, then clear it (one ⌘Z). A copy with rows checked
+ * takes those rows whole (see checkedToCopy): every visible column, as the cells show them. Cut stays with the cells.
+ */
 function copySelection(cut = false) {
+  const rows = cut ? null : checkedToCopy()
+  if (rows) {
+    const fields = visibleFields()
+    writeClipboard(rows.map((r) => fields.map((f) => tsvField(r.data[f])).join('\t')).join('\n'))
+    return emit('note', `Copied ${rows.length.toLocaleString()} ${rows.length === 1 ? 'row' : 'rows'}`)
+  }
   const cells = selectedCells()
   if (!cells?.length) return
   writeClipboard(cells.map((row) => row.map((c) => tsvField(c.getValue())).join('\t')).join('\n'))
@@ -3684,19 +3712,23 @@ function clipKeys(e) {
   if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || !table || !ready) return
   const key = e.key.toLowerCase()
   if ((key !== 'c' && key !== 'x') || table.modules.edit?.currentCell) return
-  if (e.target.closest?.('input, textarea, [contenteditable="true"]') || !selectedCells()) return
+  if (e.target.closest?.('input, textarea, [contenteditable="true"]')) return
+  if (!selectedCells() && !(key === 'c' && checkedToCopy())) return
   e.preventDefault()
   e.stopPropagation()
   copySelection(key === 'x')
 }
 
 /**
- * Delete or Backspace with whole columns selected: a header click leaves the keys with the header, where Tabulator's
- * own clearing (see guardClear) doesn't listen. Not in the header's inputs, nor while a cell is edited.
+ * Delete or Backspace clear the selected cells, as one step (see clearSelection): formula cells keep their results.
+ * With the keys in the rows or, whole columns selected, in the header; not in an input or a button there, nor while
+ * a cell is edited. Tabulator's own clearing is off: it calls its ranges' clearValues, one method shared by every
+ * table on the page, so each table listens here instead.
  */
 function clearKeys(e) {
   if ((e.key !== 'Delete' && e.key !== 'Backspace') || e.metaKey || e.ctrlKey || e.altKey || !table) return
-  if (!e.target.closest?.('.tabulator-header') || e.target.closest('input, textarea, select, [contenteditable="true"]')) return
+  if (!e.target.closest?.('.tabulator-header, .tabulator-tableholder')) return
+  if (e.target.closest('input, textarea, select, button, [contenteditable="true"]')) return
   if (table.modules.edit?.currentCell || !selectedCells()) return
   e.preventDefault()
   clearSelection()
@@ -3718,8 +3750,9 @@ function clipboardItems() {
   const cells = selectedCells()?.flat() ?? []
   if (!cells.length) return []
   const files = cells.filter((c) => writable(c.column.getField()))
+  const rows = checkedToCopy()?.length
   return [
-    { label: keyLabel('Copy', '⌘C'), action: () => copySelection() },
+    { label: keyLabel(rows ? `Copy ${rows.toLocaleString()} ${rows === 1 ? 'row' : 'rows'}` : 'Copy', '⌘C'), action: () => copySelection() },
     { label: keyLabel('Cut', '⌘X'), disabled: !files.length, action: () => copySelection(true) },
     { label: keyLabel('Paste', '⌘V'), disabled: !navigator.clipboard?.readText, action: pasteFromMenu },
     {
@@ -3817,7 +3850,8 @@ async function addBlank(top = false) {
 async function addRow(top = false) {
   if (!table || !ready) return
   const row = await addBlank(top)
-  if (sorted || props.filter.trim() || props.rules.length) return emit('open', row._getSelf())
+  // A rule still waiting for its value (Name contains, empty) filters nothing, so it doesn't count.
+  if (sorted || props.filter.trim() || props.rules.some(isActive)) return emit('open', row._getSelf())
   const field = row.getCells().map((c) => c.getField()).find((f) => writable(f) && table.getColumn(f).isVisible())
   if (!field) return (pinned = null)
   await table.scrollToRow(row, top ? 'top' : 'bottom', false)
@@ -4055,6 +4089,8 @@ function onGutterClick(e) {
   const box = e.target.closest?.('.row-check')
   if (!box || !table) return
   e.stopPropagation()
+  // The press took no focus (onGutterPress): the keys come to the grid, so ⌘C copies the checked rows.
+  if (!host.value.contains(document.activeElement)) table.rowManager.element.focus({ preventScroll: true })
   if (box === selectAll) return toggleAll()
   const row = rowOfElement.get(box.closest('.tabulator-row'))
   if (row) toggleRow(row, e.shiftKey)
@@ -5078,12 +5114,10 @@ function build() {
     // Clicking a header selects the column; only its arrow sorts.
     headerSortClickElement: 'icon',
     rowContextMenu: rowMenu,
-    // Spreadsheet behavior: click selects, Enter or double-click edits, Delete or Backspace clears.
+    // Spreadsheet behavior: click selects, Enter or double-click edits; Delete or Backspace clears (clearKeys).
     selectableRange: 1,
     selectableRangeColumns: true,
     selectableRangeRows: true,
-    selectableRangeClearCells: true,
-    selectableRangeClearCellsValue: '',
     editTriggerEvent: 'dblclick',
     // Copy, cut and paste are ours; see Clipboard.
     history: true,
@@ -5145,7 +5179,10 @@ function build() {
     ready = true
     watchRowsShown()
     addControls()
-    guardClear()
+    // Nothing selected to start with: Tabulator selects the first cell (an arrow key does that; see reselect), and
+    // puts the page's text selection on it. The keys stay with the rows.
+    selectNothing(table.modules.selectRange)
+    if (host.value.contains(window.getSelection()?.anchorNode)) window.getSelection().removeAllRanges()
     restoreWidths()
     // Columns were sized before their summaries were in.
     for (const field of fieldsInOrder()) {
@@ -5246,18 +5283,6 @@ function build() {
   })
 }
 
-/**
- * Delete and Backspace clear the selected cells, as one step (see clearSelection): formula cells keep their results.
- * Tabulator's ranges' class isn't exported, so this reaches it through the first range.
- */
-function guardClear() {
-  const range = table.modules.selectRange?.activeRange
-  const proto = range && Object.getPrototypeOf(range)
-  if (!proto || proto.clearValues.ours) return
-  proto.clearValues = () => clearSelection()
-  proto.clearValues.ours = true
-}
-
 function rebuild() {
   if (props.active) build()
   else pending = true
@@ -5274,7 +5299,7 @@ watch(
 )
 
 onMounted(() => {
-  host.value.addEventListener('keydown', reselect, true)
+  document.addEventListener('keydown', reselect, true)
   host.value.addEventListener('keydown', editKeys, true)
   host.value.addEventListener('keydown', clipKeys)
   host.value.addEventListener('keydown', clearKeys)
@@ -5295,6 +5320,7 @@ onUnmounted(() => {
   clearTimeout(suggestTimer)
   clearTimeout(pruneTimer)
   document.removeEventListener('pointerdown', clickAway)
+  document.removeEventListener('keydown', reselect, true)
   document.removeEventListener('copy', onCopyEvent, true)
   endDrag()
   stopShift?.()

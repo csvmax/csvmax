@@ -212,7 +212,8 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   which has its own zoom in Customize popup); the rest of the page stays as
   it is. Both are remembered and saved in CSVY.
 - **Editing** like a spreadsheet: click to select, then type, press Enter or
-  double-click to edit. While editing, Enter saves and moves down a row
+  double-click to edit. A table opens with nothing selected; the first arrow
+  key selects its first cell. While editing, Enter saves and moves down a row
   (on the last row it stays), Shift+Enter saves and moves up, Tab and
   Shift+Tab save and move right and left; Escape cancels. In Long text and
   Markdown cells Shift+Enter (or Alt+Enter) adds a line break instead; other
@@ -253,7 +254,9 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   Shift and it reads **+ Add row to top**: Shift-click (or Shift+Enter on it)
   adds the row as the file's first, scrolls up and edits it (on touch, use
   Insert above). With a sort or filter on, the new row opens in the row popup
-  instead, to fill in all its fields there: in the table it stays at the
+  instead, to fill in all its fields there (an empty filter doesn't count: a
+  rule still waiting for its value, or a quick filter of only spaces; "is
+  empty" and "is not empty" need none and do): in the table it stays at the
   bottom (or top) until its first edit, then sorts and filters like any
   other, so it would move away or be hidden after one cell. Insert row above /
   below opens the new row in the popup too while sorted (a filter doesn't
@@ -261,7 +264,13 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
 - **Check rows** with the checkbox next to the row number (it shows on hover).
   Shift-click checks or unchecks every row in between, and the box above the row
   numbers checks all shown rows, or clears them. Right-click a checked row to
-  delete all the checked ones. Checked rows are only marked: the checks aren't
+  delete all the checked ones. ⌘C right after checking rows, or with the
+  selected cell in a checked row, copies the checked rows whole ("Copied 5
+  rows"): every visible column in its order, the rows as shown (sorted,
+  filtered), tab-separated like a cell copy, without the header row; the cell
+  menu's Copy then reads "Copy 5 rows". A selection outside the checked rows
+  copies just its cells, and ⌘X, Delete and Backspace always act on the
+  selected cells, never on whole checked rows. Checked rows are only marked: the checks aren't
   saved, and are forgotten when the text is edited or another file is opened.
 - **Move rows** by dragging the grip left of a row's checkbox, with a mouse or
   a finger (on a touch screen the grip and checkbox always show; swiping
