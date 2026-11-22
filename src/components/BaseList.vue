@@ -5,8 +5,9 @@ import { basesInfo, nameFromKey } from '../base.js'
 import { DEFAULT_ICON, DEFAULT_ICON_COLOR } from '../base-icons.js'
 
 // The Open file dialog's Bases: every *.base.yaml file on the server with its icon and name, above the files. The
-// server's list says which there are; what they hold comes from one GET /?bases where the server has it, else each
-// file is read (base.js basesInfo). One that can't be read shows its file name and says so.
+// server's list says which there are; what they hold comes from one GET /?bases where the server has it (none when
+// the demo's picker or an earlier open already asked it of these files), else each file is read (base.js basesInfo).
+// One that can't be read shows its file name and says so.
 const props = defineProps({
   // [{ key, size, uploaded }]
   bases: { type: Array, required: true },

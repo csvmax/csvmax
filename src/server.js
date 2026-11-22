@@ -254,8 +254,8 @@ export async function listFiles(conn = connection.value) {
 }
 
 /**
- * The space's bases in one request (Highland's GET /?bases, with its csvmax module): [{ key, name?, icon?, iconColor?,
- * background?, welcome?, tables?, error? }] as the server has them, each field only when the file has it, or null when
+ * The space's bases in one request (Highland's GET /?bases, with its csvmax module): [{ key, size?, uploaded?, name?, icon?,
+ * iconColor?, background?, welcome?, tables?, error? }] as the server has them (size and uploaded as GET / gives them), each field only when the file has it, or null when
  * the server doesn't answer it (a 404, or anything else than { bases: [...] }: a server that ignores ?bases sends its
  * list of files). Other failures throw a ServerError. base.js basesInfo uses it.
  */
@@ -272,6 +272,8 @@ export async function listBases(conn = connection.value) {
 }
 /** Whether key is a demo file saved in this page's memory (which the server's answers don't have). */
 export const keptInPage = (key) => kept.has(key)
+/** The demo files saved in this page's memory, as [{ key, size, uploaded }] (listFiles lists them with the server's). */
+export const keptFiles = () => [...kept.values()].map(({ key, size, uploaded }) => ({ key, size, uploaded }))
 
 /** A file's text, exactly as stored (in the demo, as saved in memory). */
 export async function readFile(key) {

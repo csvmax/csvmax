@@ -1,8 +1,8 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import BaseIcon from './BaseIcon.vue'
-import { listFiles, isBase, readFile, pathKey } from '../server.js'
-import { basesInfo, nameFromKey } from '../base.js'
+import { readFile, pathKey } from '../server.js'
+import { allBasesInfo, nameFromKey } from '../base.js'
 import { plain } from '../markdown.js'
 import { DEFAULT_ICON, DEFAULT_ICON_COLOR } from '../base-icons.js'
 
@@ -22,9 +22,8 @@ const error = ref('')
 /** The welcome text's first paragraph (or line, when it has no blank line), without its Markdown. */
 const blurb = (md) => plain(String(md ?? '').trim().split(/\n\s*\n/)[0] ?? '').replace(/\s*\n\s*/g, ' ').trim()
 
-/** The keys ORDER lists, or null without a usable one. */
-async function listed(files) {
-  if (!files.some((f) => f.key === ORDER)) return null
+/** The keys ORDER lists, or null without a usable one (none, or not a JSON array). */
+async function listed() {
   try {
     const keys = JSON.parse(await readFile(ORDER))
     return Array.isArray(keys) ? keys.filter((k) => typeof k === 'string').map(pathKey) : null
@@ -37,17 +36,15 @@ async function load() {
   error.value = ''
   cards.value = null
   try {
-    const files = await listFiles()
-    const bases = files.filter((f) => isBase(f.key))
-    const order = await listed(files)
-    const picked = order && [...new Set(order)].map((k) => bases.find((f) => f.key === k)).filter(Boolean)
-    const shown = picked?.length ? picked : bases
-    const infos = await basesInfo(shown)
-    const all = shown.map((f) => {
-      const info = infos.get(f.key)
+    // Both at once: the bases there are come with their details (GET /?bases), not from the file list.
+    const [order, infos] = await Promise.all([listed(), allBasesInfo()])
+    const picked = order && [...new Set(order)].filter((k) => infos.has(k))
+    const shown = picked?.length ? picked : [...infos.keys()]
+    const all = shown.map((key) => {
+      const info = infos.get(key)
       return {
-        key: f.key,
-        name: info?.name ?? nameFromKey(f.key),
+        key,
+        name: info?.name ?? nameFromKey(key),
         icon: info?.icon ?? DEFAULT_ICON,
         iconColor: info?.iconColor ?? DEFAULT_ICON_COLOR,
         blurb: info ? blurb(info.welcome) : 'Can’t be read.',

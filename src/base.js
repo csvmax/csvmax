@@ -2,7 +2,7 @@
 // (BaseApp.vue). README's Bases section describes the file. Loaded with base mode, not with the app.
 import { readYaml, toYaml } from './csvy.js'
 import { DEFAULT_ICON, DEFAULT_ICON_COLOR, hexColor } from './base-icons.js'
-import { connection, isTable, keptInPage, listBases, pathKey, readFile } from './server.js'
+import { connection, isBase, isTable, keptFiles, keptInPage, listBases, listFiles, pathKey, readFile } from './server.js'
 
 // Keys this version reads and writes; any other key in the file is kept as it is when the base is saved.
 const KNOWN = ['name', 'icon', 'iconColor', 'background', 'welcome', 'tables', 'reports', 'links']
@@ -80,12 +80,13 @@ export function baseInfo(f) {
   return infos.get(id)
 }
 
-// What GET /?bases said of each base (server.js listBases), with the size and time the file list gave the file when it
-// was asked: still good while the list gives the same. So the list says which bases there are (one created, renamed
-// or deleted a moment ago included), and ?bases is asked again only when a listed base has none of its own (new,
-// changed or renamed, here or elsewhere). Per connection; off for one whose server doesn't answer ?bases.
+// What GET /?bases said of each base (server.js listBases), with its size and time: still good while the file list
+// (GET /) gives the same. An entry that comes without them takes the ones the file list gave the file when ?bases was
+// asked for it (basesInfo), and isn't kept otherwise. ?bases is asked again only when a listed base has none of its own
+// (new, changed or renamed, here or elsewhere). Per connection; off for one whose server doesn't answer ?bases.
 let fromSpace = { id: '', off: false, entries: new Map() }
 const stamp = (f) => `${f.size}\n${f.uploaded}`
+const stamped = (b) => Number.isInteger(b.size) && typeof b.uploaded === 'string'
 const text = (x) => (typeof x === 'string' ? x.trim() : '')
 /** baseInfo's answer from a ?bases entry: the same defaults readBase gives a file without the field. */
 const listedInfo = (b) =>
@@ -98,29 +99,62 @@ const listedInfo = (b) =>
         welcome: typeof b.welcome === 'string' ? b.welcome : '',
         tables: Number.isInteger(b.tables) && b.tables >= 0 ? b.tables : 0,
       }
+/** The cache of this connection's ?bases. */
+function space() {
+  const id = `${connection.value?.url}\n${connection.value?.token}`
+  if (fromSpace.id !== id) fromSpace = { id, off: false, entries: new Map() }
+  return fromSpace
+}
+/**
+ * GET /?bases, its entries kept in sp (files: the file list's stamps, for entries without their own); null, with sp
+ * off, where the server doesn't answer it.
+ */
+async function askBases(sp, files = []) {
+  const listed = await listBases()
+  if (!listed) return (sp.off = true), null
+  for (const b of listed) {
+    const f = stamped(b) ? b : files.find((x) => x.key === b.key)
+    if (f) sp.entries.set(b.key, { stamp: stamp(f), info: listedInfo(b) })
+  }
+  return listed
+}
 
 /**
  * baseInfo of each base file in files ([{ key, size, uploaded }], from listFiles), as a Map by key, from one GET
- * /?bases where the server has it; each file is read on its own where it doesn't (a 404 or any other answer, offline),
- * for a base ?bases leaves out, and for a demo file saved in this page's memory.
+ * /?bases where the server has it (none when an earlier one, allBasesInfo's included, already has them all); each file
+ * is read on its own where it doesn't (a 404 or any other answer, offline), for a base ?bases leaves out, and for a
+ * demo file saved in this page's memory.
  */
 export async function basesInfo(files) {
-  const id = `${connection.value?.url}\n${connection.value?.token}`
-  if (fromSpace.id !== id) fromSpace = { id, off: false, entries: new Map() }
-  const space = fromSpace
-  const known = (f) => !keptInPage(f.key) && space.entries.get(f.key)?.stamp === stamp(f)
-  if (!space.off && files.some((f) => !keptInPage(f.key) && !known(f))) {
+  const sp = space()
+  const known = (f) => !keptInPage(f.key) && sp.entries.get(f.key)?.stamp === stamp(f)
+  if (!sp.off && files.some((f) => !keptInPage(f.key) && !known(f))) {
     try {
-      const listed = await listBases()
-      if (!listed) space.off = true
-      else
-        for (const f of files) {
-          const b = listed.find((x) => x.key === f.key)
-          if (b) space.entries.set(f.key, { stamp: stamp(f), info: listedInfo(b) })
-        }
+      await askBases(sp, files)
     } catch {}
   }
-  return new Map(await Promise.all(files.map(async (f) => [f.key, known(f) ? space.entries.get(f.key).info : await baseInfo(f)])))
+  return new Map(await Promise.all(files.map(async (f) => [f.key, known(f) ? sp.entries.get(f.key).info : await baseInfo(f)])))
+}
+
+/**
+ * Every base in the space with its baseInfo, as a Map by key, without the file list: one GET /?bases (its entries kept
+ * for basesInfo), and the demo's base files saved in this page's memory read from there. Where the server doesn't
+ * answer ?bases (or it fails), the file list and basesInfo, as the Open file dialog does. Throws when that fails too.
+ */
+export async function allBasesInfo() {
+  const sp = space()
+  let listed = null
+  if (!sp.off) {
+    try {
+      listed = await askBases(sp)
+    } catch {}
+  }
+  if (!listed) return basesInfo((await listFiles()).filter((f) => isBase(f.key)))
+  const kept = keptFiles().filter((f) => isBase(f.key))
+  return new Map([
+    ...listed.filter((b) => !keptInPage(b.key)).map((b) => [b.key, listedInfo(b)]),
+    ...(await Promise.all(kept.map(async (f) => [f.key, await baseInfo(f)]))),
+  ])
 }
 
 const json = (x) => JSON.stringify(x)

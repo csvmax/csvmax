@@ -1257,9 +1257,11 @@ base on the server. A base it doesn't list is left off the picker but still
 opens from an `?open=` link, so a new demo base can be staged before it is
 listed. Without the file, or with one that isn't such an array (or names no
 base there is), the picker shows every base, by name. Only the demo reads
-it. The cards' names, icons and texts come from one `GET /?bases`, as in the
-Open file dialog (each listed base file is read instead where the server
-doesn't answer it).
+it. The picker asks for `demo-bases.json` and `GET /?bases` at once, and
+nothing else: `?bases` says both which bases there are and their names,
+icons and texts (a base edited in the demo, kept in the page's memory, shows
+as edited). Where the server doesn't answer `?bases`, the picker lists the
+files (`GET /`) and reads each base file instead.
 
 The demo's connection is **never stored**, however it was reached (Try the
 demo, a link, or its server and key typed in the Connect to your server form): it lives in the
@@ -1348,15 +1350,19 @@ Any server with this API works; the URL is yours, csvmax never has one built in.
   on a file's public link (`{"public", "url"}`) for **Store public URLs**; `"thumb": true` on an image in `GET /` and
   `GET <url>/<key>?thumb` (its thumbnail, or a 404) give S and M gallery cards **Thumbnails**.
   `GET <url>/?bases` (Highland's csvmax module) answers every `*.base.yaml`
-  file at once, `{"bases": [{"key", "name", "icon", "iconColor", "background",
-  "welcome", "tables"}]}` with each field only when the file has it (`tables`:
-  how many it lists) and `{"key", "error"}` for one that can't be read; the
-  Open file dialog and the demo's picker take their bases' details from it in
-  one request. csvmax asks it with `cache: no-store`, matches its entries to
-  `GET /` by key, and asks again only when a listed base's size or time
-  changed (or it is new); a base it leaves out is read on its own. A 404 (the
-  module off) or any other answer turns it off for the connection until the
-  page reloads, and each base file is read as before.
+  file at once, `{"bases": [{"key", "size", "uploaded", "name", "icon",
+  "iconColor", "background", "welcome", "tables"}]}` with `size` and
+  `uploaded` as `GET /` gives them, each other field only when the file has it
+  (`tables`: how many it lists), and `{"key", "size", "uploaded", "error"}`
+  for one that can't be read; the Open file dialog and the demo's picker take
+  their bases' details from it in one request (the picker takes the list of
+  bases from it too, without `GET /`). csvmax asks it with `cache: no-store`
+  and keeps each entry with its size and time (an entry without them, with
+  the ones `GET /` gave the file); the Open file dialog matches them to `GET /`
+  by key and asks again only when a listed base's size or time changed (or it
+  is new); a base it leaves out is read on its own. A 404 (the module off) or
+  any other answer turns it off for the connection until the page reloads,
+  and each base file is read as before.
 - Every request sends `Authorization: Bearer <token>`.
 - Text only: UTF-8 without null bytes, up to 10 MB (otherwise 415 or 413; an
   empty body is a 400). `mcp` is reserved. Errors are JSON `{"error": "..."}`.
@@ -1383,8 +1389,9 @@ with its method and space, to see what writes. Thumbnails come from the seed
 too: `.thumbs/<key>` in a seed folder is `<key>`'s thumbnail, which `GET /`
 lists with `"thumb": true` and `?thumb` sends; `THUMB_FAIL=<regex>` lists
 matching keys but answers their `?thumb` with a 404, to try the fallback.
-`GET /?bases` answers as Highland's does (with an ETag, and a 304 for
-`If-None-Match`); `BASES=0` makes it a 404, as with the csvmax module off.
+`GET /?bases` answers as Highland's does (each entry with its file's `size`
+and `uploaded`, an ETag, and a 304 for `If-None-Match`); `BASES=0` makes it a
+404, as with the csvmax module off.
 
 ## Icons and the browser tab
 

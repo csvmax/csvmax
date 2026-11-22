@@ -181,9 +181,12 @@ Remove an item when it is fixed; add new ones as they come up.
 - Picking a base in the demo's picker opens it without its own welcome popup
   (the picker was just up, and its card shows the first paragraph); the Demo
   badge shows it.
-- `demo-bases.json` is read each time the picker opens (one more request).
+- `demo-bases.json` is read each time the picker opens (alongside
+  `GET /?bases`, not after it); a demo without it gets a 404 for it each time.
   A file that lists no base there is (all paths wrong, or `[]`) shows every
-  base, as no file does, rather than an empty picker.
+  base, as no file does, rather than an empty picker. On a server without
+  `?bases` the picker reads every base file, the ones the file leaves out
+  included.
 - Connecting your own server from the demo reloads the page: anything open in
   the demo is dropped without asking (it was never saved anyway).
 - Outside the demo, a link's read-only key has no memory-only mode: an edit
