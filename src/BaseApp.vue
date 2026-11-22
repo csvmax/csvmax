@@ -14,6 +14,7 @@ import * as server from './server.js'
 import { theme, toggleTheme } from './theme.js'
 import FullscreenButton from './components/FullscreenButton.vue'
 import DemoBadge from './components/DemoBadge.vue'
+import DemoWelcome from './components/DemoWelcome.vue'
 import { readBase, writeBase, renameTable, renameLinks, snapshot, merge, same, copy } from './base.js'
 import { createHub } from './linkhub.js'
 import { darkBackground, faviconFor } from './base-icons.js'
@@ -405,6 +406,13 @@ const noData = () => ({ columns: [], rows: [], types: [] })
 
 // --- Open, close, disconnect ---------------------------------------------------
 const openDialog = ref(false)
+// In the demo, its picker of bases (DemoWelcome with picker, as App's with no base open) in place of the Open file
+// dialog: the demo is for its bases. Closed without a pick, the base stays open (App's leaves the demo).
+const demoPicker = ref(false)
+function showOpen() {
+  if (server.demo.value) demoPicker.value = true
+  else openDialog.value = true
+}
 const newBaseDialog = ref(false)
 async function openServerFile(key) {
   if (await leaveAll()) emit('leave', server.pagePath(key))
@@ -430,7 +438,7 @@ const headerOn = {
   'new-report': () => (sqlReport.value = { index: null }),
   'delete-report': deleteReport,
   'move-report': moveReport,
-  'open-another': () => (openDialog.value = true),
+  'open-another': showOpen,
   close: closeBase,
 }
 
@@ -521,7 +529,7 @@ watch(tables, (list) => {
         @state="(s) => (states[t.id] = s)"
         @moved="(from, to) => onMoved(t.id, to)"
         @edit-base="details = true"
-        @open-dialog="openDialog = true"
+        @open-dialog="showOpen"
         @disconnect="disconnect"
         @close-layer="closeLayer"
         @go-layer="goLayer"
@@ -560,7 +568,7 @@ watch(tables, (list) => {
             <p class="error"><span class="dot" />{{ error }}</p>
             <div class="actions">
               <button class="primary" @click="load">Try again</button>
-              <button @click="openDialog = true">Open another base or file…</button>
+              <button @click="showOpen">{{ server.demo.value ? 'Open another base…' : 'Open another base or file…' }}</button>
               <button @click="emit('leave', server.homePath, { empty: true })">Close</button>
             </div>
           </template>
@@ -569,7 +577,7 @@ watch(tables, (list) => {
             <p>A table is a CSVY file on your server. Add some in Edit details.</p>
             <div class="actions">
               <button class="primary" @click="details = true">Edit details…</button>
-              <button @click="openDialog = true">Open another base…</button>
+              <button @click="showOpen">Open another base…</button>
             </div>
           </template>
         </div>
@@ -604,6 +612,7 @@ watch(tables, (list) => {
       @new-base="newBaseDialog = true"
       @close="openDialog = false"
     />
+    <DemoWelcome v-if="demoPicker" picker @open-base="openOtherBase" @close="demoPicker = false" />
     <ServerPathDialog v-if="newBaseDialog" mode="base" :action="(key) => openOtherBase(key, true)" @close="newBaseDialog = false" />
     <PathPicker
       v-if="server.pathRequest.value"

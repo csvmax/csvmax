@@ -8,9 +8,9 @@ const DemoBases = defineAsyncComponent(() => import('./DemoBases.vue'))
 
 // The demo's welcome popup (demo.js welcome): what csvmax is, and that nothing in the demo is saved. text: the open
 // base's welcome text (Markdown, its file's welcome:), which says what that base is: shown by the rich reader after
-// one line on what csvmax is, in place of csvmax's own intro. picker (App, with no base open): the demo's bases as
-// cards under the intro, in place of the Open file dialog, closed with its × (or Esc); note says why it opened, as the
-// Open file dialog's does (a link to a file that isn't there).
+// one line on what csvmax is, in place of csvmax's own intro. picker (App with no base open, and BaseApp's Open
+// another base…): the demo's bases as cards under the intro, in place of the Open file dialog, closed with its × (or
+// Esc); note says why it opened, as the Open file dialog's does (a link to a file that isn't there).
 const props = defineProps({
   text: { type: String, default: '' },
   picker: Boolean,

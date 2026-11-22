@@ -1201,6 +1201,10 @@ A card opens its base; the × at the top right (or Esc) closes the picker.
 The demo is for its bases, so the picker doesn't lead to the Open file
 dialog. About this demo and Open file… bring the picker back while no base is
 open, and closing it with no file open leaves the demo, as Exit demo does.
+From a base, Open another base… (in the base's menu, or on its page when it
+has no tables or couldn't be read) shows the same picker in place of the Open
+file dialog; the open base may be among its cards (picking it just closes the
+picker), and closing the picker keeps the base open, still in the demo.
 
 Which bases the picker shows, in which order, is up to `demo-bases.json` at
 the demo space's root: a JSON array of base paths, such as
@@ -1474,7 +1478,7 @@ src/
     ViewSwitch.vue          base mode's Table | Gallery | Text
     FullscreenButton.vue    the header's Full screen button, beside the theme toggle
     DemoBadge.vue           the header's About this demo (the welcome popup) and Exit demo buttons in demo mode
-    DemoWelcome.vue         the demo's welcome popup, and its picker of bases with no base open
+    DemoWelcome.vue         the demo's welcome popup, and its picker of bases (no base open, or Open another base… in a base)
     DemoBases.vue           the picker's cards: the demo's bases (lazy)
     ServerConnect.vue       the Connect to your server button and form, in the bottom-right corner; Disconnect
     OpenDialog.vue          the Open file dialog while connected: the server's bases, file tree, search and recent files, each file's Rename / Move / Delete; local file; New base…
