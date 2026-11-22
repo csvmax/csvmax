@@ -199,6 +199,15 @@ Remove an item when it is fixed; add new ones as they come up.
   tries to save and says "Not saved: the server refused the token (403)".
 - In the demo the copy kept in memory wins: a change the demo's owner makes on
   the server to a file edited here isn't noticed until a reload.
+- A demo file or base opens without the file list (`server.js` `fetchFile`):
+  the first check for changes (focus back, or a save) takes the version `GET /`
+  lists then for the one opened, so a change the owner makes before that check
+  isn't noticed until a reload either.
+- A demo link to a file that isn't there loads the picker's two requests
+  twice (the picker comes up on connecting, then again with the note).
+- Connecting asks `GET /?whoami` first, then `GET /` when that isn't a
+  Highland answer: a refused key or a server that can't be reached takes two
+  requests to say so.
 - Store public URLs isn't disabled in the demo (it is refused when it would
   make a file public, with "not available in the demo").
 - The SQL report popup still says "Saved" in the demo

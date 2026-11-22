@@ -802,11 +802,16 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   URL of your own file server and a bearer token (the same form opens in the
   middle of the page from the empty page's "Already have a server?" block,
   under its "New to csvmax?" card while not connected, and from a link's
-  "Connect to your server…"), tests them with `GET /`, and
+  "Connect to your server…"), tests them, and
   says what went wrong (a refused token, a server that can't be reached or
   doesn't allow CORS, a URL that isn't one). A URL ending in `/mcp` (or
   `/mcp/`), such as Highland's MCP endpoint, is taken as the server it is
-  on: that part is dropped before connecting. Connected, it shows a green dot
+  on: that part is dropped before connecting. The test is `GET /?whoami`
+  first: Highland answers it only for a key that works, so its answer is
+  enough (the demo, a link and your own Highland space connect without
+  listing their files). Any other answer (another server, a refused key,
+  offline) is followed by `GET /`, whose answer says what went wrong. Local
+  mode's folder is tested with `GET /` alone. Connected, it shows a green dot
   and the host; both are kept in this browser's `localStorage` until you click
   it and Disconnect, which forgets them and closes a file open from the server.
   While connected you work on server files only (see **The local table**
@@ -1333,7 +1338,10 @@ Without `server` and `key` the link opens the file in the demo
 without `key` takes the demo's key too; another server without `key` is
 refused ("This link has no key for …"), so the demo's key is never sent
 anywhere else. The page connects, checks the key with `GET /?whoami` and opens
-the file. A key that isn't read-only (or a server that doesn't say) is
+the file. In the demo a file (or a base and its tables) opens without the
+file list: its text is read straight away, and the first check for changes
+(focus back, or a save) takes the size and time `GET /` lists for it as the
+version opened. A key that isn't read-only (or a server that doesn't say) is
 refused with "Links can only carry read-only keys", and nothing is connected
 or stored; this holds for demo links too. The link's connection is for that
 browser tab only (`sessionStorage`; a demo link's, for that page only); a connection saved in this browser is

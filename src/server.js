@@ -293,6 +293,24 @@ export async function listBases(conn = connection.value) {
   const data = await res.json().catch(() => null)
   return Array.isArray(data?.bases) ? data.bases.filter((b) => b && typeof b === 'object' && typeof b.key === 'string') : null
 }
+/**
+ * A file to open: { entry, content }, its entry in the list ({ key, size, uploaded }) and its text read after it (never
+ * older than the entry), or null when the server doesn't have it. In the demo the text is read without the list (the
+ * demo's is hundreds of files): entry is { key, later: true } then, which the first change check after it replaces
+ * with the list's (App serverChange, BaseApp serverBase), taking that version for the one opened.
+ */
+export async function fetchFile(key) {
+  if (demo.value && !kept.has(key)) {
+    try {
+      return { entry: { key, later: true }, content: await readFile(key) }
+    } catch (e) {
+      if (e.status === 404) return null
+      throw e
+    }
+  }
+  const entry = (await listFiles()).find((f) => f.key === key) ?? null
+  return entry && { entry, content: await readFile(key) }
+}
 /** Whether key is a demo file saved in this page's memory (which the server's answers don't have). */
 export const keptInPage = (key) => kept.has(key)
 /** The demo files saved in this page's memory, as [{ key, size, uploaded }] (listFiles lists them with the server's). */
@@ -637,10 +655,10 @@ export function movedTo(key, files) {
   return null
 }
 
-/** Test a URL and token with GET /, then keep them. Throws a ServerError saying what went wrong. */
+/** Test a URL and token (see whoamiCheck), then keep them. Throws a ServerError saying what went wrong. */
 export async function connect(url, token) {
-  const conn = await check(url, token)
-  use({ ...conn, demo: isDemoInfo(await serverInfo(conn)) })
+  const { conn, info } = await whoamiCheck(url, token)
+  use({ ...conn, demo: isDemoInfo(info) })
 }
 
 /**
@@ -649,8 +667,8 @@ export async function connect(url, token) {
  * them meanwhile. False, keeping nothing, when they are the demo's.
  */
 export async function connectNext(url, token) {
-  const conn = await check(url, token)
-  if (isDemoInfo(await serverInfo(conn))) return false
+  const { conn, info } = await whoamiCheck(url, token)
+  if (isDemoInfo(info)) return false
   write(CONNECTION_KEY, conn)
   writeTab(null)
   return true
@@ -661,8 +679,7 @@ export async function connectNext(url, token) {
  * calls read-only; any other is refused before anything is kept. Resolves to the connection.
  */
 export async function connectLink(url, token) {
-  const conn = await check(url, token)
-  const info = await serverInfo(conn)
+  const { conn, info } = await whoamiCheck(url, token)
   if (info?.access !== 'read-only') {
     const where = new URL(conn.url).host
     throw new ServerError(
@@ -709,10 +726,28 @@ export async function connectSelf() {
   return true
 }
 
-/** { url, token } once GET / answers with them; throws a ServerError saying what went wrong. */
-async function check(url, token) {
+/** { url, token } as typed, normalized; throws a ServerError when either can't be. */
+function typed(url, token) {
   const conn = { url: normalUrl(url), token: token.trim() }
   if (!conn.token) throw new ServerError('Enter the bearer token.')
+  return conn
+}
+
+/**
+ * { conn, info }: Highland's whoami (serverInfo) answers only a key that works, so its answer is the test, without
+ * GET / (the whole file list: the demo's is hundreds of files). Any other answer (another server, a refused key,
+ * offline) is tested with GET / as check does, which says what went wrong; info is null then. Connecting asks whoami
+ * anyway (is it the demo? may a link carry the key?), so a server that isn't Highland gets the same two requests.
+ */
+async function whoamiCheck(url, token) {
+  const conn = typed(url, token)
+  const info = await serverInfo(conn)
+  return { conn: info ? conn : await check(conn.url, conn.token), info }
+}
+
+/** { url, token } once GET / answers with them; throws a ServerError saying what went wrong. */
+async function check(url, token) {
+  const conn = typed(url, token)
   try {
     await listFiles(conn)
   } catch (e) {

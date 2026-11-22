@@ -1142,6 +1142,11 @@ async function serverChange(key) {
   const files = await server.listFiles()
   const entry = files.find((f) => f.key === key)
   if (!entry) return remote ? { gone: server.movedTo(key, files) ?? '' } : null
+  // Opened without the list (the demo, server.fetchFile): this is the version opened.
+  if (remote?.later) {
+    remote = entry
+    return null
+  }
   if (remote && entry.size === remote.size && entry.uploaded === remote.uploaded) return null
   return entry
 }
@@ -1247,10 +1252,7 @@ async function leaveServerFile() {
 
 /** The server file key, read now; one missing from the server opens empty when this tab created it (New file…). */
 async function fetchServerFile(key) {
-  // The list first: the text read after it is never older than the entry.
-  const entry = (await server.listFiles()).find((f) => f.key === key) ?? null
-  if (!entry && !newFiles().includes(key)) return null
-  return { entry, content: entry ? await server.readFile(key) : '' }
+  return (await server.fetchFile(key)) ?? (newFiles().includes(key) ? { entry: null, content: '' } : null)
 }
 
 async function openServerFile(key) {

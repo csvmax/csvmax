@@ -73,9 +73,10 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    // The list first: the text read after it is never older than the entry.
-    remote = props.create ? null : ((await server.listFiles()).find((f) => f.key === props.baseKey) ?? null)
-    const text = props.create ? '' : await server.readFile(props.baseKey)
+    const file = props.create ? { entry: null, content: '' } : await server.fetchFile(props.baseKey)
+    if (!file) throw new server.ServerError('not found on the server (404)', 404)
+    remote = file.entry
+    const text = file.content
     const { tables: list, ...rest } = await readBase(text, props.baseKey)
     ancestor = snapshot(rest, list)
     base.value = rest
@@ -112,6 +113,11 @@ function queue(fn) {
 /** The server's base file when it changed since this page last read or wrote it, as { entry, snap }; else null. */
 async function serverBase() {
   const entry = (await server.listFiles()).find((f) => f.key === props.baseKey)
+  // Opened without the list (the demo, server.fetchFile): this is the version opened.
+  if (entry && remote?.later) {
+    remote = entry
+    return null
+  }
   // Gone (deleted elsewhere): the next write puts it back.
   if (!entry || (remote && entry.size === remote.size && entry.uploaded === remote.uploaded)) return null
   const { tables: list, ...rest } = await readBase(await server.readFile(props.baseKey), props.baseKey)
