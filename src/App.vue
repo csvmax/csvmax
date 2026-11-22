@@ -1444,7 +1444,7 @@ async function disconnectServer() {
   await openLocal()
 }
 
-// Try the demo on the empty page (as in the Connect to your server form): connecting, and why it couldn't.
+// Try the demo on the empty page: connecting, and why it couldn't.
 const demoConnecting = ref(false)
 const demoError = ref('')
 async function tryDemo() {

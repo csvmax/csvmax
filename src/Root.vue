@@ -1,5 +1,5 @@
 <script setup>
-import { ref, shallowRef, watch, defineAsyncComponent } from 'vue'
+import { ref, shallowRef, watch, provide, defineAsyncComponent } from 'vue'
 import App from './App.vue'
 import DemoWelcome from './components/DemoWelcome.vue'
 import * as server from './server.js'
@@ -36,6 +36,9 @@ function leaveBase(url, { empty = false } = {}) {
   blank.value = empty
   appKey.value++
 }
+// Exit demo (DemoBadge, in App's and BaseApp's headers): as closing a demo base does, from a single file too, with no
+// question (nothing in the demo is saved): the browser's own connection, or none, on the app's home.
+provide('exitDemo', () => leaveBase(server.homePath, { empty: true }))
 
 // --- ?open= links ------------------------------------------------------------------------------------------------
 // /app/?open=<base64url of JSON { server?, key?, file, table?, view?, strip? }> connects to server with key for this

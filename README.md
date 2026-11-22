@@ -223,7 +223,8 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   and redo.
 - **Copy, cut and paste** work on the selected cells as tab-separated text,
   the way Excel and Google Sheets copy, so blocks go back and forth with
-  them; right-click a cell for Copy, Cut, Paste and Clear cells too. Copy
+  them; right-click a cell for Copy, Cut, Paste and Clear cells too (Esc closes a
+  cell's, row's or header's menu and leaves the keys with the table). Copy
   takes the cells as shown (sorted, filtered, formula columns as their
   results). A paste starts at the selection's top-left cell and lands on the
   visible columns, skipping formula and Auto-number columns; one wider than
@@ -797,8 +798,8 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
 - **Connect to your server**: the button in the bottom-right corner takes the
   URL of your own file server and a bearer token (the same form opens in the
   middle of the page from the empty page's "Already have a server?" block,
-  under Try the demo while not connected, and from a link's "Connect to your
-  server…"), tests them with `GET /`, and
+  under its "New to csvmax?" card while not connected, and from a link's
+  "Connect to your server…"), tests them with `GET /`, and
   says what went wrong (a refused token, a server that can't be reached or
   doesn't allow CORS, a URL that isn't one). A URL ending in `/mcp` (or
   `/mcp/`), such as Highland's MCP endpoint, is taken as the server it is
@@ -1166,8 +1167,13 @@ libraries are dev dependencies, which the build bundles. Publish with
 
 **Demo mode** is on while connected to a Highland space named `demo` with a
 read-only key (`GET /?whoami` answers `"space": "demo"` and `"access":
-"read-only"`). Every load in the demo opens a welcome popup, and a small
-**Demo** badge at the top right (single file and bases) opens it again.
+"read-only"`). Every load in the demo opens a welcome popup ("Start
+exploring" closes it). At the top right (single file and bases),
+**About this demo** opens it again (its button then reads "Continue
+exploring"), and **Exit demo** leaves the demo at once, as closing a demo base
+does: no question, since nothing in it is saved. The page is the app's home
+on the browser's own connection (with its Open file dialog), or the blank
+start page without one.
 With a base open whose file has `welcome:` (see [Bases](#bases)), the popup
 shows one fixed line on what csvmax is ("csvmax is a spreadsheet-style editor
 for CSV and CSVY files, in your browser."), then that text, in place of its
@@ -1179,8 +1185,8 @@ standard intro, then a card for each base in the demo space (its icon on its
 color, its name, and the first paragraph of its `welcome:` as plain text).
 A card opens its base; the × at the top right (or Esc) closes the picker.
 The demo is for its bases, so the picker doesn't lead to the Open file
-dialog. The Demo badge and Open file… bring the picker back while no base is
-open.
+dialog. About this demo and Open file… bring the picker back while no base is
+open, and closing it with no file open leaves the demo, as Exit demo does.
 
 Which bases the picker shows, in which order, is up to `demo-bases.json` at
 the demo space's root: a JSON array of base paths, such as
@@ -1195,7 +1201,7 @@ Open file dialog (each listed base file is read instead where the server
 doesn't answer it).
 
 The demo's connection is **never stored**, however it was reached (Try the
-demo, a link, or its server and key typed in the form): it lives in the
+demo, a link, or its server and key typed in the Connect to your server form): it lives in the
 page's memory only. A reload is the regular app on the browser's own
 connection (or none), which trying the demo leaves untouched; only a URL that
 still carries its `?open=` link opens the demo again. A reloaded tab that was
@@ -1216,8 +1222,7 @@ anything is sent. Recent files and views stay in memory too; theme, text
 size, row height and other display settings save as always.
 
 **Try the demo**, on the empty page while not connected (a "New to csvmax?"
-card under Open local file… and Paste) and in the Connect to your server form,
-uses the demo's
+card under Open local file… and Paste), uses the demo's
 server (`https://demo.csvmax.com`) and read-only key and connects. They are
 `DEMO` in `src/demo.js` (a build can set `VITE_DEMO_SERVER` and
 `VITE_DEMO_KEY`); the button shows only while both are set.
@@ -1402,8 +1407,8 @@ src/
   main.js                   entry
   update.js                 "csvmax was updated. Reload" when a lazy part of an older build fails to load
   favicon.js                the browser tab's favicon: the app's own, the open file's kind or a base's tile
-  Root.vue                  one file (App) or a base (BaseApp, lazy); ?open= links; local mode's #local=; the demo's welcome popup over a base
-  demo.js                   the demo's server and key (Try the demo), when its welcome popup or picker shows, the tab's demo mark
+  Root.vue                  one file (App) or a base (BaseApp, lazy); ?open= links; local mode's #local=; the demo's welcome popup over a base; Exit demo (exitDemo)
+  demo.js                   the demo's server and key (Try the demo), when its welcome popup or picker shows (and whether it was asked for), the tab's demo mark
   App.vue                   layout, tabs, toolbar, file open/drop, download options, persistence; one base table in base mode
   BaseApp.vue               base mode (lazy): the base file, an App per table, the URL, favicon and background, base SQL reports
   base.js                   a base file read and written (YAML), table names, renaming a table in reports (lazy)
@@ -1453,10 +1458,10 @@ src/
     BaseIcon.vue            a base's icon on its tile
     ViewSwitch.vue          base mode's Table | Gallery | Text
     FullscreenButton.vue    the header's Full screen button, beside the theme toggle
-    DemoBadge.vue           the header's Demo badge in demo mode, which opens the welcome popup
+    DemoBadge.vue           the header's About this demo (the welcome popup) and Exit demo buttons in demo mode
     DemoWelcome.vue         the demo's welcome popup, and its picker of bases with no base open
     DemoBases.vue           the picker's cards: the demo's bases (lazy)
-    ServerConnect.vue       the Connect to your server button and form, in the bottom-right corner; Try the demo; Disconnect
+    ServerConnect.vue       the Connect to your server button and form, in the bottom-right corner; Disconnect
     OpenDialog.vue          the Open file dialog while connected: the server's bases, file tree, search and recent files, each file's Rename / Move / Delete; local file; New base…
     ServerPathDialog.vue    New file, Save to server…, Save a copy and Rename / Move…: folder, name, CSV or CSVY, overwrite check
     DeleteDialog.vue        Delete… of a server file: confirm, then delete

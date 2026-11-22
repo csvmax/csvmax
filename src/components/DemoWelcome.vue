@@ -1,6 +1,6 @@
 <script setup>
 import { ref, shallowRef, onMounted, defineAsyncComponent } from 'vue'
-import { welcome } from '../demo.js'
+import { welcome, welcomeAgain } from '../demo.js'
 import { Reader, loadReader } from '../reader.js'
 
 // The demo's cards of bases: loaded with the picker (they read the bases), not with the app.
@@ -59,7 +59,7 @@ function leave(event, ...args) {
       <template v-else>
         <p class="note">To keep your work, connect to your own space with a read-write key.</p>
         <div class="actions">
-          <button type="submit" class="primary" autofocus>Start exploring</button>
+          <button type="submit" class="primary" autofocus>{{ welcomeAgain ? 'Continue exploring' : 'Start exploring' }}</button>
         </div>
       </template>
     </form>

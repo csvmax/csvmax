@@ -308,9 +308,6 @@ Remove an item when it is fixed; add new ones as they come up.
   if they pass it (edits don't re-run filters).
 - A paste of one value fills a multi-cell selection, but a block isn't repeated
   to fill a bigger selection, as Excel does.
-- Tabulator's cell and row menus don't close on Esc: the next click only
-  closes the menu and leaves the keys with the page, so a ⌘X or Backspace
-  right after it does nothing until a cell is clicked again.
 - With nothing selected and nothing focused (a table just opened, or after a
   click outside it), an arrow key selects the first cell of the table whose
   rows are under the middle of its own rows area (`reselect`): a menu or

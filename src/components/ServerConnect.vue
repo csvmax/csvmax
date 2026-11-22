@@ -1,7 +1,6 @@
 <script setup>
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { connection, host, connect, connectNext, homePath, demo } from '../server.js'
-import { DEMO } from '../demo.js'
 
 const emit = defineEmits(['disconnect'])
 
@@ -55,13 +54,6 @@ async function submit() {
   } finally {
     testing.value = false
   }
-}
-
-/** Try the demo: its server and read-only key filled in, then connected (App then shows the demo's picker). */
-async function tryDemo() {
-  url.value = DEMO.server
-  token.value = DEMO.key
-  await submit()
 }
 
 function disconnect() {
@@ -134,9 +126,6 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
         </label>
         <p v-if="error" class="error" role="alert"><span class="dot" />{{ error }}</p>
         <div class="actions">
-          <button v-if="DEMO.server && DEMO.key && !demo" type="button" class="demo" :disabled="testing" title="Connect to the csvmax demo: sample files, nothing saved" @click="tryDemo">
-            Try the demo
-          </button>
           <button type="button" @click="close(true)">Cancel</button>
           <button type="submit" class="primary" :disabled="testing">{{ testing ? 'Connecting…' : 'Connect' }}</button>
         </div>
@@ -209,6 +198,4 @@ input:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
 .actions .primary { font-weight: 600; background: var(--fill); border-color: var(--fill); color: var(--fill-ink); }
 .actions .primary:hover:not(:disabled) { background: var(--red); border-color: var(--red); color: #fff; }
 .actions button:disabled { opacity: 0.6; cursor: default; }
-/* Try the demo: at the start of the row, away from Cancel and Connect. */
-.actions .demo { margin-right: auto; }
 </style>

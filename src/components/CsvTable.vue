@@ -1210,6 +1210,16 @@ function reselect(e) {
   ranges.layoutElement(true)
 }
 
+/** Esc closes an open cell, row, header or summary menu (Tabulator's own Esc check never matches) and gives the keys back to the grid. */
+function closeMenuKey(e) {
+  const menu = table?.modules.menu
+  if (e.key !== 'Escape' || !menu?.rootPopup) return
+  e.preventDefault()
+  e.stopPropagation()
+  menu.rootPopup.hide()
+  table.rowManager.element.focus({ preventScroll: true })
+}
+
 // --- Columns -------------------------------------------------------------
 
 /**
@@ -5320,6 +5330,7 @@ watch(
 )
 
 onMounted(() => {
+  document.addEventListener('keydown', closeMenuKey, true)
   document.addEventListener('keydown', reselect, true)
   host.value.addEventListener('keydown', editKeys, true)
   host.value.addEventListener('keydown', clipKeys)
@@ -5341,6 +5352,7 @@ onUnmounted(() => {
   clearTimeout(suggestTimer)
   clearTimeout(syncTimer)
   document.removeEventListener('pointerdown', clickAway)
+  document.removeEventListener('keydown', closeMenuKey, true)
   document.removeEventListener('keydown', reselect, true)
   document.removeEventListener('copy', onCopyEvent, true)
   endDrag()
