@@ -1,5 +1,5 @@
 // A local stand-in for a "Connect to your server" file server, for development and testing.
-// Follows the API in README's Connect to your server section; files live in memory.
+// Follows the API in SERVER-API.md; files live in memory.
 //
 //   node scripts/mock-server.mjs [port]      (default 8787)
 //   TOKEN=secret      the read-write key of the space "test" (default: test-token)

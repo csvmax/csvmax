@@ -1165,7 +1165,7 @@ opened from it saves back to it as you edit, as with your own server. Nothing
 goes through Highland or any other server: `bin/csvmax.mjs` (the npm package's
 only file) serves, on `127.0.0.1` only, with a bearer token made for that run:
 
-- the folder under `/api/`, with the API in [Your file server](#your-file-server)
+- the folder under `/api/`, with the API in [SERVER-API.md](SERVER-API.md)
   (`GET /api/` lists, `GET /api/?bases` included);
 - csvmax itself on every other path, passed through from `https://csvmax.com`
   as it is (its caching headers too; `/` redirects to `/app/`), so the page and
@@ -1373,70 +1373,10 @@ On another server, add its URL and a read-only key:
 
 ## Your file server
 
-Any server with this API works; the URL is yours, csvmax never has one built in.
-
-- `GET <url>/` lists the files: `{"count": N, "files": [{"key", "size", "uploaded"}]}`.
-- `GET <url>/<key>` returns a file's contents as they are (404 when missing).
-- `POST <url>/<key>` creates or overwrites a file with the request body and
-  returns `{"key", "size", "uploaded"}`. Keys are paths: `a/b/c.csv` needs no
-  folders set up. Last write wins; there is no locking. csvmax notices
-  changes from elsewhere by comparing `size` and `uploaded` from `GET /` with
-  the ones it last read or got back from its own `POST`, so both must give the
-  same values for an unchanged file.
-- `PATCH <url>/<key>` with a JSON body `{"to": "<new key>"}` (a plain path,
-  not percent-encoded) renames or moves a file. When the new key is taken it
-  answers 409 with `{"error", "conflicts": [...]}` and changes nothing, unless
-  the body has `"overwrite": true`. A missing file is a 404.
-- `DELETE <url>/<key>` deletes a file (404 when missing).
-- Optional, as Highland has them: `GET <url>/?whoami` (a JSON object with
-  `space` and `access`: `read-write` or `read-only`) turns on demo mode for
-  the `demo` space, lets `?open=` links check that their key is read-only, and
-  makes **Upload…** in the Server path picker frame `<url>/ui/pick/` (without it, csvmax's own uploader); `GET` and `POST <url>/<key>?public` read and turn
-  on a file's public link (`{"public", "url"}`) for **Store public URLs**; `"thumb": true` on an image in `GET /` and
-  `GET <url>/<key>?thumb` (its thumbnail, or a 404) give S and M gallery cards **Thumbnails**.
-  `GET <url>/?bases` (Highland's csvmax module) answers every `*.base.yaml`
-  file at once, `{"bases": [{"key", "size", "uploaded", "name", "icon",
-  "iconColor", "background", "welcome", "tables"}]}` with `size` and
-  `uploaded` as `GET /` gives them, each other field only when the file has it
-  (`tables`: how many it lists), and `{"key", "size", "uploaded", "error"}`
-  for one that can't be read; the Open file dialog and the demo's picker take
-  their bases' details from it in one request (the picker takes the list of
-  bases from it too, without `GET /`). csvmax asks it with `cache: no-store`
-  and keeps each entry with its size and time (an entry without them, with
-  the ones `GET /` gave the file); the Open file dialog matches them to `GET /`
-  by key and asks again only when a listed base's size or time changed (or it
-  is new); a base it leaves out is read on its own. A 404 (the module off) or
-  any other answer turns it off for the connection until the page reloads,
-  and each base file is read as before.
-- Every request sends `Authorization: Bearer <token>`.
-- Text only: UTF-8 without null bytes, up to 10 MB (otherwise 415 or 413; an
-  empty body is a 400). `mcp` is reserved. Errors are JSON `{"error": "..."}`.
-- **CORS**: the browser only lets the page talk to the server if it answers
-  preflight `OPTIONS` requests and its responses with
-  `Access-Control-Allow-Origin` (this site's origin, or `*`),
-  `Access-Control-Allow-Headers: Authorization, Content-Type` and
-  `Access-Control-Allow-Methods: GET, POST, PATCH, DELETE, OPTIONS`. Without them the
-  connection fails, and csvmax says it couldn't reach the server or that the
-  server doesn't allow CORS (the browser doesn't tell which). From the https
-  site, the server must be https too (localhost aside).
-
-`scripts/mock-server.mjs` is a local stand-in that follows this API, with the
-files in memory: `node scripts/mock-server.mjs` serves on port 8787 with the
-token `test-token` (`TOKEN=...` to change it, `NO_CORS=1` to leave out the
-CORS headers). Like Highland it keeps any bytes and serves them with a
-content type from the extension (`BINARY=0` for a text-only server, which
-refuses other bytes with a 403), and `SEED=<dir>` starts it with the files
-under a folder, their paths there as keys. It answers `GET /?whoami` and
-public links as Highland does, and has two read-only keys: `read-only-token`
-for the same space and `demo-token` for a second space, `demo` (its files
-from `DEMO_SEED=<dir>`), whose writes get a 403. `LOG=1` prints each request
-with its method and space, to see what writes. Thumbnails come from the seed
-too: `.thumbs/<key>` in a seed folder is `<key>`'s thumbnail, which `GET /`
-lists with `"thumb": true` and `?thumb` sends; `THUMB_FAIL=<regex>` lists
-matching keys but answers their `?thumb` with a 404, to try the fallback.
-`GET /?bases` answers as Highland's does (each entry with its file's `size`
-and `uploaded`, an ETag, and a 304 for `If-None-Match`); `BASES=0` makes it a
-404, as with the csvmax module off.
+Any server that answers csvmax's file server API works; the URL is yours,
+csvmax never has one built in. The API (five file requests, a bearer token
+and CORS, plus optional extras) is in [SERVER-API.md](SERVER-API.md), with
+`scripts/mock-server.mjs`, a local stand-in that follows it.
 
 ## Icons and the browser tab
 
@@ -1516,6 +1456,7 @@ public/favicon/             the app's icons (the penguin) and site.webmanifest
 public/icons/               the CSV and CSVY file icons (file-csv.svg, file-csvy.svg)
 npm/README.md               the npm package's README (swapped in by prepack)
 bin/csvmax.mjs              npx csvmax: local mode's file server for a folder, which opens csvmax connected to it (the npm package)
+SERVER-API.md               the file server API that Connect to your server and npx csvmax follow
 scripts/mock-server.mjs     a local file server for trying Connect to your server (not part of the build)
 src/
   main.js                   entry

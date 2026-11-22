@@ -1,7 +1,7 @@
 // Connect to your server: the user's own file server, its requests and what this browser keeps about it.
 // GET <url>/ lists the files, GET <url>/<key> reads one, POST <url>/<key> writes one, PATCH <url>/<key> renames or
 // moves one and DELETE <url>/<key> deletes one; every request sends
-// Authorization: Bearer <token>. See README's Connect to your server section.
+// Authorization: Bearer <token>. See SERVER-API.md.
 import { ref, shallowRef, computed } from 'vue'
 
 const CONNECTION_KEY = 'csvmax:server'

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// npx csvmax [folder]: local mode. Serves a folder on this machine through the file server API in README's "Connect
-// to your server" under /api/ (GET /api/ lists, GET/POST/PATCH/DELETE /api/<key>, GET /api/?bases), on 127.0.0.1
+// npx csvmax [folder]: local mode. Serves a folder on this machine through the file server API in SERVER-API.md under
+// /api/ (GET /api/ lists, GET/POST/PATCH/DELETE /api/<key>, GET /api/?bases), on 127.0.0.1
 // only, with a bearer token made for this run. Every other path is csvmax itself, passed through from --app's site
 // (csvmax.com), so the page and the folder share one origin: no mixed content (Safari) and no local network prompt
 // (Chrome, Firefox). The page asks GET /api/?session for the token (server.js connectSelf), which only a page of this
