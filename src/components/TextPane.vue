@@ -125,8 +125,8 @@ onUnmounted(() => {
         <button @click="paste">Paste</button>
         <button @click="copy">Copy</button>
         <span class="div" />
-        <button v-if="clearable" title="Empty the table: it is deleted from this browser" @click="emit('clear')">Clear</button>
         <button v-if="openLabel" @click="emit('open-file')">{{ openLabel }}</button>
+        <button v-if="clearable" title="Empty the table: it is deleted from this browser" @click="emit('clear')">Clear</button>
         <span class="div" />
         <button title="Find (⌘F)" @click="editor?.openSearch()">Find</button>
         <button title="Find and replace (⌘⌥F)" @click="editor?.openReplace()">Replace</button>
