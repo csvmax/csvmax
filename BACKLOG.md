@@ -413,6 +413,9 @@ Remove an item when it is fixed; add new ones as they come up.
   its old name fails with "No column named …" until edited.
 - Copy as SVG draws multi-select chips on one line, even in Medium / Tall
   rows where the grid wraps them.
+- Sort CSV by this column clears the table's sort, and ⌘Z puts the file's
+  row order back but not that sort. Auto-number columns have no Clean up
+  menu, so the file can't be sorted by one from there.
 - "Trim and collapse inner spaces" also collapses spaces inside Markdown code
   blocks (indentation is kept).
 - Opening a CSVY file also sets header row, delimiter, both text sizes (Table

@@ -2882,6 +2882,32 @@ function fillDown(field) {
   rewrite(field, (text) => (text.trim() ? (above = text) : above || text))
 }
 
+/**
+ * Reorder the file's rows (all of them, filtered out or not) by a column, as one undoable step (rowOrder). By the
+ * view sort's comparators: a typed column's by value with marked cells after, text in its collation; empty cells
+ * last either way, and ties keep their order. A view sort would hide the new order, so it is cleared.
+ */
+function sortFile(field, dir) {
+  const type = typeOf(field)
+  const sign = dir === 'desc' ? -1 : 1
+  const text = (row) => String(row.data[field] ?? '')
+  // As Tabulator applies dir to a sorter: types.compare keeps unreadable and empty cells last in both directions.
+  const by = type
+    ? (a, b) => sign * types.compare(text(a), text(b), type, dir)
+    : (a, b) => (!text(a) || !text(b) ? !text(a) - !text(b) : sign * collator.compare(text(a), text(b)))
+  const rows = table.rowManager.rows
+  const next = [...rows].sort(by)
+  const changed = next.some((r, i) => r !== rows[i])
+  const viewSorted = table.getSorters().length > 0
+  focusGrid()
+  if (changed) reorder(next, true)
+  if (viewSorted) table.clearSort()
+  const how = `${titles.get(field)}, ${dir === 'desc' ? 'descending' : 'ascending'}`
+  emit('note', changed
+    ? `Sorted the file by ${how}${viewSorted ? '; the table’s sort was cleared to show it' : ''}`
+    : `The file is already sorted by ${how}${viewSorted ? '; the table’s sort was cleared' : ''}`)
+}
+
 function replayCleanup(data, key) {
   // Its column may be out meanwhile (a conversion to Formula).
   if (!table || !titles.has(data.field)) return
@@ -2918,6 +2944,14 @@ function cleanupMenu(field) {
     { separator: true },
     { label: 'Split column…', action: () => openCleanup(splitting, field) },
     { label: 'Fill empty cells from above', action: () => fillDown(field) },
+    { separator: true },
+    {
+      label: 'Sort CSV by this column',
+      menu: [
+        { label: 'Ascending', action: () => sortFile(field, 'asc') },
+        { label: 'Descending', action: () => sortFile(field, 'desc') },
+      ],
+    },
   ]
 }
 

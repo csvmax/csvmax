@@ -568,7 +568,14 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   the dialog counts the matches and shows a few before you apply), split at a
   separator into new columns right of it ("Tags 1", "Tags 2"…, or the next
   letters without a header row; the dialog says how many columns it will make),
-  or fill empty cells with the value above. Right-click a row for "Remove
+  or fill empty cells with the value above. **Sort CSV by this column ▸
+  Ascending / Descending** reorders the rows in the file itself (not just the
+  view): typed columns by value (amounts as numbers, dates and times in time
+  order), others as text in the order the table's sort uses; cells the type
+  can't read (marked red) come after the values and empty cells last, either
+  way, and rows that tie keep their order. Auto-numbers keep their values. A
+  sort on the table would hide the new order, so it is cleared (the note
+  says so). Right-click a row for "Remove
   duplicate rows…", which compares every file column (hidden ones too) and says
   how many rows it will remove, keeping the first of each. Each action goes
   through all rows, including ones a filter hides, rewrites the file itself, and
