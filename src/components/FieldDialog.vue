@@ -5,7 +5,7 @@ import ChipFields from './ChipFields.vue'
 import FormulaFields from './FormulaFields.vue'
 import { TYPES, LINK_TYPES, ROLLUPS, ROLLUP_NUMBERS, PATH_PICKS, describe, defaultEntry, kindOf, showChoices, typeLabel } from '../types.js'
 import { NO_FILL } from '../pickers.js'
-import { pickPath } from '../server.js'
+import { pickPath, connection } from '../server.js'
 import { Icon } from '../icons.js'
 
 // Field settings: everything about a column in one dialog. Its name on top (focused and selected, so a
@@ -334,7 +334,8 @@ onMounted(async () => {
               <input v-model="pathMulti" type="checkbox" name="path-multi" />
               <span><strong>Allow multiple</strong> Several files in a cell, one per line; cells show “<Icon name="paperclip" /> 3 files”, and the main image is the first.</span>
             </label>
-            <label class="check">
+            <!-- A local folder has no public links: hidden there, unless the column has it on, so it can be turned off. -->
+            <label v-if="!connection?.local || pathPublic" class="check">
               <input v-model="pathPublic" type="checkbox" name="path-public" />
               <span>
                 <strong>Store public URLs</strong> Files picked or uploaded are made public, and their public URL is written instead of the path, so

@@ -81,7 +81,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
       :class="{ on: open && !centered, connected: mine }"
       aria-haspopup="dialog"
       :aria-expanded="open && !centered"
-      :title="mine ? `Connected to ${mine.url}` : 'Open and save files on your own server'"
+      :title="mine ? `Connected to ${mine.local?.root ?? mine.url}` : 'Open and save files on your own server'"
       @click="toggle"
     >
       <span class="led" />
@@ -95,9 +95,19 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
       :class="{ centered }"
       role="dialog"
       :aria-modal="centered || undefined"
-      :aria-label="mine ? 'Server connection' : 'Connect to your server'"
+      :aria-label="mine?.local ? 'Local folder' : mine ? 'Server connection' : 'Connect to your server'"
     >
-      <template v-if="mine">
+      <template v-if="mine?.local">
+        <p class="title">Local folder</p>
+        <p class="url mono">{{ mine.local.root }}</p>
+        <p class="note">Served by npx csvmax at {{ mine.url }}. Files opened from it save back to the folder as you edit.</p>
+        <p class="note">For this tab only, while npx csvmax runs.</p>
+        <div class="actions">
+          <button type="button" class="primary" @click="disconnect">Disconnect</button>
+        </div>
+        <p class="note">Disconnecting leaves the folder in this tab and closes a file open from it. A connection saved in this browser is back in a new tab.</p>
+      </template>
+      <template v-else-if="mine">
         <p class="title">Connected</p>
         <p class="url mono">{{ mine.url }}</p>
         <p v-if="mine.tab" class="note">The link’s key is read-only, so changes can’t be saved there.</p>

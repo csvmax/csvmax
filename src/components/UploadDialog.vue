@@ -1,0 +1,348 @@
+<script setup>
+import { ref, computed, onMounted } from 'vue'
+import { host, listFiles, fileTree, uploadFile, keyProblem, isImageKey, isMarkdownKey, isCsvy } from '../server.js'
+import { Icon } from '../icons.js'
+import { NO_FILL } from '../pickers.js'
+
+// Upload… in the Server path picker on a server that isn't Highland (any server with README's API; npx csvmax's local
+// folder among them): files from this computer, chosen or dropped, POSTed into a folder of the server, which is picked
+// in its tree or made with New folder (a folder is there once a file is in it). A name already taken gets " 2" (and
+// so on) unless Replace is checked. Only the kind the column takes is uploaded. Same contract as HighlandPick:
+// done(files) with [{ path }] uploaded, or null when closed; with back, "Pick or type a path…" emits back.
+// Fetched with the first Upload… (PathPicker loads it lazily).
+const props = defineProps({
+  accept: { type: String, default: 'all' },
+  multi: Boolean,
+  folder: { type: String, default: '' },
+  back: Boolean,
+})
+const emit = defineEmits(['done', 'back'])
+
+const KINDS = {
+  images: { fits: isImageKey, input: 'image/*', none: 'not an image' },
+  markdown: { fits: isMarkdownKey, input: '.md,text/markdown', none: 'not a Markdown file' },
+  tables: { fits: isCsvy, input: '.csvy', none: 'not a CSVY file' },
+}
+const kind = KINDS[props.accept] ?? { fits: () => true, input: undefined }
+
+const dialog = ref(null)
+const input = ref(null)
+const files = ref(null)
+const listError = ref('')
+// The folder the files go to ('' for the root), and folders made here that hold nothing yet.
+const target = ref(props.folder)
+const made = ref(props.folder ? [props.folder] : [])
+const parts = props.folder.split('/')
+const expanded = ref(new Set(parts.map((_, i) => parts.slice(0, i + 1).join('/'))))
+const naming = ref(false)
+const newName = ref('')
+const nameError = ref('')
+// What was chosen or dropped: [{ file, state: 'ready' | 'refused' | 'uploading' | 'done' | 'error', why }].
+const picked = ref([])
+const replace = ref(false)
+const busy = ref(false)
+const over = ref(false)
+
+async function refresh() {
+  listError.value = ''
+  try {
+    files.value = await listFiles()
+  } catch (e) {
+    listError.value = `Couldn’t list the files: ${e.message}.`
+  }
+}
+const taken = computed(() => new Set((files.value ?? []).map((f) => f.key)))
+// The tree of folders, with the ones made here (each as a file in it, so fileTree counts it).
+const rows = computed(() =>
+  fileTree([...(files.value ?? []), ...made.value.map((f) => ({ key: `${f}/.` }))], { folders: true, expanded: expanded.value })
+)
+function toggle(path) {
+  const next = new Set(expanded.value)
+  next.has(path) ? next.delete(path) : next.add(path)
+  expanded.value = next
+}
+
+function makeFolder() {
+  const name = newName.value.trim().replace(/^\/+|\/+$/g, '')
+  const path = target.value ? `${target.value}/${name}` : name
+  nameError.value = keyProblem(path)
+  if (nameError.value) return
+  made.value = [...made.value, path]
+  const ps = path.split('/')
+  expanded.value = new Set([...expanded.value, ...ps.slice(0, -1).map((_, i) => ps.slice(0, i + 1).join('/'))])
+  target.value = path
+  naming.value = false
+  newName.value = ''
+}
+
+/** Each file's key on the server: in the folder, its name, or with a number when that one is taken (and not Replace). */
+const keys = computed(() => {
+  const used = new Set()
+  return picked.value.map((p) => {
+    if (p.key) return p.key
+    const dir = target.value ? `${target.value}/` : ''
+    const name = p.file.name
+    const dot = name.lastIndexOf('.') > 0 ? name.lastIndexOf('.') : name.length
+    let key = `${dir}${name}`
+    for (let n = 2; (!replace.value && taken.value.has(key)) || used.has(key); n++) key = `${dir}${name.slice(0, dot)} ${n}${name.slice(dot)}`
+    used.add(key)
+    return key
+  })
+})
+const ready = computed(() => picked.value.filter((p) => p.state === 'ready' || p.state === 'error'))
+const uploaded = computed(() => picked.value.filter((p) => p.state === 'done'))
+
+/** Files chosen or dropped: added (one only, replacing, without multi), each checked against the column's kind. */
+function add(list) {
+  const next = list.map(({ file, folder }) =>
+    folder ? { file, state: 'refused', why: 'a folder: drop the files in it' }
+    : !kind.fits(file.name) ? { file, state: 'refused', why: kind.none }
+    : !file.size ? { file, state: 'refused', why: 'empty: the server can’t keep an empty file' }
+    : { file, state: 'ready' }
+  )
+  picked.value = props.multi ? [...picked.value.filter((p) => p.state !== 'refused'), ...next] : next.slice(0, 1)
+}
+function chose(e) {
+  add([...e.target.files].map((file) => ({ file })))
+  e.target.value = ''
+}
+function dropped(e) {
+  over.value = false
+  if (busy.value) return
+  const items = [...(e.dataTransfer?.items ?? [])].filter((i) => i.kind === 'file')
+  add(items.map((i) => ({ file: i.getAsFile(), folder: !!i.webkitGetAsEntry?.()?.isDirectory })).filter((x) => x.file))
+}
+const remove = (p) => (picked.value = picked.value.filter((x) => x !== p))
+
+let answered = false
+function finish(list) {
+  answered = true
+  emit('done', list)
+  dialog.value?.close()
+}
+function goBack() {
+  answered = true
+  emit('back')
+  dialog.value?.close()
+}
+
+/** Upload what is ready (or failed before), one at a time; all done, the paths go back to the picker. */
+async function upload() {
+  if (busy.value || !ready.value.length) return
+  busy.value = true
+  const at = new Map(picked.value.map((p, i) => [p, keys.value[i]]))
+  for (const p of ready.value) {
+    p.key = at.get(p)
+    p.state = 'uploading'
+    try {
+      await uploadFile(p.key, p.file)
+      p.state = 'done'
+    } catch (e) {
+      p.state = 'error'
+      p.why = e.message
+      p.key = undefined
+    }
+  }
+  busy.value = false
+  if (!picked.value.some((p) => p.state === 'error')) finish(uploaded.value.map((p) => ({ path: p.key })))
+  else refresh()
+}
+
+const size = (n) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
+const STATES = { ready: '', uploading: 'Uploading…', done: 'Uploaded' }
+
+onMounted(() => {
+  dialog.value.showModal()
+  refresh()
+})
+</script>
+
+<template>
+  <dialog
+    ref="dialog"
+    class="upload-dialog"
+    :class="{ over }"
+    aria-labelledby="upload-title"
+    @close="answered || emit('done', null)"
+    @keydown.esc.stop
+    @dragover.prevent="over = true"
+    @dragleave.self="over = false"
+    @drop.prevent="dropped"
+  >
+    <form @submit.prevent="upload">
+      <div class="head">
+        <h2 id="upload-title">Upload to {{ host }}</h2>
+        <button v-if="back" type="button" class="plain" title="csvmax’s picker of the files there, with a Path box to type it by hand" @click="goBack">Pick or type a path…</button>
+        <button type="button" class="close" title="Close (Esc)" aria-label="Close" @click="dialog.close()"><span class="x" /></button>
+      </div>
+
+      <div class="caption-row">
+        <span class="caption">Folder</span>
+        <span class="mono where">{{ target ? `${target}/` : '/' }}</span>
+        <button v-if="!naming" type="button" class="plain" @click="naming = true">New folder…</button>
+      </div>
+      <div v-if="naming" class="new-folder">
+        <input
+          v-model="newName"
+          v-bind="NO_FILL"
+          name="new-folder"
+          class="mono"
+          spellcheck="false"
+          :placeholder="`New folder in ${target ? `${target}/` : '/'}`"
+          aria-label="New folder name"
+          autofocus
+          @keydown.enter.prevent="makeFolder"
+          @keydown.esc.stop.prevent="naming = false"
+        />
+        <button type="button" class="plain" @click="naming = false">Cancel</button>
+        <button type="button" class="plain primary" @click="makeFolder">Make</button>
+      </div>
+      <p v-if="naming && nameError" class="error" role="alert"><span class="dot" />{{ nameError }}</p>
+      <div class="tree" role="tree" :aria-label="`Folders on ${host}`">
+        <p v-if="listError" class="error" role="alert"><span class="dot" />{{ listError }} <button type="button" class="link" @click="refresh">Try again</button></p>
+        <p v-else-if="!files" class="muted">Loading the folders on {{ host }}…</p>
+        <template v-else>
+          <button type="button" class="row" role="treeitem" :aria-selected="target === ''" :class="{ current: target === '' }" @click="target = ''">
+            <Icon name="folder" class="kind" /><span class="name">{{ host }}</span>
+          </button>
+          <div v-for="r in rows" :key="r.path" class="item" :class="{ current: target === r.path }">
+            <button
+              type="button"
+              class="caret-button"
+              :tabindex="-1"
+              :aria-label="r.open ? `Close ${r.path}` : `Open ${r.path}`"
+              :disabled="r.empty"
+              :style="{ marginLeft: `${4 + (r.depth + 1) * 18}px` }"
+              @click="toggle(r.path)"
+            >
+              <span class="caret" :class="{ open: r.open, none: r.empty }" />
+            </button>
+            <button type="button" class="row" role="treeitem" :aria-selected="target === r.path" @click="target = r.path">
+              <Icon name="folder" class="kind" /><span class="name">{{ r.name }}</span>
+            </button>
+          </div>
+        </template>
+      </div>
+
+      <div class="drop" :class="{ over }">
+        <Icon name="upload" class="drop-icon" />
+        <span>Drop {{ multi ? 'files' : 'a file' }} here, or</span>
+        <button type="button" class="plain" :disabled="busy" @click="input.click()">Choose {{ multi ? 'files' : 'a file' }}…</button>
+        <input ref="input" type="file" hidden :multiple="multi" :accept="kind.input" @change="chose" />
+      </div>
+
+      <ul v-if="picked.length" class="picked">
+        <li v-for="(p, i) in picked" :key="i" :class="p.state">
+          <span class="name" :title="p.file.name">{{ p.file.name }}</span>
+          <span class="size">{{ size(p.file.size) }}</span>
+          <span v-if="p.state === 'refused' || p.state === 'error'" class="why"><span class="dot" />{{ p.why }}</span>
+          <span v-else class="to mono" :title="keys[i]">{{ STATES[p.state] || `→ ${keys[i]}` }}</span>
+          <button v-if="p.state !== 'done' && p.state !== 'uploading'" type="button" class="remove" :disabled="busy" :aria-label="`Take out ${p.file.name}`" @click="remove(p)"><span class="x" /></button>
+        </li>
+      </ul>
+
+      <label class="check">
+        <input v-model="replace" type="checkbox" name="upload-replace" :disabled="busy" />
+        <span>Replace files with the same name <span class="muted-inline">(else the new one is numbered: photo 2.jpg)</span></span>
+      </label>
+      <div class="actions">
+        <button v-if="uploaded.length && ready.length && !busy" type="button" @click="finish(uploaded.map((p) => ({ path: p.key })))">Use the {{ uploaded.length }} uploaded</button>
+        <button type="button" @click="dialog.close()">Cancel</button>
+        <button type="submit" class="primary" :disabled="busy || !ready.length">
+          {{ busy ? 'Uploading…' : picked.some((p) => p.state === 'error') ? 'Try again' : ready.length > 1 ? `Upload ${ready.length} files` : 'Upload' }}
+        </button>
+      </div>
+    </form>
+  </dialog>
+</template>
+
+<style scoped>
+.upload-dialog {
+  width: min(600px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border: 2px solid var(--edge);
+  background: var(--surface);
+  color: var(--ink);
+}
+.upload-dialog::backdrop { background: color-mix(in srgb, var(--bg) 60%, transparent); }
+form { display: flex; flex-direction: column; gap: 10px; padding: 12px 12px 18px 18px; max-height: calc(100vh - 52px); }
+.head { display: flex; align-items: center; gap: 10px; }
+h2 { flex: 1; margin: 0; font-size: 16px; font-weight: 600; }
+p { margin: 0; }
+ul { margin: 0; padding: 0; list-style: none; }
+button { border: none; background: transparent; color: var(--ink); font: inherit; }
+button:disabled { opacity: 0.6; cursor: default; }
+.plain { padding: 4px 12px; border: 1px solid var(--edge); }
+.plain:hover:not(:disabled) { background: var(--hover); }
+.close { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; }
+.close:hover, .remove:hover:not(:disabled) { background: var(--hover); }
+.x { position: relative; width: 14px; height: 14px; }
+.x::before, .x::after { content: ''; position: absolute; top: 6px; left: -1px; width: 16px; height: 2px; background: currentColor; transform: rotate(45deg); }
+.x::after { transform: rotate(-45deg); }
+.caption-row { display: flex; align-items: center; gap: 10px; margin-right: 6px; font-size: 13px; }
+.caption { font-weight: 600; }
+.where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-2); }
+.new-folder { display: flex; gap: 8px; margin-right: 6px; }
+.new-folder input { flex: 1; }
+input:not([type]), input.mono {
+  padding: 5px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--ink);
+}
+input:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
+.tree { display: flex; flex-direction: column; min-height: 90px; max-height: 200px; margin-right: 6px; overflow: auto; border: 1px solid var(--line); }
+.item { display: flex; align-items: center; }
+.item:hover, .item:focus-within, .tree > .row:hover { background: var(--hover); }
+.item.current, .tree > .row.current { box-shadow: inset 3px 0 0 var(--blue); background: color-mix(in srgb, var(--blue) 10%, transparent); }
+.row { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; min-height: 30px; padding: 4px 10px; text-align: left; }
+.item .row { padding-left: 4px; }
+.row:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.caret-button { display: flex; align-items: center; justify-content: center; flex: none; width: 18px; height: 26px; padding: 0; }
+.caret { flex: none; width: 8px; height: 10px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); transition: transform 0.1s; }
+.caret.open { transform: rotate(90deg); }
+.caret.none { visibility: hidden; }
+.name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kind { flex: none; font-size: 16px; color: var(--ink); }
+.kind :deep(path) { fill: var(--yellow); }
+.drop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-right: 6px;
+  padding: 18px 12px;
+  border: 1.5px dashed var(--edge);
+  color: var(--muted-2);
+  font-size: 13.5px;
+}
+.drop.over { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 8%, transparent); color: var(--ink); }
+.drop-icon { font-size: 18px; }
+.picked { display: flex; flex-direction: column; max-height: 160px; margin-right: 6px; overflow: auto; border: 1px solid var(--line); font-size: 13px; }
+.picked li { display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 2px 4px 2px 10px; }
+.picked li + li { border-top: 1px solid var(--line); }
+.picked .name { flex: 0 1 auto; max-width: 40%; }
+.picked .size { flex: none; color: var(--muted-2); font-size: 12px; }
+.picked .to { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-2); font-size: 12px; text-align: right; }
+.picked .done .to { color: #2f9e44; }
+.picked .why { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; justify-content: flex-end; color: var(--red); font-size: 12px; }
+.picked .refused .name { color: var(--muted-2); text-decoration: line-through; }
+.remove { display: flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px; }
+.remove .x { transform: scale(0.75); }
+.check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.check input { accent-color: var(--blue); }
+.muted-inline { color: var(--muted-2); }
+.muted { margin: 8px 10px; color: var(--muted-2); font-size: 13px; }
+.error { display: flex; align-items: center; gap: 8px; margin: 0 6px 0 0; color: var(--red); font-size: 13px; line-height: 1.4; }
+.tree .error { margin: 8px 10px; }
+.dot { flex: none; width: 10px; height: 10px; background: var(--red); }
+.link { padding: 0; color: var(--blue); text-decoration: underline; }
+.mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+.actions { display: flex; justify-content: flex-end; gap: 8px; margin-right: 6px; }
+.actions button { padding: 6px 16px; border: 1px solid var(--edge); }
+.actions button:hover:not(:disabled) { background: var(--hover); }
+.primary { font-weight: 600; background: var(--fill) !important; border-color: var(--fill) !important; color: var(--fill-ink) !important; }
+.primary:hover:not(:disabled) { background: var(--red) !important; border-color: var(--red) !important; color: #fff !important; }
+</style>

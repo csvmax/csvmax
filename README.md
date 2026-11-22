@@ -486,13 +486,25 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
     by `postMessage`, only to the server's origin, never in its URL; messages
     count only from that origin and that frame. Its code is fetched with the
     first Upload….
+    On any other server (a local folder from `npx csvmax` among them) it opens
+    csvmax's own uploader: pick the folder in the server's tree (or make one
+    with **New folder…**; it exists once a file is in it), then drop files on
+    the dialog or **Choose files…**. Only the column's kind is uploaded
+    (images, Markdown, or `.csvy` for a base's tables; anything else is listed
+    as refused), and a name already in the folder gets a number (`photo
+    2.jpg`) unless **Replace files with the same name** is checked. Upload
+    sends each file with `POST <url>/<key>` as it is (up to 10 MB), and once
+    all are there their paths fill the cell; when some fail, **Try again** or
+    **Use the N uploaded**. With Store public URLs the paths are then made
+    public as picked ones are. It has no Folders only: there, the picker has
+    no Upload….
   - **Open uploader first** (off to start with): double-click, Enter, or a
     click on the field in the card or row popup opens the uploader straight
     away, in the Upload folder, so a file dropped on it (or uploaded with
     its buttons) fills the cell once Done is pressed. Its **Pick or type a
     path…** button goes back to the picker with its Path box; closing it
-    leaves the cell as it was. On a server that isn't Highland the picker
-    opens as before.
+    leaves the cell as it was. With Files to pick set to Folders, the picker
+    opens as before on a server that isn't Highland.
   - **Store public URLs**: a pick or upload makes the file public on the
     server (`POST /<path>?public`, or the link it already has, a public
     folder's included) and writes its public URL (`…/p/<id>/name`) instead of
@@ -960,8 +972,8 @@ save a CSVY copy of it and point the table there.
   **New table…** asks for a folder (the base's to start with) and a name,
   creates a CSVY file on the server right away with one column, `Name` (the
   server refuses empty files), and adds it to the list; Save keeps it in the
-  base. Upload… in the path picker (on a Highland server) lets you upload or
-  pick any file there, and adds only CSVY files: anything else is refused with
+  base. Upload… in the path picker lets you upload (or, on a Highland server,
+  pick) files there, and adds only CSVY files: anything else is refused with
   a note. Renaming a table
   rewrites the base's SQL reports that name it.
 - **SQL reports** in the base's menu are saved in the base file. A query names
@@ -1096,6 +1108,60 @@ types:
   Number of books: { type: rollup, link: Books, field: '', fn: count, after: Books }   # in authors.csvy
 ```
 
+## Local mode: `npx csvmax`
+
+```sh
+npx csvmax              # the current folder
+npx csvmax ~/data       # another one
+```
+
+opens csvmax in the browser with a folder on your computer as its workspace:
+the Open file dialog lists its CSV and CSVY files and its bases, and a file
+opened from it saves back to it as you edit, as with your own server. Nothing
+goes through Highland or any other server: `bin/csvmax.mjs` (the npm package's
+only file) serves the folder with the API in [Your file server](#your-file-server),
+`GET /?bases` included, on `127.0.0.1` only, port 4747 or the next free one
+(`--port` to choose), with a bearer token made for that run. It opens
+`https://csvmax.com/app/#local=<base64url of JSON { server, key, name, root }>`
+(`--app <url>` for another csvmax, such as a dev server; `--no-open` to print
+the link instead). The page takes the `#local=` part out of the address bar,
+checks the server, which has to be this computer's (`http://127.0.0.1` or
+`http://localhost`), and connects **this browser tab** to it, as a link's
+connection is: a connection saved in this browser stays as it is and is back
+in other tabs. Recent files and views are kept by folder (the port and token
+change from run to run). The connection button shows the folder's name, and
+its panel the folder's path and Disconnect. The link works while
+`npx csvmax` runs; run it again for a new one.
+
+- **What is in the workspace**: every file under the folder except hidden ones
+  (a name starting with a dot, in any folder of its path), `node_modules`, and
+  what the folder's `.gitignore` files (at any depth, as git reads them)
+  ignore. Those are neither listed nor read nor written (a 400 that says
+  why), and neither are symlinks that lead outside the folder. Folders are
+  made as files are saved into them; moving or deleting the last file of one
+  leaves the folder there.
+- **Writes** go to a file beside the target first and are moved over it, so
+  nothing reads half a file. A file changed on disk by something else is
+  noticed as a server file's change is (its size or modified time).
+- **No public links or thumbnails** (Highland's): Store public URLs is hidden
+  in Field settings (shown while a column still has it on, to turn it off),
+  and gallery cards load images whole. Upload… is csvmax's own uploader.
+- **Who can reach it**: the server answers only requests that carry the token,
+  are addressed to `127.0.0.1` or `localhost` with its port (so another site
+  can't reach it through a name that resolves to this computer), and gives
+  CORS headers only to csvmax's origins (`https://csvmax.com`,
+  `https://csv-max.web.app`, `http://localhost:5173` and `--app`'s).
+- **Browsers**: the page is on https and the folder on `http://127.0.0.1`.
+  Chrome and Firefox ask once whether csvmax.com may reach apps on this
+  device (allow it); Safari refuses it as mixed content, so local mode
+  doesn't work in Safari. When the page can't reach the folder it says so on
+  "Couldn't open the folder".
+
+The npm package is this repository with `files: ["bin"]`: its dependencies are
+the CLI's (`ignore` for `.gitignore`, `js-yaml` for `?bases`), and the app's
+libraries are dev dependencies, which the build bundles. Publish with
+`npm publish` once the app that reads `#local=` is deployed.
+
 ## Demo mode and links
 
 **Demo mode** is on while connected to a Highland space named `demo` with a
@@ -1212,7 +1278,7 @@ Any server with this API works; the URL is yours, csvmax never has one built in.
 - Optional, as Highland has them: `GET <url>/?whoami` (a JSON object with
   `space` and `access`: `read-write` or `read-only`) turns on demo mode for
   the `demo` space, lets `?open=` links check that their key is read-only, and
-  shows **Upload…** in the Server path picker, which frames `<url>/ui/pick/`; `GET` and `POST <url>/<key>?public` read and turn
+  makes **Upload…** in the Server path picker frame `<url>/ui/pick/` (without it, csvmax's own uploader); `GET` and `POST <url>/<key>?public` read and turn
   on a file's public link (`{"public", "url"}`) for **Store public URLs**; `"thumb": true` on an image in `GET /` and
   `GET <url>/<key>?thumb` (its thumbnail, or a 404) give S and M gallery cards **Thumbnails**.
   `GET <url>/?bases` (Highland's csvmax module) answers every `*.base.yaml`
@@ -1284,6 +1350,7 @@ npm install
 npm run dev      # http://localhost:5173/app/
 npm run build    # -> dist/app/
 npm run preview  # serve the build
+node bin/csvmax.mjs <folder> --app http://localhost:5173/app/   # local mode against the dev server
 ```
 
 ## Deployment
@@ -1329,12 +1396,13 @@ load after the rename (the script in `index.html`).
 index.html                  pre-paint theme script (and the one-time csvhaus:* → csvmax:* key move), icons, manifest
 public/favicon/             the app's icons (the penguin) and site.webmanifest
 public/icons/               the CSV and CSVY file icons (file-csv.svg, file-csvy.svg)
+bin/csvmax.mjs              npx csvmax: local mode's file server for a folder, which opens csvmax connected to it (the npm package)
 scripts/mock-server.mjs     a local file server for trying Connect to your server (not part of the build)
 src/
   main.js                   entry
   update.js                 "csvmax was updated. Reload" when a lazy part of an older build fails to load
   favicon.js                the browser tab's favicon: the app's own, the open file's kind or a base's tile
-  Root.vue                  one file (App) or a base (BaseApp, lazy); ?open= links; the demo's welcome popup over a base
+  Root.vue                  one file (App) or a base (BaseApp, lazy); ?open= links; local mode's #local=; the demo's welcome popup over a base
   demo.js                   the demo's server and key (Try the demo), when its welcome popup or picker shows, the tab's demo mark
   App.vue                   layout, tabs, toolbar, file open/drop, download options, persistence; one base table in base mode
   BaseApp.vue               base mode (lazy): the base file, an App per table, the URL, favicon and background, base SQL reports
@@ -1350,7 +1418,7 @@ src/
   mdtable.js                a GitHub-style Markdown table, for Copy as Markdown and SQL results
   prompts.js                Copy prompt for AI: the formula and SQL prompts, with columns and samples
   csvy.js                   CSVY: split off YAML front matter, view ⇄ front matter, js-yaml read/write (lazy)
-  server.js                 Connect to your server: connection (a link's for one tab), demo mode (writes kept in memory), list/read/write/rename/delete requests and their errors, recent files, server CSV files' views, moves for other tabs; Server path cells: the file tree, the path picker's request, images as object URLs
+  server.js                 Connect to your server: connection (a link's or local mode's for one tab), demo mode (writes kept in memory), list/read/write/upload/rename/delete requests and their errors, recent files, server CSV files' views, moves for other tabs; Server path cells: the file tree, the path picker's request, images as object URLs
   editor.js                 CodeMirror setup for the Text tab: search panel, theme, line endings
   sql.js                    SQL reports: AlaSQL over the parsed rows, MIN/MAX for dates, column checks, examples, SQL editor (lazy)
   sqlfiles.js               SQL reports: other server CSV/CSVY files named in a query, downloaded, typed and rewritten to tables (lazy)
@@ -1369,7 +1437,8 @@ src/
     CustomizeCards.vue      Customize cards (Gallery toolbar): title, fields and their order, main content, main image, cover on cards, image-only cards
     MainImage.vue           a card's main image: in the popup's sidebar or as a card's cover or an image-only card; URL or server image, placeholder
     PathPicker.vue          the Server path picker (lazy): the server's tree filtered to a kind, search, Path box (one per line with Allow multiple), Upload…, public links, Connect when not connected
-    HighlandPick.vue        Upload…: Highland's pick page in a frame inside a modal, its postMessage handshake (lazy)
+    HighlandPick.vue        Upload… on a Highland server: its pick page in a frame inside a modal, its postMessage handshake (lazy)
+    UploadDialog.vue        Upload… on any other server: folder tree, New folder, drop or choose files, numbered names, upload (lazy)
     PathPreview.vue         a Server path field in the card popup (lazy): its .md file read, its image, a list with thumbnails for several, or Missing
     FieldDialog.vue         the Field settings dialog: name, types by group in a sidebar, the type's settings, Data ⇄ Formula confirmation
     ChipFields.vue          Chips settings in it: single/multi-select, Allow new values, One color, the options list (palette, rename, drag, delete, add)

@@ -122,6 +122,30 @@ Remove an item when it is fixed; add new ones as they come up.
   Connect…) doesn't keep Tab inside it: the keyboard can reach the page
   behind its backdrop. Esc or a click on the backdrop closes it.
 
+## Local mode (npx csvmax)
+
+- Safari refuses an https page's requests to `http://127.0.0.1` (mixed
+  content), so local mode works in Chrome and Firefox only (after their "reach
+  apps on this device" prompt). Serving the app itself from the CLI would fix
+  it, at the cost of shipping the build in the package.
+- The npm package only works once the app that reads `#local=` is deployed to
+  csvmax.com; publish after that.
+- The token is new each run: a tab left open from an earlier run can't save
+  ("couldn't reach the server", or the token refused once another run has
+  the port). The new run opens a new tab.
+- `GET /` walks the whole folder every time the app lists it (the Open file
+  dialog, the path picker, the check on focus): a very large folder (a home
+  folder) lists slowly.
+- Only `.gitignore` files are read, not `.git/info/exclude` or git's global
+  excludes file.
+- Moving or deleting the last file of a folder leaves the empty folder.
+- The app still says "server" in places (Work on a file from server, Save to
+  server…, not found on the server); the folder's name shows where it names
+  the server (Files on …, Search …, Delete … from …).
+- A `#local=` link opened in a tab that already shows csvmax at the same URL
+  (only the `#` part differs) isn't read until a reload: the browser doesn't
+  load the page again. `npx csvmax` always opens a new tab.
+
 ## Demo mode and links
 
 - The demo's read-only key is in `src/demo.js`, so it is in the repository as
@@ -192,12 +216,17 @@ Remove an item when it is fixed; add new ones as they come up.
   another server or a dead link only shows as "Can't show it" or "Missing"
   once it fails to load. ⌘Z after converting a column puts the paths back but
   leaves the links on in Highland (by design; turn them off there).
-- Upload… shows only when the server answers `GET /?whoami` as Highland
-  does, and frames `<server>/ui/pick/`, which only allows the production
+- On a Highland server (it answers `GET /?whoami`), Upload… frames
+  `<server>/ui/pick/`, which only allows the production
   origins (Highland's list: https://csv-max.web.app and https://csvmax.com) and
   `http://localhost:5173`: a dev server on another port, or a preview
   channel, gets a frame the browser refuses (the modal says the page didn't
-  answer after 20 seconds).
+  answer after 20 seconds). A click on Upload… before `?whoami` has answered
+  opens csvmax's own uploader instead, even on Highland.
+- csvmax's own uploader (any other server) takes files, not folders (a folder
+  dropped is listed as refused), uploads them one at a time, and has no image
+  optimization or thumbnails. It checks names against the list it read when it
+  opened: a file someone else adds meanwhile under the same name is replaced.
 - Customize cards keeps the order of the fields that are shown; hidden ones go
   back to table order, and a column added later isn't on cards until checked.
 - An edit in the popup doesn't re-run filters (as in the table): a card that

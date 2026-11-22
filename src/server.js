@@ -51,8 +51,9 @@ if (read(CONNECTION_KEY)?.demo === true) write(CONNECTION_KEY, null)
 if (readTab()?.demo === true) writeTab(null)
 const tabbed = valid(readTab())
 /**
- * { url, token, demo?, tab? } while connected, else null. demo: the demo (whoami said so when connecting), kept in
- * this page's memory only; tab: an ?open= link's connection, for this browser tab only.
+ * { url, token, demo?, tab?, local? } while connected, else null. demo: the demo (whoami said so when connecting), kept
+ * in this page's memory only; tab: an ?open= link's connection, or local mode's, for this browser tab only; local:
+ * { name, root } of the folder npx csvmax serves (connectLocal).
  */
 export const connection = ref(tabbed ? { ...tabbed, tab: true } : valid(read(CONNECTION_KEY)))
 const same = (a, b) => !!a && !!b && a.url === b.url && a.token === b.token
@@ -69,8 +70,11 @@ const kept = new Map()
 const keptViews = new Map()
 let keptRecent = []
 // Views and recent files of the demo, or of a link's connection (which may be another space at the same URL as the
-// user's own), stay in memory too: the browser's own are left as they are.
-const inMemory = () => demo.value || !!connection.value?.tab
+// user's own), stay in memory too: the browser's own are left as they are. Local mode's are kept, by folder.
+const inMemory = () => demo.value || (!!connection.value?.tab && !connection.value.local)
+// What recent files, views and moves are kept under: the server's URL, or in local mode the folder (its port and
+// token change from run to run, and another folder may get the same port).
+const storeId = () => (connection.value.local ? `local:${connection.value.local.root}` : connection.value.url)
 /** Whether connection is the demo, whoami asked when the flag doesn't say so yet. */
 const isDemo = async (conn = connection.value) => (same(conn, connection.value) && demo.value) || isDemoInfo(await serverInfo(conn))
 
@@ -97,9 +101,10 @@ function use(conn) {
 let keptLink = ''
 export const keepLink = (open) => (keptLink = open)
 export const withLink = (url) => (keptLink ? `${url}${url.includes('?') ? '&' : '?'}open=${keptLink}` : url)
+// The server's name in the app's words (Files on …, Delete … from …): its host, or local mode's folder name.
 export const host = computed(() => {
   try {
-    return connection.value && new URL(connection.value.url).host
+    return connection.value && (connection.value.local?.name ?? new URL(connection.value.url).host)
   } catch {
     return ''
   }
@@ -506,6 +511,14 @@ export async function writeFile(key, text) {
   return (await request(connection.value, key, { method: 'POST', body: text })).json()
 }
 
+/** Upload a file from this computer (a File, any bytes) to key, over one already there; { key, size, uploaded }. */
+export async function uploadFile(key, file) {
+  if (!file.size) throw new ServerError('the server can’t keep an empty file')
+  if (file.size > MAX_BYTES) throw new ServerError('file over 10 MB', 413)
+  listed = null
+  return (await request(connection.value, key, { method: 'POST', body: file })).json()
+}
+
 /**
  * Rename or move a file to key to; with overwrite, over a file already there (without, that is a ServerError with
  * status 409). Its recent entry and kept view follow it, and other tabs of this browser can find it (movedTo).
@@ -529,7 +542,7 @@ const MOVES_KEY = 'csvmax:server-moves'
 const MOVES = 50
 /** What this browser keeps about from goes to to (null: away), and the move is logged. */
 function follow(from, to) {
-  const url = connection.value.url
+  const url = storeId()
   const recent = read(RECENT_KEY) ?? {}
   if (Array.isArray(recent[url]))
     write(RECENT_KEY, { ...recent, [url]: [...new Set(recent[url].map((k) => (k === from ? to : k)))].filter(Boolean) })
@@ -545,7 +558,7 @@ function follow(from, to) {
 
 /** Where key went, when this browser moved it (also in steps): the key it has now in files, or null. */
 export function movedTo(key, files) {
-  const moves = read(MOVES_KEY)?.[connection.value.url]
+  const moves = read(MOVES_KEY)?.[storeId()]
   if (!Array.isArray(moves)) return null
   const seen = new Set()
   while (key && !seen.has(key)) {
@@ -590,6 +603,22 @@ export async function connectLink(url, token) {
   }
   use({ ...conn, demo: isDemoInfo(info), tab: true })
   return connection.value
+}
+
+/**
+ * Local mode: the folder npx csvmax serves on this machine (bin/csvmax.mjs), from the #local= it opened the page with
+ * (Root.vue). Tested as connect does and kept for this browser tab only, as a link's is, but with its recent files and
+ * views kept by folder. Only a loopback URL: a #local= can't connect the page anywhere else.
+ */
+export async function connectLocal(url, token, { name, root }) {
+  if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(String(url))) throw new ServerError('This local link doesn’t point at this computer.')
+  const conn = await check(url, token).catch((e) => {
+    if (!e.message.startsWith('Couldn’t reach')) throw e
+    throw new ServerError(
+      'Couldn’t reach npx csvmax on this computer: it has stopped (run it again), or the browser kept this page from reaching it. Chrome and Firefox ask first: allow this site to reach apps on your device. Safari doesn’t allow it.'
+    )
+  })
+  use({ ...conn, tab: true, local: { name: String(name || 'Folder'), root: String(root || conn.url) } })
 }
 
 /** { url, token } once GET / answers with them; throws a ServerError saying what went wrong. */
@@ -646,17 +675,17 @@ export function keyProblem(key) {
 export const recentFiles = () => {
   if (inMemory()) return keptRecent
   const all = read(RECENT_KEY)
-  return (connection.value && Array.isArray(all?.[connection.value.url]) && all[connection.value.url]) || []
+  return (connection.value && Array.isArray(all?.[storeId()]) && all[storeId()]) || []
 }
 export function addRecent(key) {
   if (inMemory()) return void (keptRecent = [key, ...keptRecent.filter((k) => k !== key)].slice(0, RECENT))
   const all = read(RECENT_KEY) ?? {}
-  const url = connection.value.url
+  const url = storeId()
   all[url] = [key, ...(Array.isArray(all[url]) ? all[url] : []).filter((k) => k !== key)].slice(0, RECENT)
   write(RECENT_KEY, all)
 }
 
-const viewId = (key) => `${connection.value.url}\n${key}`
+const viewId = (key) => `${storeId()}\n${key}`
 export const serverView = (key) => (inMemory() ? keptViews.get(key) : read(VIEWS_KEY)?.[viewId(key)]) ?? null
 export function saveServerView(key, view) {
   if (inMemory()) return void keptViews.set(key, view)

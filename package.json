@@ -1,8 +1,23 @@
 {
   "name": "csvmax",
-  "private": true,
   "version": "0.1.0",
+  "description": "A quick CSV viewer and editor. npx csvmax opens a folder in csvmax as its workspace.",
   "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/csvmax/csvmax.git"
+  },
+  "homepage": "https://csvmax.com",
+  "bin": {
+    "csvmax": "bin/csvmax.mjs"
+  },
+  "files": [
+    "bin"
+  ],
+  "engines": {
+    "node": ">=18.17"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -10,6 +25,10 @@
     "firebase-deploy": "vite build && firebase deploy --only hosting:app --project csv-max"
   },
   "dependencies": {
+    "ignore": "^7.0.16",
+    "js-yaml": "^4.3.2"
+  },
+  "devDependencies": {
     "@codemirror/commands": "^6.11.1",
     "@codemirror/lang-sql": "^6.10.0",
     "@codemirror/language": "^6.13.1",
@@ -18,10 +37,10 @@
     "@codemirror/view": "^6.43.14",
     "@formulajs/formulajs": "^4.6.1",
     "@lezer/highlight": "^1.2.5",
+    "@vitejs/plugin-vue": "^5.2.1",
     "alasql": "4.10.0",
     "comark": "^0.8.1",
     "jexl": "^2.3.0",
-    "js-yaml": "^4.3.2",
     "katex": "^0.18.10",
     "lucide-static": "^1.72.0",
     "marked": "^18.1.2",
@@ -29,10 +48,7 @@
     "pele": "^1.13.0",
     "shiki": "^4.6.0",
     "tabulator-tables": "^6.6.1",
+    "vite": "^6.0.7",
     "vue": "^3.5.13"
-  },
-  "devDependencies": {
-    "@vitejs/plugin-vue": "^5.2.1",
-    "vite": "^6.0.7"
   }
 }
