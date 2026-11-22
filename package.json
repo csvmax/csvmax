@@ -1,6 +1,6 @@
 {
   "name": "csvmax",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "A quick CSV viewer and editor. npx csvmax opens a folder in csvmax as its workspace.",
   "type": "module",
   "license": "MIT",

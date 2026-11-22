@@ -91,10 +91,48 @@ function use(conn) {
   keptRecent = []
   keptLink = ''
   connection.value = conn
+  stopped.value = false
   demo.value = conn?.demo === true
   writeTab(conn?.tab && !conn.demo ? conn : null)
   if (conn ? !conn.tab && !conn.demo : wasOwn) write(CONNECTION_KEY, conn)
 }
+
+// --- Local mode: is npx csvmax still running? -------------------------------------------------------------------------
+// The folder's server ends with npx csvmax (Ctrl+C, a closed terminal), and with it every save. While the tab shows,
+// it is asked every few seconds (GET /?ping, which the CLI answers without reading the folder), and every request's
+// answer says so too: stopped is true while it can't be reached or refuses the key (a new run on the same port has its
+// own), false again once it answers. A new run has a new key, so this tab only comes back from a pause (a laptop
+// asleep), not from a restart: the new run opens its own tab.
+export const STOPPED = 'npx csvmax stopped'
+export const stopped = ref(false)
+const PING = 4000
+function heard(conn, ok) {
+  if (conn.local && same(conn, connection.value)) stopped.value = !ok
+}
+// A frozen npx csvmax (Ctrl+Z, a stuck machine) still has its port open: the request hangs rather than fails, so one
+// unanswered for PING_WAIT counts as stopped. One ping at a time.
+const PING_WAIT = 3000
+let pinging = false
+async function ping() {
+  const conn = connection.value
+  if (pinging || !conn?.local || document.visibilityState !== 'visible') return
+  pinging = true
+  try {
+    const res = await fetch(`${conn.url}/?ping`, {
+      cache: 'no-store',
+      headers: { Authorization: `Bearer ${conn.token}` },
+      signal: AbortSignal.timeout(PING_WAIT),
+    })
+    heard(conn, res.ok)
+  } catch {
+    heard(conn, false)
+  } finally {
+    pinging = false
+  }
+}
+setInterval(ping, PING)
+document.addEventListener('visibilitychange', ping)
+addEventListener('focus', ping)
 
 // The ?open= link the page came from, kept in the address bar unless the link said strip (Root.vue): every page URL
 // keeps it (withLink), so a reload opens the link again, afresh. Dropped with another connection.
@@ -168,11 +206,16 @@ async function request(conn, key, { json, query = '', ...init } = {}) {
       headers: { Authorization: `Bearer ${conn.token}`, ...(json ? { 'Content-Type': 'application/json' } : {}) },
     })
   } catch {
+    // A local folder is on this computer: offline or not, it is unreachable only once npx csvmax has stopped.
+    if (conn.local) throw (heard(conn, false), new ServerError(STOPPED))
     if (!navigator.onLine) throw new ServerError('offline')
     const page = location.protocol === 'https:'
     const plain = /^http:\/\/(?!localhost[:/]|127\.0\.0\.1[:/]|\[::1\])/.test(`${conn.url}/`)
     throw new ServerError(page && plain ? 'the browser blocks http:// servers from an https page' : UNREACHABLE)
   }
+  // A 401 from a local folder's port: npx csvmax stopped, and another run (with another key) has the port now.
+  heard(conn, res.status !== 401)
+  if (conn.local && res.status === 401) throw new ServerError(STOPPED, 401)
   if (res.ok) return res
   let reason = ''
   try {

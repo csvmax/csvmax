@@ -128,9 +128,11 @@ Remove an item when it is fixed; add new ones as they come up.
   content), so local mode works in Chrome and Firefox only (after their "reach
   apps on this device" prompt). Serving the app itself from the CLI would fix
   it, at the cost of shipping the build in the package.
-- The token is new each run: a tab left open from an earlier run can't save
-  ("couldn't reach the server", or the token refused once another run has
-  the port). The new run opens a new tab.
+- The token is new each run: a tab left open from an earlier run says
+  "npx csvmax stopped" for good and can't save; the new run opens a new tab.
+  Edits waiting in the old tab have to be downloaded and copied over by hand.
+- The heartbeat (`GET /?ping` every 4 s) runs only while the tab is shown, so a
+  hidden tab learns the server stopped when it is shown again.
 - `GET /` walks the whole folder every time the app lists it (the Open file
   dialog, the path picker, the check on focus): a very large folder (a home
   folder) lists slowly.

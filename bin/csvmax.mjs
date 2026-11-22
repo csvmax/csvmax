@@ -207,6 +207,8 @@ async function handle(req, res, url) {
 
   if (!key) {
     if (req.method !== 'GET') throw new Refused(405, 'Method not allowed')
+    // The page's heartbeat (server.js ping): only that this run is up, without walking the folder.
+    if (url.searchParams.has('ping')) return [200, { ok: true }]
     const files = await list()
     if (!url.searchParams.has('bases')) return [200, { count: files.length, files }]
     const bases = []

@@ -68,7 +68,9 @@ csvmax.com is an https page, and the folder is served over
   browser, and only requests addressed to `127.0.0.1` or `localhost` are
   answered.
 
-The link works only while `npx csvmax` runs. Run it again for a new one.
+The link works only while `npx csvmax` runs. Stop it and the page says so
+within a few seconds ("npx csvmax stopped"): edits aren't saved from then on,
+so download anything unsaved, then run it again for a new tab.
 
 ## Requirements
 

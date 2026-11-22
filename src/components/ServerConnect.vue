@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
-import { connection, host, connect, connectNext, homePath, demo } from '../server.js'
+import { connection, host, connect, connectNext, homePath, demo, stopped } from '../server.js'
 
 const emit = defineEmits(['disconnect'])
 
@@ -70,14 +70,14 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
   <div ref="root" class="connect" @keydown.esc="close(true)">
     <button
       class="trigger"
-      :class="{ on: open && !centered, connected: mine }"
+      :class="{ on: open && !centered, connected: mine && !stopped, stopped: mine?.local && stopped }"
       aria-haspopup="dialog"
       :aria-expanded="open && !centered"
-      :title="mine ? `Connected to ${mine.local?.root ?? mine.url}` : 'Open and save files on your own server'"
+      :title="mine?.local && stopped ? `npx csvmax stopped: ${mine.local.root} isn’t connected` : mine ? `Connected to ${mine.local?.root ?? mine.url}` : 'Open and save files on your own server'"
       @click="toggle"
     >
       <span class="led" />
-      <template v-if="mine">{{ host }}</template>
+      <template v-if="mine">{{ host }}<span v-if="mine.local && stopped" class="state"> · stopped</span></template>
       <template v-else>Connect to your server</template>
     </button>
     <div v-if="open && centered" class="backdrop" @pointerdown="close(true)" />
@@ -92,6 +92,10 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
       <template v-if="mine?.local">
         <p class="title">Local folder</p>
         <p class="url mono">{{ mine.local.root }}</p>
+        <p v-if="stopped" class="error" role="alert">
+          <span class="dot" />npx csvmax stopped, so nothing here is saved to the folder. To keep unsaved changes, download the
+          file first. Then run npx csvmax again: it opens a new tab.
+        </p>
         <p class="note">Served by npx csvmax at {{ mine.url }}. Files opened from it save back to the folder as you edit.</p>
         <p class="note">For this tab only, while npx csvmax runs.</p>
         <div class="actions">
@@ -154,6 +158,8 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
 .trigger:hover, .trigger.on { background: var(--hover); }
 .led { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--muted); }
 .connected .led { border: none; background: #2f9e44; box-shadow: 0 0 0 2px color-mix(in srgb, #2f9e44 25%, transparent); }
+.stopped { color: var(--red); font-weight: 600; }
+.stopped .led { border: none; background: var(--red); box-shadow: 0 0 0 2px color-mix(in srgb, var(--red) 25%, transparent); }
 .panel {
   position: absolute;
   right: 0;

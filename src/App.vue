@@ -1004,9 +1004,13 @@ function addCellFilters(list) {
 let saving = null
 
 const openLabel = computed(() => (server.connection.value ? 'Open file…' : 'Open local file…'))
-const saveLabel = computed(
-  () =>
-    ({ new: 'New · saves with the first edit', saved: server.demo.value ? 'Demo · kept in this tab' : 'Saved', saving: 'Saving…' })[saveState.value] ??
+const saveLabel = computed(() =>
+  // Local mode's folder server gone: said whether or not there is anything to save yet.
+  server.stopped.value
+    ? ['saved', 'new'].includes(saveState.value)
+      ? `${server.STOPPED}: edits won’t be saved`
+      : `Not saved: ${server.STOPPED}`
+    : ({ new: 'New · saves with the first edit', saved: server.demo.value ? 'Demo · kept in this tab' : 'Saved', saving: 'Saving…' })[saveState.value] ??
     `Not saved: ${saveError.value}`
 )
 
@@ -1497,6 +1501,8 @@ const onFocus = () => checkServer()
 // A base's table shown again may have changed on the server while another one showed (the page kept the focus).
 if (inBase) watch(() => props.active, (on) => on && checkServer())
 const onOnline = () => saveState.value === 'error' && !conflict.value && !gone.value && saveNow()
+// Local mode's folder server answering again (after a pause): edits that couldn't be saved go now.
+watch(server.stopped, (s) => s || onOnline())
 const onBeforeUnload = (e) => {
   if (serverKey.value && (saveState.value === 'saving' || saveState.value === 'error')) e.preventDefault()
 }
@@ -2041,7 +2047,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
         >
           {{ serverKey }}
         </button>
-        <span class="save" :class="saveState" role="status" :title="saveState === 'error' ? saveLabel : undefined">
+        <span class="save" :class="server.stopped.value ? 'error' : saveState" role="status" :title="saveState === 'error' || server.stopped.value ? saveLabel : undefined">
           <span class="mark" />{{ saveLabel }}
         </span>
       </template>

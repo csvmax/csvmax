@@ -1134,6 +1134,17 @@ change from run to run). The connection button shows the folder's name, and
 its panel the folder's path and Disconnect. The link works while
 `npx csvmax` runs; run it again for a new one.
 
+**When `npx csvmax` stops** (Ctrl+C, a closed terminal), the tab notices
+within a few seconds: while it is shown it asks the folder's server
+`GET /?ping` every 4 seconds (answered without reading the folder), and a
+request that fails, isn't answered within 3 seconds (a paused process keeps its
+port open) or gets a 401 (another run, with its own token, has the port) counts
+as stopped. The status bar then says "npx csvmax stopped: edits won't be saved"
+(or "Not saved: npx csvmax stopped" with edits waiting), and the connection
+button turns red, "<folder> · stopped", its panel saying to download unsaved
+changes before running it again. Once the same run answers again (it was only
+paused, such as a laptop asleep), the waiting edits are saved.
+
 - **What is in the workspace**: every file under the folder except hidden ones
   (a name starting with a dot, in any folder of its path), `node_modules`, and
   what the folder's `.gitignore` files (at any depth, as git reads them)
