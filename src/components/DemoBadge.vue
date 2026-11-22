@@ -25,7 +25,9 @@ button {
 }
 .about { background: transparent; color: var(--link); }
 .about:hover { text-decoration: underline; }
-/* Ink on the page's color: black on light, the dark theme's light ink on dark. */
+/* Ink on the page's color: black on light. */
 .exit { border-color: var(--ink); background: var(--ink); color: var(--ink-inv); font-weight: 600; }
 .exit:hover { opacity: 0.85; }
+/* Dark theme: dark blue, so it still stands out. */
+[data-theme='dark'] .exit { border-color: #1f49a6; background: #1f49a6; color: #fff; }
 </style>
