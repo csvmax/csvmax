@@ -1160,8 +1160,11 @@ its panel the folder's path and Disconnect. The link works while
 
 The npm package is this repository with `files: ["bin"]`: its dependencies are
 the CLI's (`ignore` for `.gitignore`, `js-yaml` for `?bases`), and the app's
-libraries are dev dependencies, which the build bundles. Publish with
-`npm publish` once the app that reads `#local=` is deployed.
+libraries are dev dependencies, which the build bundles. Its README on npm is
+`npm/README.md`: `prepack` puts it in place of this one while npm packs (this
+one waits as `.repo-readme.md`), and `postpack` puts this one back. Publish with
+`npm publish` (bump `version` first); the app that reads `#local=` has to be
+deployed already.
 
 ## Demo mode and links
 
@@ -1401,6 +1404,7 @@ load after the rename (the script in `index.html`).
 index.html                  pre-paint theme script (and the one-time csvhaus:* → csvmax:* key move), icons, manifest
 public/favicon/             the app's icons (the penguin) and site.webmanifest
 public/icons/               the CSV and CSVY file icons (file-csv.svg, file-csvy.svg)
+npm/README.md               the npm package's README (swapped in by prepack)
 bin/csvmax.mjs              npx csvmax: local mode's file server for a folder, which opens csvmax connected to it (the npm package)
 scripts/mock-server.mjs     a local file server for trying Connect to your server (not part of the build)
 src/

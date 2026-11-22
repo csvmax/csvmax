@@ -1,6 +1,6 @@
 {
   "name": "csvmax",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A quick CSV viewer and editor. npx csvmax opens a folder in csvmax as its workspace.",
   "type": "module",
   "license": "MIT",
@@ -22,7 +22,9 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "firebase-deploy": "vite build && firebase deploy --only hosting:app --project csv-max"
+    "firebase-deploy": "vite build && firebase deploy --only hosting:app --project csv-max",
+    "prepack": "mv README.md .repo-readme.md && cp npm/README.md README.md",
+    "postpack": "mv .repo-readme.md README.md"
   },
   "dependencies": {
     "ignore": "^7.0.16",
