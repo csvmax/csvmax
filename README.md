@@ -117,7 +117,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   already there.
 - **Card popup**: click a card to see every field, larger; ← and → go to the
   previous and next card, Esc closes. Click a value to edit it with the
-  table's own editors (date and time pickers, chips with their dictionary,
+  table's own editors (date and time pickers, chips with their options,
   Markdown and URLs as their text; formula columns only show); edits change
   the CSV, undo with ⌘Z, and the table, summaries and formulas follow. With a
   main content column, the popup reads like a document: that column rendered
@@ -231,8 +231,8 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   asks to add rows (declining leaves the extra cells out). One copied value
   pasted onto several selected cells fills them all. Pasted text is read as
   typed text is: a Number or Date column's in its format (text it can't read
-  is kept and flagged), a chips dictionary's in its spelling, and a value
-  outside a closed dictionary is skipped. ⌘X cuts (copy, then clear), and
+  is kept and flagged), a chips option in its spelling, and a value that
+  isn't an option is skipped when the column doesn't allow new values. ⌘X cuts (copy, then clear), and
   Delete or Backspace (the Mac's delete key) clears, whole columns selected by
   their headers too; while a cell is edited they delete text. Each paste,
   fill, cut or clear is one ⌘Z, with the rows and columns it added, and the
@@ -392,42 +392,59 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   row's (an edit in the Text tab), is shaded red, and new rows go on from the
   largest whole number. Filters, sorting, summaries, formulas and SQL see the
   cells as numbers; it is saved as `type: autonumber`.
-- **Chips** show a column's values as colored tags. Common words get the
-  color you'd expect, whatever
-  their case: yes, true, done, approved in green; no, false, failed, blocked in
-  red; critical → high → medium → low from red through orange and amber to
-  gray-blue; todo / open in blue, in progress / review in purple, pending / on
-  hold in orange, closed / archived in gray; hot, warm, cold, cool; n/a,
-  unknown, none in gray. Other values get a color of their own. The settings
-  switch between single and multi-select (a comma-separated list, "frontend,
-  auth", is one chip per item; in Medium and Tall rows a cell's chips wrap onto
-  as many lines as the row shows) and have **Allow new values**:
-  - On (the default), any value can be typed or pasted and nothing about the
-    values cells hold is saved: the settings list "Values in this column" with
-    their counts, worked out live, and an "Extra values" box for values no cell
-    uses yet. The cell picker offers the column's values, most used first, then
-    the extras. Only the extras are saved; one a cell starts using (whatever
-    its case) is dropped on the next save.
-  - Off, the column has a dictionary, edited one value per line (it starts
-    from the column's values and the extras), and cells holding other values
-    are shaded red, with a tooltip saying which. Taking values out of the
-    dictionary that cells use asks first ("Remove “Maybe” and “Later” from 14
-    cells?"): single-select cells holding one become empty, multi-select cells
-    lose just that item. Swapping one value for another on the same line
-    offers to rename it in the cells instead ("Rename “Mabye” to “Maybe” in 3
-    cells?"). Either is one step ⌘Z undoes, cells and settings together.
-    Turning Allow new values back on keeps the dictionary's unused values as
-    extras.
+- **Chips** show a column's values as colored tags. Each Chips column has an
+  ordered list of **options**, each a name and a color, kept with the column's
+  settings; cells hold the names as plain text. An option keeps its color
+  until you change it, so adding a value never recolors the others. Field
+  settings lists the options as Airtable does: a swatch per option opens the
+  palette (blue, cyan, teal, green, lime, yellow, orange, red, pink, purple,
+  indigo, gray; light chips in either theme), the name is edited in place, the
+  grip drags it elsewhere in the list (the cell editor lists them in that
+  order), × deletes it, and **+ Add option** (or Enter in a name) adds one. A
+  new option gets the next color in palette order that is used least, red and
+  green left out so an arbitrary value never looks like yes/no; once all are
+  used they come round again. Common words get the color you'd expect as they
+  become options (added, typed, pasted, or moved over from an older file),
+  whatever their case: yes, true, done, approved in green; no, false, failed,
+  blocked in red; critical → high → medium → low from red through orange and
+  amber to gray-blue; todo / open in blue, in progress / review in purple,
+  pending / on hold in orange, closed / archived in gray; hot, warm, cold,
+  cool; n/a, unknown, none in gray. After that they can be recolored like any
+  option. The settings switch between single and multi-select (a
+  comma-separated list, "frontend, auth", is one chip per item; in Medium and
+  Tall rows a cell's chips wrap onto as many lines as the row shows) and have
+  **Allow new values**:
+  - On (the default), a value typed or pasted into a cell that isn't an option
+    joins the list at the end with the next color, and keeps it from then on.
+    Turning it on adds the values cells already hold, in the colors they show.
+  - Off, only the options can be picked, and cells holding other values are
+    shaded red, with a tooltip saying which (they keep a color of their own
+    meanwhile). **Add values from cells** adds them to the list.
+
+  Deleting an option that cells use asks first ("Remove “Maybe” from 14
+  cells?"): single-select cells holding it become empty, multi-select cells
+  lose just that item. Renaming one cells use asks whether to rename it in the
+  cells too ("Rename in cells") or leave them ("Keep cells": the old name is
+  then a value that isn't an option). Either way the settings and the cells
+  are one step ⌘Z undoes; so are a recolor, a reorder and an add.
+  A column saved before options (`extra` or `dictionary` in its entry) gets
+  its options when it is first opened, each in the color it showed until
+  then, so nothing changes on screen; the next save writes `options`.
+  A value written into a file outside csvmax (another app, a text editor)
+  that isn't an option yet shows the color it would get until csvmax next
+  saves the file and adds it.
 
   **One color for every chip** (off by default) paints all of the column's
-  chips one gray-blue instead of a color per value, in cells, cards, the
-  popups and the editor's list; it is saved as `oneColor: true`.
+  chips one gray-blue instead of their options' colors, in cells, cards, the
+  popups, the editor's list and Copy as SVG; the options keep their colors for
+  when it is off again. It is saved as `oneColor: true`.
   Editing a Chips cell (double-click, Enter or typing on it, in the table, the
   row popup or a Gallery card) keeps its chips showing and opens a list under
   it: a filter box (a key typed on the cell starts it), then a blank row that
-  clears the cell, the column's values with their counts and a check on the
-  ones the cell holds, and, with new values allowed, an "Add option" row when
-  the typed text matches no value exactly. Single select saves and closes on
+  clears the cell, the column's options in their order with their counts and
+  a check on the ones the cell holds, and, with new values allowed, an "Add
+  option" row (showing the color it will get) when the typed text matches no
+  option exactly. Single select saves and closes on
   the first pick (Enter or a click); Esc or a click outside leaves the cell as
   it was. Multi-select checks and unchecks, staying open, and saves when it
   closes: Esc, a click outside or Tab mean done. Up and Down move through the
@@ -539,7 +556,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   column shows its results that way and sorts by their values. Results update
   as the data changes and can't be edited by hand. A formula that can't be
   worked out shows an error code in the cell (`#VALUE!`, `#DIV/0!`, `#NAME?`
-  for an unknown column), shaded red like a value outside a chip dictionary,
+  for an unknown column), shaded red like a chip that isn't one of its column's options,
   and the tooltip says what went wrong. Sort (numbers as numbers), filter,
   hide, move and freeze a formula column like any other; double-click its
   header (marked Σ) to edit or rename it. When some of its cells are errors,
@@ -588,7 +605,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   duplicate rows…", which compares every file column (hidden ones too) and says
   how many rows it will remove, keeping the first of each. Each action goes
   through all rows, including ones a filter hides, rewrites the file itself, and
-  is a single step that ⌘Z undoes. Afterwards typed columns, chip dictionaries
+  is a single step that ⌘Z undoes. Afterwards typed columns, chips columns' options
   and formulas check the new text, so a trim or replace that fixes a red cell
   clears it. Formula columns have no Clean up menu: they aren't in the file.
 - **Summary row** under the table, as in Airtable: click a column's cell there
@@ -872,13 +889,22 @@ pairs) and a `types:` map in CSVY, for example:
 types:
   Price: {type: currency, symbol: $, position: before, decimals: 2, thousands: ',', decimal: ., showDecimals: 0}
   Notes: {type: longtext}
-  Status: {type: chips, multi: false, open: true, extra: [archived], oneColor: true}
+  Status: {type: chips, multi: false, open: true, oneColor: true, options: [{name: Done, color: green}, {name: Archived, color: gray}]}
   Notes: {type: serverpath, pick: markdown}
-  Tags: {type: chips, multi: true, open: false, dictionary: [auth, backend, frontend]}
+  Tags: {type: chips, multi: true, open: false, options: [{name: auth, color: pink}, {name: backend, color: teal}]}
   Total: {type: formula, formula: Price * Qty, format: null, after: Price}
 ```
 
-Text columns have no entry.
+Text columns have no entry. A Chips column's `options` are in the editor's
+order, each `{name, color}`; `open` is Allow new values. A color is one of
+`blue`, `cyan`, `teal`, `green`, `lime`, `yellow`, `orange`, `red`, `pink`,
+`purple`, `indigo`, `gray`, or a common word's own shade (`tangerine`,
+`amber`, `aqua`, `azure`, `violet`, `slate`), which options moved over from
+older files and common words keep. An option written as its name alone
+(`options: [Done, Later]`), or with a color csvmax doesn't know, gets one as a
+new option would. Entries saved before options (`open: true, extra: […]` or
+`open: false, dictionary: […]`) are still read, and written as `options` on
+the next save.
 
 ## Bases
 
@@ -1316,7 +1342,7 @@ src/
   base-icons.js             base icons (44 suggested Lucide SVGs, the full set lazily), color palettes, dark colors, favicon (lazy)
   csv.js                    parse and serialize (Papa Parse), delimiter names
   filter.js                 column filter conditions and how they combine
-  chips.js                  chip colors for common words, multi-select lists
+  chips.js                  chip options' colors and palette, common words' colors, the colors older columns showed, multi-select lists
   types.js                  field types and their groups, a column's type entry: read, write, check, convert and suggest cell text in a column's format
   icons.js                  inline SVG icons, the field type icons among them (Lucide, ISC)
   links.js                  URL and email cells: what links where, email check
@@ -1346,7 +1372,7 @@ src/
     HighlandPick.vue        Upload…: Highland's pick page in a frame inside a modal, its postMessage handshake (lazy)
     PathPreview.vue         a Server path field in the card popup (lazy): its .md file read, its image, a list with thumbnails for several, or Missing
     FieldDialog.vue         the Field settings dialog: name, types by group in a sidebar, the type's settings, Data ⇄ Formula confirmation
-    ChipFields.vue          Chips settings in it: single/multi-select, Allow new values, column values with counts, extras or dictionary
+    ChipFields.vue          Chips settings in it: single/multi-select, Allow new values, One color, the options list (palette, rename, drag, delete, add)
     SuggestionsDialog.vue   the Review suggestions dialog: suggested types per column, apply or dismiss
     FormatFields.vue        the type sidebar with icons, and a type's format settings with an example
     FormulaFields.vue       Formula settings in it: formula, hint, examples, preview with error count, result format

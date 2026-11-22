@@ -24,7 +24,7 @@ const ComarkReader = shallowRef(Reader)
 
 // A gallery card opened: every field of its row, each as the grid shows it and
 // edited with the grid's editors (CsvTable's gallery API): typed fields with
-// their pickers, chips with their dictionary, Markdown, URLs and text as their
+// their pickers, chips with their options, Markdown, URLs and text as their
 // source in a text box; formula columns only show. A click on a value edits
 // it. ← and → go to the previous and next card, Esc closes. With a Markdown
 // or Long text column as the main content, it reads like a document: that column rendered

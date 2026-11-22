@@ -53,7 +53,7 @@ import { formulaPrompt, samplesOf } from '../prompts.js'
 import * as summary from '../summary.js'
 import { tableToSvg } from '../svg.js'
 import { compile, isActive } from '../filter.js'
-import { ONE_COLOR, chipParts, joinParts, looksMulti, wordColor, linkValues, joinLinks } from '../chips.js'
+import { ONE_COLOR, COLORS, chipParts, joinParts, looksMulti, wordColor, linkValues, joinLinks, chipKey, colorOf, nextColor, withValues, legacyOptions, offListColors } from '../chips.js'
 import * as types from '../types.js'
 import * as cleanup from '../cleanup.js'
 import { typedField, mountPopup, noFill } from '../pickers.js'
@@ -110,14 +110,8 @@ const TIP_LIMIT = 2000
 const RICH_TIP_LIMIT = 20000
 // Options a chip editor lists before asking for more letters.
 const SUGGEST_LIMIT = 200
-// Chip colors: common words have their own (see chips.js); other values get
-// one of these hues, picked from a hash of the value so it rarely changes; see
-// chipColors. Red (330–20°) and green (95–165°) are left out, so an arbitrary
-// value never looks like yes/no or pass/fail.
-const HUES = [30, 55, 80, 175, 200, 225, 250, 275, 300]
-const CHIP_HUES = HUES.length
 // A chips column's settings until the user saves some: one value per cell, any value allowed.
-const CHIP_DEFAULTS = { type: 'chips', multi: false, open: true, extra: [] }
+const CHIP_DEFAULTS = { type: 'chips', multi: false, open: true, options: [] }
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 // Rows past this are left out of Copy as SVG: a picture of more is too big to paste anywhere.
 const SVG_ROWS = 1000
@@ -166,7 +160,7 @@ let titles = new Map()
 // edited and the table rebuilt; App clears them when another file is opened.
 const hidden = new Set()
 // Name → field type entry, { type, ...settings } (types.js columnType), of each file column that isn't
-// Text: Long text, Markdown, URL, Email, Chips ({ multi, open, extra | dictionary }) or a value type
+// Text: Long text, Markdown, URL, Email, Chips ({ multi, open, options }) or a value type
 // (Number, Currency… with its format). Kept the same way. A formula column's type is its def (formulaDefs).
 const kinds = new Map()
 // Name → width at 100% zoom, for columns the user sized. Kept the same way.
@@ -186,7 +180,7 @@ let frozenTo = null
 let sortBy = null
 // Fields in order as last reported, so a move can tell where its column came from.
 let order = []
-// Field → (value → color) for chips columns; worked out when first needed
+// Field → { options, colors } for chips columns (see shownOptions); worked out when first needed
 // and dropped whenever the data changes.
 const chipColorCache = new Map()
 let nextField = 0
@@ -303,7 +297,7 @@ const linked = () => !!props.links?.linksOf().length
 const FIRST_STAYS = 'The first column names this table’s rows for its links, so it stays first'
 /** Columns whose cells csvmax writes and nobody edits: formula results and Auto-numbers. */
 const isFixed = (field) => isFormula(field) || isAuto(field) || (isLink(field) && !pairOf(field))
-/** A chips column's settings, { multi, open, extra } or { multi, open: false, dictionary }, with oneColor when on. */
+/** A chips column's settings, { multi, open, options } with oneColor when on (or, until it opens, as saved before options). */
 const settingsOf = (field) => (isChips(field) ? kinds.get(titles.get(field)) : CHIP_DEFAULTS)
 
 // --- Cells ---------------------------------------------------------------
@@ -390,7 +384,7 @@ function chipField(field, { value, anchor = null, bounds = null, query = '', lin
   const parse = (text) => (link ? linkValues(text) : chipParts(text, multi))
   const join = (list) => (link ? joinLinks(list) : multi ? joinParts(list) : list[0] ?? '')
   const chip = (v) => (link ? linkChip(v, null) : chipNode(v, chipColor(table, field, v)))
-  // The cell's values. A multi-select cell's values no option has (outside the dictionary) are listed to uncheck.
+  // The cell's values. A multi-select cell's values no option has (new values not allowed) are listed to uncheck.
   let current = parse(start)
   const has = (list, v) => list.some((x) => chipKey(x) === chipKey(v))
   if (multi) for (const v of current) if (!has(options.map(([o]) => o), v)) options.push([v, 0])
@@ -698,58 +692,60 @@ function columnValues(t, field, multi = false) {
 }
 
 /**
- * What a chip editor offers, as [value, count]: with new values allowed, the column's values, most used
- * first, then its extra values no cell uses yet; else its dictionary, in its order.
+ * What a chip editor offers, as [value, count]: the column's options in their order, then (until they join it)
+ * values cells hold that aren't options yet.
  */
 function chipOptions(t, field) {
-  const { multi, open, dictionary, extra } = settingsOf(field)
-  const used = columnValues(t, field, multi)
-  if (!open) {
-    const counts = new Map(used)
-    return dictionary.map((v) => [v, counts.get(v) ?? 0])
-  }
-  const known = new Set(used.map(([v]) => chipKey(v)))
-  return [...used.sort((a, b) => b[1] - a[1]), ...extra.filter((v) => !known.has(chipKey(v))).map((v) => [v, 0])]
+  const counts = new Map()
+  for (const [v, n] of columnValues(t, field, settingsOf(field).multi)) counts.set(chipKey(v), (counts.get(chipKey(v)) ?? 0) + n)
+  return shownOptions(t, field).options.map((o) => [o.name, counts.get(chipKey(o.name)) ?? 0])
 }
 
-function hashColor(value) {
-  let h = 0
-  for (let i = 0; i < value.length; i++) h = (Math.imul(h, 31) + value.charCodeAt(i)) | 0
-  return (h >>> 0) % CHIP_HUES
+/** Each distinct value cells hold in a column, in file order (a multi-select one's parts in their order). */
+function cellValues(t, field, multi) {
+  const out = []
+  for (const row of t.rowManager.rows) out.push(...chipParts(String(row.data[field] ?? ''), multi))
+  return out
 }
 
-const hue = (i) => ({ hue: HUES[i], sat: 1 })
+/** A chips column's saved options; for one saved before it had any, as legacyOptions works them out from its cells. */
+function savedOptions(t, field) {
+  const s = settingsOf(field)
+  return s.options ?? legacyOptions(s, columnValues(t, field, s.multi))
+}
 
 /**
- * Color for each value in a column, as { hue, sat }. Common words have their
- * own (chips.js). For the rest, hashing alone often gives two of a handful of
- * values the same color, so a value whose color is taken moves on to a free
- * one: a column's first CHIP_HUES values all differ, and a new value recolors
- * at most the ones it collides with. Dictionary values go first, so their
- * colors don't depend on what the cells hold.
+ * A chips column's options as they show now, { options, colors (chipKey → color name) }: its saved options (worked out
+ * from its old settings for a column saved before it had any, legacyOptions); with new values allowed, then the values
+ * cells hold that aren't options yet, in file order, each with the color it gets when it joins them (syncOptions).
  */
-function chipColors(t, field) {
-  let colors = chipColorCache.get(field)
-  if (colors) return colors
-  colors = new Map()
-  const used = new Set()
-  const { multi, dictionary, extra } = settingsOf(field)
-  const values = [...(dictionary ?? extra ?? []), ...columnValues(t, field, multi).map(([v]) => v)]
-  for (const value of values) {
-    if (colors.has(value) || wordColor(value)) continue
-    let i = hashColor(value)
-    // Steps of 4 visit every hue, landing far round the wheel rather than on a look-alike neighbor.
-    if (used.size < CHIP_HUES) while (used.has(i)) i = (i + 4) % CHIP_HUES
-    used.add(i)
-    colors.set(value, hue(i))
+function shownOptions(t, field) {
+  let shown = chipColorCache.get(field)
+  if (shown) return shown
+  const s = settingsOf(field)
+  const saved = savedOptions(t, field)
+  const options = s.open ? withValues(saved, cellValues(t, field, s.multi)) : saved
+  const colors = new Map(options.map((o) => [chipKey(o.name), o.color]))
+  // Without new values, values that aren't options don't join them: they keep the color they always had.
+  if (!s.open) {
+    const off = columnValues(t, field, s.multi).map(([v]) => v).filter((v) => !colors.has(chipKey(v)))
+    for (const [v, c] of offListColors(options, off)) colors.set(chipKey(v), c)
   }
-  chipColorCache.set(field, colors)
-  return colors
+  shown = { options, colors }
+  chipColorCache.set(field, shown)
+  return shown
 }
 
-/** The color a value gets in a column: with One color on, every value the same. */
-const chipColor = (t, field, value) =>
-  settingsOf(field).oneColor ? ONE_COLOR : wordColor(value) ?? chipColors(t, field).get(value) ?? hue(hashColor(value))
+/**
+ * The color a value gets in a column, as { hue, sat }: its option's, or, for one that isn't an option yet, the one it
+ * would get as one. With One color on, every value the same. Every chip in csvmax (cells, cards, popups, the editor's
+ * list, Copy as SVG) is painted by this.
+ */
+function chipColor(t, field, value) {
+  if (settingsOf(field).oneColor) return ONE_COLOR
+  const shown = shownOptions(t, field)
+  return colorOf(shown.colors.get(chipKey(value)) ?? wordColor(value) ?? nextColor(shown.options))
+}
 
 /** A value as a colored chip; with remove, a × that calls remove(value). Built as text: CSV is untrusted. */
 function chipNode(value, color, remove = null) {
@@ -856,7 +852,7 @@ function recolorChips() {
 // (light red, table.css), the tooltip leads with the message, and Copy as SVG
 // shades it too. A new check is one more line in cellProblem.
 
-const notInDictionary = (parts) => `Not in dictionary: ${parts.join(', ')}`
+const notAnOption = (parts) => `Not an option: ${parts.join(', ')}`
 const NOT_A_LINK = 'Not a link: expected a web address or an email'
 const NOT_AN_EMAIL = 'Not an email address'
 
@@ -870,12 +866,12 @@ function cellProblem(field, value) {
   if (value && isUrl(field)) return linkOf(value) ? '' : NOT_A_LINK
   if (value && isEmail(field)) return isEmailText(value) ? '' : NOT_AN_EMAIL
   if (!value || !isChips(field)) return ''
-  const { multi, dictionary, open } = settingsOf(field)
-  if (open) return ''
+  const s = settingsOf(field)
+  if (s.open) return ''
   // As the editor matches typed text: ignoring case and surrounding spaces.
-  const known = new Set(dictionary.map((v) => v.trim().toLowerCase()))
-  const bad = chipParts(value, multi).filter((part) => !known.has(part.trim().toLowerCase()))
-  return bad.length ? notInDictionary(bad) : ''
+  const known = new Set((s.options ?? s.dictionary).map((o) => chipKey(o.name ?? o)))
+  const bad = chipParts(value, s.multi).filter((part) => !known.has(chipKey(part)))
+  return bad.length ? notAnOption(bad) : ''
 }
 
 /**
@@ -2145,10 +2141,10 @@ function visibilityChanged() {
 
 // --- Chips -----------------------------------------------------------------
 //
-// A Chips column shows its values as colored tags. With "Allow new values" on (open) nothing about the
-// values cells hold is kept: only extra values no cell uses yet, for the picker; an extra a cell starts
-// using is dropped from the view (pruneExtras). Off, its dictionary is the whole list, and cells outside
-// it are flagged.
+// A Chips column shows its values as colored tags, from its ordered list of options ({ name, color }, types.js
+// columnType). Each option keeps its color until the user changes it in Field settings. With "Allow new values"
+// on (open), a value cells hold that isn't an option yet joins the list at the end with the next color
+// (syncOptions); off, cells holding other values are flagged.
 
 /** Draw a column again after its chips or settings changed, and keep the view. */
 function chipsChanged(col) {
@@ -2165,56 +2161,74 @@ function redraw(col) {
   if (props.lines > 1) table.rowManager.normalizeHeight(true)
 }
 
-// Dictionary values match cells as the editor matches typed text: ignoring case and surrounding spaces.
-const chipKey = (v) => String(v ?? '').trim().toLowerCase()
-
 /**
- * What taking values out of a chips column's dictionary does to its cells:
- * [{ row, from, to }]. remove are values to take out (a single-select cell
- * becomes empty, a multi-select one loses that part); rename is [from, to].
+ * What taking options out of a chips column, or renaming them, does to its cells: [{ row, from, to }]. remove are
+ * values to take out (a single-select cell becomes empty, a multi-select one loses that part); rename is
+ * [[from, to]…]. A multi-select cell left with a value twice keeps it once.
  */
-function dictionaryChanges(field, multi, { remove = [], rename = null }) {
+function optionChanges(field, multi, { remove = [], rename = [] }) {
   const gone = new Set(remove.map(chipKey))
-  const [old, next] = rename ?? []
+  const names = new Map(rename.map(([from, to]) => [chipKey(from), to]))
   const changes = []
   for (const row of table.rowManager.rows) {
     const text = String(row.data[field] ?? '')
     const parts = chipParts(text, multi)
-    if (!parts.some((p) => gone.has(chipKey(p)) || (rename && chipKey(p) === chipKey(old)))) continue
-    const kept = parts.flatMap((p) => (rename && chipKey(p) === chipKey(old) ? [next] : gone.has(chipKey(p)) ? [] : [p]))
-    changes.push({ row, from: text, to: multi ? joinParts(kept) : kept[0] ?? '' })
+    if (!parts.some((p) => gone.has(chipKey(p)) || names.has(chipKey(p)))) continue
+    const kept = parts.flatMap((p) => (names.has(chipKey(p)) ? [names.get(chipKey(p))] : gone.has(chipKey(p)) ? [] : [p]))
+    const once = kept.filter((p, i) => kept.findIndex((q) => chipKey(q) === chipKey(p)) === i)
+    changes.push({ row, from: text, to: multi ? joinParts(once) : once[0] ?? '' })
   }
   return changes
 }
 
 /** For the dialog: how many cells hold any of values (or, multi-select, have one as a part). */
-const dictionaryUsage = (values, multi) => (table && fieldDialog.value ? dictionaryChanges(fieldDialog.value.field, multi, { remove: values }).length : 0)
+const optionUsage = (values, multi) => (table && fieldDialog.value ? optionChanges(fieldDialog.value.field, multi, { remove: values }).length : 0)
 
 /** For the dialog: the column's values (or list parts) with how many cells hold each, most used first. */
 const chipCounts = (multi) =>
   table && fieldDialog.value?.field ? columnValues(table, fieldDialog.value.field, multi).sort((a, b) => b[1] - a[1]) : []
 
-/** Drop the extra values of open chips columns that cells now use; true when any went. */
-function pruneExtras() {
+/**
+ * For the dialog: the options a column starts with as Chips, multi-select or not (see shownOptions): a column
+ * without new values allowed has only its own; all, its own and the values cells hold, ready to add.
+ */
+function chipStartOptions(multi, all = false) {
+  const field = fieldDialog.value?.field
+  if (!table || !titles.has(field) || isFormula(field)) return []
+  const own = isChips(field) ? savedOptions(table, field) : []
+  if (!isChips(field) || settingsOf(field).open) return withValues(own, cellValues(table, field, multi))
+  if (!all) return own
+  // Values that aren't options keep the color they show as they join.
+  const { colors } = shownOptions(table, field)
+  return withValues(own, cellValues(table, field, multi)).map((o) => ({ ...o, color: colors.get(chipKey(o.name)) ?? o.color }))
+}
+
+/**
+ * Give chips columns saved before options their options (each in the color it showed), and, with new values
+ * allowed, add the values cells hold that aren't options yet, each with the color it already shows. True when
+ * any column changed. Not a step in the history: an undone edit leaves its new option in the list.
+ */
+function syncOptions() {
   if (!table || !ready) return false
-  let pruned = false
+  let changed = false
   for (const field of csvFields().filter(isChips)) {
     const s = settingsOf(field)
-    if (!s.open || !s.extra.length) continue
-    const used = new Set(columnValues(table, field, s.multi).map(([v]) => chipKey(v)))
-    const extra = s.extra.filter((v) => !used.has(chipKey(v)))
-    if (extra.length === s.extra.length) continue
-    kinds.set(titles.get(field), { ...s, extra })
-    pruned = true
+    // From the cells as they are now: a column drawn while its cells were being rewritten saw them half done.
+    chipColorCache.delete(field)
+    const { options } = shownOptions(table, field)
+    const next = s.open ? options : savedOptions(table, field)
+    if (s.options && next.length === s.options.length) continue
+    const { extra, dictionary, ...rest } = s
+    kinds.set(titles.get(field), { ...rest, options: next.map((o) => ({ ...o })) })
+    changed = true
   }
-  return pruned
+  return changed
 }
-let pruneTimer
-/** After cells changed: extras they now use go from the view, once for a burst. */
-function pruneSoon() {
-  if (![...kinds.values()].some((k) => k.type === 'chips' && k.extra?.length)) return
-  clearTimeout(pruneTimer)
-  pruneTimer = setTimeout(() => pruneExtras() && emitView(), 300)
+let syncTimer
+/** After cells changed: values new to their open chips columns join its options, once for a burst. */
+function syncSoon() {
+  clearTimeout(syncTimer)
+  syncTimer = setTimeout(() => syncOptions() && emitView(), 300)
 }
 
 // --- Markdown columns ----------------------------------------------------
@@ -2349,7 +2363,7 @@ function newFormula(col = table.getColumn(fieldsInOrder().at(-1)), name = 'Formu
 
 /**
  * Saved from the dialog: { name, entry, edit }. entry is the column's type (null for Text); edit, for a
- * chips dictionary, the values to take out of cells or rename in them, as confirmed there.
+ * chips column, the options to take out of cells or rename in them, as confirmed there.
  */
 async function saveField({ name, entry, edit = null }) {
   const d = fieldDialog.value
@@ -2449,8 +2463,8 @@ function previewType(to) {
 }
 
 /**
- * Give file columns types ([{ field, to, edit, changes }], to an entry or null for Text; edit a chips dictionary's
- * cell changes, see dictionaryChanges; changes the cells' changes when the caller worked them out) and rewrite
+ * Give file columns types ([{ field, to, edit, changes }], to an entry or null for Text; edit a chips column's
+ * cell changes, see optionChanges; changes the cells' changes when the caller worked them out) and rewrite
  * their cells whose meaning is clear in a value type, all as one step in the history.
  */
 function applyTypes(list) {
@@ -2460,7 +2474,7 @@ function applyTypes(list) {
     const { changes, problems = [] } = given
       ? { changes: given }
       : edit
-        ? { changes: dictionaryChanges(field, to.multi, edit) }
+        ? { changes: optionChanges(field, to.multi, edit) }
         : conversion(field, types.kindOf(to) ? to : null)
     // The dialog refuses these; the cells may have changed since.
     if (problems.length) {
@@ -2484,6 +2498,8 @@ function setEntry(field, entry) {
   if (entry) kinds.set(title, entry)
   else kinds.delete(title)
   chipColorCache.delete(field)
+  // Values cells hold that a list just let in (Allow new values turned on) join it.
+  if (entry?.type === 'chips') syncSoon()
   if (entry?.type === 'markdown') loadMarkdownLib()
   retitleHeader(field)
   typeChanged(field)
@@ -2517,6 +2533,11 @@ function writeCells(field, changes, key) {
     if (cell) cell.setValueActual(c[key])
     else c.row.data[field] = c[key]
     markDirty(c.row)
+  }
+  // Values that aren't options yet get their colors from the cells as they are now.
+  if (isChips(field) && changes.length) {
+    chipColorCache.delete(field)
+    relayout(field)
   }
   if (props.lines > 1) table.rowManager.normalizeHeight(true)
   table.recalc()
@@ -2637,7 +2658,7 @@ function suggestType(texts) {
   for (const t of texts) for (const v of chipParts(t, multi)) values.set(chipKey(v), v)
   const short = [...values.values()].every((v) => v.length <= CHIP_LENGTH)
   if (texts.length >= 6 && short && values.size >= 1 && values.size <= CHIP_VALUES && values.size * 3 <= texts.length)
-    return { type: 'chips', multi, open: true, extra: [] }
+    return { type: 'chips', multi, open: true, options: [] }
   return null
 }
 
@@ -3505,8 +3526,8 @@ function clearSelection(quiet = false) {
 
 /**
  * Pasted text as typing it into the column would leave it: a typed column's in its format (text it
- * can't read is kept, and flagged), a chips column's values tidied, a dictionary's in its spelling.
- * Null when the column refuses it, as its editor does: a value outside the dictionary.
+ * can't read is kept, and flagged), a chips column's values tidied, an option in its spelling.
+ * Null when the column refuses it, as its editor does: a value that isn't an option, new values not allowed.
  */
 function pastedText(field, text) {
   const link = pairOf(field)
@@ -3517,10 +3538,10 @@ function pastedText(field, text) {
     return r.error ? text : r.text
   }
   if (!isChips(field)) return text
-  const { multi, open, dictionary } = settingsOf(field)
+  const { multi, open } = settingsOf(field)
   const parts = chipParts(text, multi)
   if (open) return multi ? joinParts(parts) : text
-  const known = new Map(dictionary.map((v) => [chipKey(v), v]))
+  const known = new Map(savedOptions(table, field).map((o) => [chipKey(o.name), o.name]))
   const resolved = parts.map((p) => known.get(chipKey(p)))
   if (resolved.includes(undefined)) return null
   return multi ? joinParts(resolved) : (resolved[0] ?? '')
@@ -3688,8 +3709,8 @@ function fill(cells, raw) {
   emit('note', `Filled ${cellsText(writes.length)}${refusedNote(refused)}`)
 }
 
-// Cells a dictionary refused keep their text, as when typing.
-const refusedNote = (n) => (n ? ` · ${n.toLocaleString()} not in dictionary, skipped` : '')
+// Cells a column without new values refused keep their text, as when typing.
+const refusedNote = (n) => (n ? ` · ${n.toLocaleString()} not an option, skipped` : '')
 
 // Undone in reverse: the cells' text, then the rows it added, then its columns (kept for a redo).
 HistoryModule.undoers.paste = async function ({ data }) {
@@ -4868,7 +4889,7 @@ function chipLook() {
   const holder = host.value.querySelector('.tabulator-tableholder')
   const list = document.createElement('span')
   list.className = 'chip-list'
-  const probe = chipNode('', hue(0))
+  const probe = chipNode('', COLORS.orange)
   list.append(probe)
   holder.append(list)
   const s = getComputedStyle(probe)
@@ -5201,8 +5222,8 @@ function build() {
     findSuggestions()
     recheckAuto()
     if (fieldsInOrder().some(isMarkdown)) loadMarkdownLib()
-    // Extra chip values cells use go.
-    if (pruneExtras() || renamed) emitView()
+    // Chips columns saved before options get theirs; values new to open ones join them.
+    if (syncOptions() || renamed) emitView()
     if (renamed?.size) emit('renamed', [...renamed])
     setTimeout(() => loadFieldDialog().catch(() => {}), 1000)
     emit('built')
@@ -5212,7 +5233,7 @@ function build() {
     recheckAuto()
     changed()
     suggestLater()
-    pruneSoon()
+    syncSoon()
   })
   // Every way a cell of the file changes, and every way a row arrives, including undo.
   table.eventBus.subscribe('cell-value-changed', (cell) => {
@@ -5318,7 +5339,7 @@ onUnmounted(() => {
   clearTimeout(recomputeTimer)
   clearTimeout(resortTimer)
   clearTimeout(suggestTimer)
-  clearTimeout(pruneTimer)
+  clearTimeout(syncTimer)
   document.removeEventListener('pointerdown', clickAway)
   document.removeEventListener('keydown', reselect, true)
   document.removeEventListener('copy', onCopyEvent, true)
@@ -5425,7 +5446,8 @@ defineExpose({
     :link-info="linkInfo()"
     :preview="previewType"
     :counts="chipCounts"
-    :usage="dictionaryUsage"
+    :chip-options="chipStartOptions"
+    :usage="optionUsage"
     :multi-guess="fieldDialog.field && !isFormula(fieldDialog.field) ? looksMulti(columnValues(table, fieldDialog.field).map(([v]) => v)) : false"
     :formula-names="refNames().filter((n) => n !== fieldDialog.name)"
     :formula-prompt="(samples) => formulaPrompt(promptColumns(fieldDialog?.field), samples)"

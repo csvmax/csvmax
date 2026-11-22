@@ -36,15 +36,24 @@ Remove an item when it is fixed; add new ones as they come up.
   (their text is the same).
 - Currency symbols ₼ and ₾ need a font that has them (macOS and Windows do;
   some Linux setups show a box).
-- Chips in open mode: the column's values are worked out from every cell each
-  time the settings or the picker open; on very large files that is a pass
-  over the column.
+- Chips options: a value written into the file outside csvmax (Highland, MCP,
+  a text editor) that isn't an option yet shows the color it would get as one
+  until csvmax next saves the file and adds it; another value added meanwhile
+  can take that color first, so it may change once. In a column without new
+  values such a cell is marked, and keeps a color worked out as before options.
+- Chips options: a value a cell edit adds to the options stays in the list
+  after that edit is undone (the list isn't part of the edit's step); delete
+  it in Field settings.
+- Chips options: the colors a column showed before options are worked out
+  once, from the cells as they are when it is first opened by this version;
+  a column with over nine non-common values had repeats then and keeps them.
+- Chips options are worked out from every cell after each burst of edits (a
+  pass over the column), and when the settings or the picker open.
 - Chips editor: the list shows the first 200 matching values ("N more — type
   to narrow"). A multi-select pick adds the value at the end of the cell, not
   in the list's order. A cell's chips in the field are cut off at its edge
   while the list is open (the cell's own width, with the caret). The filter's
-  value suggestions are plain text, not chips, so One color has nothing to
-  change there.
+  value suggestions are plain text, not chips, so they show no option colors.
 - Type suggestions only count cells written exactly in one format; a column
   mixing `2024-03-05` and `05.03.2024` isn't suggested even though applying
   Date would convert both.

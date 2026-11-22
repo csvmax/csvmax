@@ -11,9 +11,9 @@ import { Icon } from '../icons.js'
 // Field settings: everything about a column in one dialog. Its name on top (focused and selected, so a
 // double-click on a header and typing renames it), the field types by family on the left, and the picked
 // type's settings on the right: a value type's format with what applying it does to the cells, a Chips
-// column's values, a formula. Changing a column to or from Formula asks first. Saving emits
-// { name, entry, edit }: entry the column's type (types.js columnType, null for Text), edit a chips
-// dictionary's cell changes as confirmed.
+// column's options, a formula. Changing a column to or from Formula asks first. Saving emits
+// { name, entry, edit }: entry the column's type (types.js columnType, null for Text), edit the cell changes
+// renaming or taking out chips options makes, as confirmed.
 const props = defineProps({
   name: { type: String, default: '' },
   // The type picked first: the column's own, or one suggested for it (Review suggestions); null for Text.
@@ -33,8 +33,10 @@ const props = defineProps({
   // A value type → what applying it would do: { changed, failed, samples: [[from, to]], bad }, or null; for
   // Auto-number also { problems (why it can't be one), more, filled (empty cells it numbers), first, next }.
   preview: { type: Function, required: true },
-  // Chips: multi → [[value, cells]] most used first; (values, multi) → cells holding them; whether lists are likely.
+  // Chips: multi → [[value, cells]] most used first; multi → the options it starts with ([{ name, color }]: its own,
+  // then values cells hold that aren't options yet); (values, multi) → cells holding them; whether lists are likely.
   counts: { type: Function, required: true },
+  chipOptions: { type: Function, required: true },
   usage: { type: Function, required: true },
   multiGuess: { type: Boolean, default: false },
   // Formula: column names to click, the AI prompt, refs, whether formula.js is in, its preview and examples.
@@ -150,7 +152,9 @@ const result = computed(() => (isValue(kind.value) && !wasFormula.value ? props.
 // Making a column Auto-number needs every filled cell a whole number, each in one row; a formula column's
 // results go through Number first.
 const toAuto = computed(() => kind.value === 'autonumber' && props.current?.type !== 'autonumber')
-const refused = computed(() => (toAuto.value && (wasFormula.value || !!result.value?.problems.length)) || !!linkProblem.value)
+const refused = computed(
+  () => (toAuto.value && (wasFormula.value || !!result.value?.problems.length)) || !!linkProblem.value || (kind.value === 'chips' && !!chipPanel.value?.problem)
+)
 const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`
 
 const nameError = computed(() => {
@@ -232,7 +236,8 @@ function save() {
   }
   const payload = { name: props.renamable ? name.value : props.name, entry, edit }
   if (question) {
-    confirming.value = { ...question, payload }
+    // alt: a second answer, saving its own edit (Keep cells: an option renamed in the list only).
+    confirming.value = { ...question, payload, alt: question.alt ? { button: question.alt.button, payload: { ...payload, edit: question.alt.edit } } : null }
     return
   }
   finish(payload)
@@ -305,7 +310,7 @@ onMounted(async () => {
       <FormatFields v-else v-model="sidebar" :types="types" layout="sidebar">
         <div class="panel">
           <p v-if="ABOUT[kind]" class="about"><strong>{{ typeLabel(kind) }}</strong> · {{ ABOUT[kind] }}</p>
-          <ChipFields v-if="kind === 'chips'" ref="chipPanel" :settings="chipStart" :saved="current?.type === 'chips' ? current : null" :counts="counts" :usage="usage" />
+          <ChipFields v-if="kind === 'chips'" ref="chipPanel" :settings="chipStart" :options="chipOptions" :counts="counts" :usage="usage" />
           <FormulaFields
             v-else-if="kind === 'formula'"
             ref="formulaPanel"
@@ -448,6 +453,7 @@ onMounted(async () => {
         <p>{{ confirming.message }}</p>
         <div class="actions">
           <button type="button" @click="cancelQuestion">Cancel</button>
+          <button v-if="confirming.alt" type="button" @click="finish(confirming.alt.payload)">{{ confirming.alt.button }}</button>
           <button type="button" class="primary" @click="finish(confirming.payload)">{{ confirming.button }}</button>
         </div>
       </div>

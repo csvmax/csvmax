@@ -27,6 +27,7 @@
 //   normalize(text, field) what to save when text is typed into a cell: { text } or { error }
 //   convert(text, to, from) a cell's text after its column changes type, or null to leave it
 //   problem(text, field)   '' when text is in the column's format, else what was expected
+import { chipKey, colorName, newOption } from './chips.js'
 
 // Every field type a column can have, in the order the Field settings dialog lists them. Text types
 // (text … chips) and Formula are column types too (see columnType), but only the value types (number …
@@ -177,13 +178,29 @@ export const PATH_PICKS = [
 
 const strings = (x) => (Array.isArray(x) ? [...new Set(x.filter((v) => typeof v === 'string' && v.trim()).map((v) => v.trim()))] : [])
 
+/** A chips column's saved options, checked: named once each (case aside), each with a color it knows. */
+function optionList(list) {
+  const out = []
+  const seen = new Set()
+  for (const x of list) {
+    const name = typeof x === 'string' ? x.trim() : typeof x?.name === 'string' ? x.name.trim() : typeof x?.name === 'number' ? String(x.name) : ''
+    if (!name || seen.has(chipKey(name))) continue
+    seen.add(chipKey(name))
+    out.push({ name, color: colorName(x?.color) ?? newOption(name, out).color })
+  }
+  return out
+}
+
 /**
  * A column's type entry, as the view keeps it per column, checked: { type, ...settings }, or null for
  * Text (no entry) and anything unknown.
  *   longtext, markdown, url, email   { type }
- *   chips     { type, multi, open: true, extra: [values no cell uses yet] }, "Allow new values" on, or
- *             { type, multi, open: false, dictionary: [every allowed value] }; either with oneColor: true when
- *             every chip in the column is one color (ONE_COLOR in chips.js) rather than one per value
+ *   chips     { type, multi, open, options: [{ name, color }], oneColor }: the column's options in the editor's order,
+ *             each with a color name (chips.js COLORS); open is "Allow new values" (off: cells hold only options);
+ *             oneColor: true when every chip in the column is one color (ONE_COLOR) rather than its option's. An option
+ *             written as its name alone, or with a color csvmax doesn't know, gets one as a new option would.
+ *             Saved before options: { type, multi, open: true, extra } or { type, multi, open: false, dictionary },
+ *             read as they are; CsvTable gives such a column its options (chips.js legacyOptions) when it opens
  *   serverpath  { type, pick: 'all' | 'images' | 'markdown' | 'folders', multi, public, uploadFolder, uploadFirst }: a path from the server
  *             root; multi: several, one per line; public: picks are made public and cells keep their public URLs;
  *             uploadFolder: where Highland's uploader opens ('' for the cell's or the column's folder); uploadFirst:
@@ -209,6 +226,7 @@ export function columnType(x) {
       const multi = x.multi === true
       // Kept only when on, so a file saved before it had the setting saves as it was.
       const oneColor = x.oneColor === true ? { oneColor: true } : {}
+      if (Array.isArray(x.options)) return { type: 'chips', multi, open: x.open !== false, options: optionList(x.options), ...oneColor }
       if (x.open === false && Array.isArray(x.dictionary)) return { type: 'chips', multi, open: false, dictionary: strings(x.dictionary), ...oneColor }
       return { type: 'chips', multi, open: true, extra: strings(x.extra), ...oneColor }
     }
@@ -244,7 +262,7 @@ export function columnType(x) {
 
 /** A new column's entry for a type: its default format, chips open and single-select; null for Text. */
 export function defaultEntry(type) {
-  if (type === 'chips') return { type, multi: false, open: true, extra: [] }
+  if (type === 'chips') return { type, multi: false, open: true, options: [] }
   if (type === 'formula') return { type, formula: '', format: null, after: null }
   if (type === 'lookup' || type === 'rollup') return { type, link: '', field: '', fn: 'count', after: null }
   if (type === 'link') return { type, table: '', field: '' }
