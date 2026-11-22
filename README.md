@@ -403,8 +403,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   place, the grip drags it elsewhere in the list (the cell editor lists them in
   that order), × deletes it, and **+ Add option** (or Enter in a name) adds
   one. A new option gets the next color in palette order that is used least,
-  red and green left out so an arbitrary value never looks like yes/no, and
-  slate so it never looks like low; once all are used they come round again.
+  any of the 13; once all are used they come round again.
   Common words get the color you'd expect as they become options (added,
   typed, pasted, or moved over from an older file), whatever their case: yes,
   true, done, approved in green; no, false, failed, blocked in red; critical

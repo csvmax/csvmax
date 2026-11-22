@@ -28,9 +28,8 @@ const RENAMED = { tangerine: 'orange', amber: 'yellow', azure: 'blue', violet: '
 
 /** The colors Field settings offers for an option, in order. */
 export const PALETTE = Object.keys(COLORS)
-// What a new value gets, in this order: red and green are left out, so an arbitrary value never looks like yes/no,
-// and slate, so it never looks like low.
-const AUTO = PALETTE.filter((c) => c !== 'red' && c !== 'green' && c !== 'slate')
+// What a new value gets, in this order: every palette color. Common words keep their own (wordColor).
+const AUTO = PALETTE
 
 /** Every chip's color in a Chips column with "One color" on. */
 export const ONE_COLOR = COLORS.slate
@@ -79,8 +78,8 @@ export function wordColor(value) {
 export const chipKey = (v) => String(v ?? '').trim().toLowerCase()
 
 /**
- * The color a new option gets after options ([{ color }]): the first of the palette's (red and green aside) used
- * the fewest times, so a column's first ten values all differ and an eleventh starts round again.
+ * The color a new option gets after options ([{ color }]): the first of the palette's used the fewest times, so a
+ * column's first thirteen values all differ and a fourteenth starts round again.
  */
 export function nextColor(options) {
   const uses = new Map(AUTO.map((c) => [c, 0]))
