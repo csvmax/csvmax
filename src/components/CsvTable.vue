@@ -1082,7 +1082,7 @@ function pathTip(cell) {
   const note = document.createElement('div')
   note.className = 'tip-note'
   if (!connection.value && !isUrlValue(key)) {
-    note.textContent = 'Connect to your server to see the file.'
+    note.textContent = 'Connect a folder or server to see the file.'
     tip.append(note)
     return tip
   }

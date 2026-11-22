@@ -546,7 +546,7 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
                   <span class="mono">{{ file.key }}</span> isn’t a Markdown file: only a path ending in .md shows here.
                   <button class="link" @click="pickFor(main)">Pick a Markdown file</button>
                 </p>
-                <p v-else-if="file?.state === 'offline'" class="reader-empty">Connect to your server to read <span class="mono">{{ file.key }}</span>.</p>
+                <p v-else-if="file?.state === 'offline'" class="reader-empty">Connect a folder or server to read <span class="mono">{{ file.key }}</span>.</p>
                 <p v-else-if="file?.state === 'loading'" class="reader-empty">Loading <span class="mono">{{ file.key }}</span>…</p>
                 <p v-else-if="file?.state === 'missing'" class="flag">
                   <span class="dot" />Missing: <span class="mono">{{ file.key }}</span> isn’t on the server.

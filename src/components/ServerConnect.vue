@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { connection, host, connect, connectNext, homePath, demo, stopped } from '../server.js'
+import CopyCommand from './CopyCommand.vue'
 
 const emit = defineEmits(['disconnect'])
 
@@ -19,16 +20,7 @@ const error = ref('')
 const testing = ref(false)
 
 // Local mode is started from a terminal, not from here (bin/csvmax.mjs opens its own tab, connected): the form only
-// says how, with the command to copy.
-const LOCAL_COMMAND = 'npx csvmax'
-const copied = ref(false)
-async function copyCommand() {
-  try {
-    await navigator.clipboard.writeText(LOCAL_COMMAND)
-    copied.value = true
-    setTimeout(() => (copied.value = false), 2000)
-  } catch {}
-}
+// says how, with the command to copy (CopyCommand).
 
 async function openForm(middle) {
   centered.value = middle
@@ -141,10 +133,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
         <section class="local" aria-labelledby="connect-local-title">
           <p id="connect-local-title" class="title">Connect a local folder</p>
           <p class="note">Run this in a terminal, in the folder you want to work on. csvmax opens in a new tab, connected to it, and saves back to the folder as you edit.</p>
-          <div class="command">
-            <code class="mono">{{ LOCAL_COMMAND }}</code>
-            <button type="button" @click="copyCommand">{{ copied ? 'Copied' : 'Copy' }}</button>
-          </div>
+          <CopyCommand />
           <p class="note">Needs Node.js.</p>
         </section>
         <p class="or" aria-hidden="true"><span>or</span></p>
@@ -234,10 +223,6 @@ input:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
 .actions .primary:hover:not(:disabled) { background: var(--red); border-color: var(--red); color: #fff; }
 .actions button:disabled { opacity: 0.6; cursor: default; }
 .local { display: flex; flex-direction: column; gap: 8px; }
-.command { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; border: 1px solid var(--line); background: var(--bg); }
-.command code { flex: 1; font-size: 13px; }
-.command button { flex: none; padding: 3px 12px; border: 1px solid var(--edge); background: transparent; font-size: 13px; }
-.command button:hover { background: var(--hover); }
 .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
 .or { display: flex; align-items: center; gap: 10px; margin: 4px 0 !important; color: var(--muted-2); font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
 .or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--line); }

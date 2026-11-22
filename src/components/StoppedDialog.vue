@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import CopyCommand from './CopyCommand.vue'
 
 // Local mode's folder server is gone (npx csvmax stopped: server.js stopped): a modal over the page, so nothing more is
 // edited where it can't be saved. No Escape: the ways out are npx csvmax answering again (a pause), or a new run of it in
@@ -18,14 +19,6 @@ const emit = defineEmits(['download', 'disconnect'])
 // To keep working: npx csvmax run again in the folder, which opens a new tab (this one's key was that run's only).
 // The folder quoted when the shell would split it.
 const command = computed(() => `cd ${/^[\w@%+=:,./\\~-]+$/.test(props.root) ? props.root : `"${props.root}"`}\nnpx csvmax`)
-const copied = ref(false)
-async function copy() {
-  try {
-    await navigator.clipboard.writeText(command.value)
-    copied.value = true
-    setTimeout(() => (copied.value = false), 2000)
-  } catch {}
-}
 
 const dialog = ref(null)
 const downloaded = ref(new Set())
@@ -63,10 +56,7 @@ const reopen = () => dialog.value && !dialog.value.open && dialog.value.showModa
         Otherwise, close the tab.
       </p>
       <p v-else class="lead">To keep working, run it again in the folder. It opens csvmax in a new tab.</p>
-      <div class="command">
-        <pre class="mono">{{ command }}</pre>
-        <button type="button" @click="copy">{{ copied ? 'Copied' : 'Copy' }}</button>
-      </div>
+      <CopyCommand :command="command" />
       <p v-if="!self" class="note">
         If it was only paused (a sleeping laptop), this closes by itself once it answers{{ files.length ? ', and the changes are saved' : '' }}.
       </p>
@@ -91,8 +81,4 @@ const reopen = () => dialog.value && !dialog.value.open && dialog.value.showModa
 .files button { flex: none; padding: 4px 12px; border: 1px solid var(--edge); background: transparent; color: var(--ink); font: inherit; }
 .files button:hover { background: var(--hover); }
 .files button.done { color: var(--muted-2); }
-.command { display: flex; align-items: flex-start; gap: 10px; padding: 8px 8px 8px 12px; border: 1px solid var(--line); background: var(--bg); }
-.command pre { flex: 1; min-width: 0; margin: 0; overflow-x: auto; font-size: 12.5px; line-height: 1.6; }
-.command button { flex: none; padding: 4px 12px; border: 1px solid var(--edge); }
-.command button:hover { background: var(--hover); }
 </style>

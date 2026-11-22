@@ -94,7 +94,7 @@ watch(() => [props.path, props.pick, connection.value], load, { immediate: true 
     </ul>
     <p v-else-if="state === 'missing'" class="flag"><span class="dot" />Missing: not on the server</p>
     <p v-else-if="state === 'error'" class="flag"><span class="dot" />Can’t show it: {{ reason }}</p>
-    <p v-else-if="state === 'offline' && (isMd || isImage)" class="muted">Connect to your server to see it.</p>
+    <p v-else-if="state === 'offline' && (isMd || isImage)" class="muted">Connect a folder or server to see it.</p>
     <p v-else-if="state === 'loading' && (isMd || isImage)" class="muted">Loading…</p>
     <img v-else-if="src" :src="src" :alt="key" title="Open full size" referrerpolicy="no-referrer" @click.stop="emit('open', src)" />
     <component :is="ComarkReader" v-else-if="text && ComarkReader" :source="text" class="doc" />

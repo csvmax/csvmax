@@ -72,7 +72,7 @@ async function tableOf(key, text) {
 
 /** Download a file and read it as a table. */
 async function download(key) {
-  if (!server.connection.value) throw new Error(`Connect to your server to use ${key}`)
+  if (!server.connection.value) throw new Error(`Connect a folder or server to use ${key}`)
   let text
   try {
     text = await server.readFile(key)

@@ -3,6 +3,7 @@ import { ref, computed, onMounted, nextTick, defineAsyncComponent } from 'vue'
 import { connection, host, connect, listFiles, fileTree, pathKey, pathValues, isUrlValue, isImageKey, isMarkdownKey, isTable, isCsvy, serverInfo, publicUrl, demo, DEMO_OFF } from '../server.js'
 import { Icon } from '../icons.js'
 import { NO_FILL } from '../pickers.js'
+import CopyCommand from './CopyCommand.vue'
 
 // Highland's pick page in a frame, or on any other server csvmax's own uploader: only fetched with the first Upload….
 const HighlandPick = defineAsyncComponent(() => import('./HighlandPick.vue'))
@@ -15,7 +16,8 @@ const UploadDialog = defineAsyncComponent(() => import('./UploadDialog.vue'))
 // there; on any other (npx csvmax's local folder among them), csvmax's own uploader (UploadDialog), which has no
 // Folders only. What comes back fills the cell (added to the checked ones with multi). With makePublic ("Store public
 // URLs") every path is made public (server.js publicUrl) and its URL written instead; if one can't be, nothing
-// is. Not connected, it offers to connect right here; the Path box works either way. Opened with server.js
+// is. Not connected, it says how to connect a folder (npx csvmax, which opens its own tab: the table goes into the
+// folder first) and connects a remote server right here; the Path box works either way. Opened with server.js
 // pickPath; done(text) with the cell's new text, or done(null) for cancel. Fetched with the first use.
 // With uploadFirst ("Open uploader first"), the uploader opens right away instead, in the Upload folder; its "Pick or
 // type a path" button shows this picker, and closing it cancels the edit.
@@ -267,8 +269,14 @@ onMounted(async () => {
         </div>
       </template>
       <div v-else class="offline">
-        <p>Connect to your server to browse files.</p>
-        <button v-if="!connecting" type="button" class="primary" @click="startConnect">Connect</button>
+        <p class="offline-title">Connect a folder or server to browse its files</p>
+        <p class="muted">
+          For a folder on this computer, run this in a terminal, in the folder: csvmax opens there in a new tab. Download
+          this table into the folder first, then open it in that tab.
+        </p>
+        <CopyCommand />
+        <p class="or" aria-hidden="true"><span>or</span></p>
+        <button v-if="!connecting" type="button" class="primary" @click="startConnect">Connect to a remote server…</button>
         <div v-else class="connect">
           <label class="field">
             <span>Server URL</span>
@@ -390,6 +398,11 @@ input:focus, textarea:focus { outline: 1px solid var(--blue); outline-offset: -1
 .dot { flex: none; width: 10px; height: 10px; background: var(--red); }
 .link { padding: 0; color: var(--blue); text-decoration: underline; }
 .offline { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px; border: 1px dashed var(--line); }
+.offline > p { margin: 0; }
+.offline-title { font-weight: 600; }
+.offline > .command { align-self: stretch; }
+.or { display: flex; align-items: center; gap: 10px; align-self: stretch; color: var(--muted-2); font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
+.or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 .connect { display: flex; flex-direction: column; gap: 8px; align-self: stretch; }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .field > span { font-weight: 600; }
