@@ -124,15 +124,21 @@ Remove an item when it is fixed; add new ones as they come up.
 
 ## Local mode (npx csvmax)
 
-- Safari refuses an https page's requests to `http://127.0.0.1` (mixed
-  content), so local mode works in Chrome and Firefox only (after their "reach
-  apps on this device" prompt). Serving the app itself from the CLI would fix
-  it, at the cost of shipping the build in the package.
-- The token is new each run: a tab left open from an earlier run says
-  "npx csvmax stopped" for good (its dialog) and can't save; the new run opens a
-  new tab. Edits waiting in the old tab are downloaded from the dialog and
-  copied over by hand.
-- The heartbeat (`GET /?ping` every 4 s) runs only while the tab is shown, so a
+- With `--direct` (csvmax.com itself), Safari refuses the page's requests to
+  `http://127.0.0.1` (mixed content), and a tab left open from an earlier run
+  can't reconnect to a new one (its token is in the `#local=` link): download
+  from the stopped dialog and copy over by hand.
+- Each port is its own origin: a folder whose port was taken by another one
+  first gets the next free port, and there starts with fresh browser storage
+  (theme, recent files, views) and an empty `localStorage` table. Two folders
+  can hash to the same port. Settings made on csvmax.com don't carry over.
+- csvmax is fetched from csvmax.com as the browser asks for it, nothing kept:
+  offline, local mode doesn't load. A tab open across a csvmax.com deploy gets
+  "csvmax was updated. Reload" as any tab does.
+- A new run waits 1.6 s for a tab of the same folder to reconnect before it
+  opens one; a hidden tab (no heartbeat while hidden) doesn't count, so the new
+  run opens another tab and the hidden one reconnects once shown.
+- The heartbeat (`GET /api/?ping` every 4 s) runs only while the tab is shown, so a
   hidden tab learns the server stopped when it is shown again.
 - `GET /` walks the whole folder every time the app lists it (the Open file
   dialog, the path picker, the check on focus): a very large folder (a home
@@ -145,7 +151,7 @@ Remove an item when it is fixed; add new ones as they come up.
   Search …, Delete … from …).
 - A `#local=` link opened in a tab that already shows csvmax at the same URL
   (only the `#` part differs) isn't read until a reload: the browser doesn't
-  load the page again. `npx csvmax` always opens a new tab.
+  load the page again. Only `--direct` uses such links.
 
 ## The local table
 

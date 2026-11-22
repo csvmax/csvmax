@@ -2388,6 +2388,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
     <StoppedDialog
       v-if="server.stopped.value && server.connection.value?.local && !inBase"
       :root="server.connection.value.local.root"
+      :self="!!server.connection.value.local.self"
       :files="unsaved ? [serverKey] : []"
       @download="downloadUnsaved"
       @disconnect="disconnectServer({ force: true })"

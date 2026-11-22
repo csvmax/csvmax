@@ -106,15 +106,17 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
         <p class="title">Local folder</p>
         <p class="url mono">{{ mine.local.root }}</p>
         <p v-if="stopped" class="error" role="alert">
-          <span class="dot" />npx csvmax stopped, so nothing here is saved to the folder. To keep unsaved changes, download the
-          file first. Then run npx csvmax again: it opens a new tab.
+          <span class="dot" />npx csvmax stopped, so nothing here is saved to the folder.
+          <template v-if="mine.local.self">Run npx csvmax again in the folder: this tab reconnects.</template>
+          <template v-else>To keep unsaved changes, download the file first. Then run npx csvmax again: it opens a new tab.</template>
         </p>
         <p class="note">Served by npx csvmax at {{ mine.url }}. Files opened from it save back to the folder as you edit.</p>
-        <p class="note">For this tab only, while npx csvmax runs.</p>
+        <p class="note">{{ mine.local.self ? 'Every csvmax tab at this address connects to it while npx csvmax runs.' : 'For this tab only, while npx csvmax runs.' }}</p>
         <div class="actions">
           <button type="button" class="primary" @click="disconnect">Disconnect</button>
         </div>
-        <p class="note">Disconnecting leaves the folder in this tab and closes a file open from it. A connection saved in this browser is back in a new tab.</p>
+        <p v-if="mine.local.self" class="note">Disconnecting leaves the folder in this tab, until it reloads, and closes a file open from it.</p>
+        <p v-else class="note">Disconnecting leaves the folder in this tab and closes a file open from it. A connection saved in this browser is back in a new tab.</p>
       </template>
       <template v-else-if="mine">
         <p class="title">Connected</p>
@@ -139,7 +141,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
             <code class="mono">{{ LOCAL_COMMAND }}</code>
             <button type="button" @click="copyCommand">{{ copied ? 'Copied' : 'Copy' }}</button>
           </div>
-          <p class="note">Needs Node.js. Works in Chrome and Firefox (allow csvmax to reach apps on your device), not Safari.</p>
+          <p class="note">Needs Node.js.</p>
         </section>
         <p class="or" aria-hidden="true"><span>or</span></p>
         <p class="title">Connect to a remote server</p>

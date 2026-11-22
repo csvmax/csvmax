@@ -9,28 +9,37 @@ npx csvmax              # the current folder
 npx csvmax ~/data       # another one
 ```
 
-This starts a small file server for the folder on `127.0.0.1` and opens
-csvmax in your browser, already connected to it. Open CSV and CSVY files and
+This serves the folder and csvmax together at `http://127.0.0.1:<port>/app/`
+and opens it in your browser, already connected to the folder. Open CSV and CSVY files and
 bases from **Open file…**, edit them as a table, gallery or text, and every
 change is written to the file on disk. Press Ctrl+C to stop.
 
 Nothing is uploaded anywhere: the page talks only to the server on your own
-computer. No account is needed.
+computer. No account is needed. Works in every browser, Safari included.
+
+Each folder gets its own port, the same every time (from its path), so its
+address, settings and recent files stay put. Open more tabs or bookmark it
+while `npx csvmax` runs; run it in other folders to have several open at once.
 
 ## Options
 
 ```
 npx csvmax [folder] [options]
 
-  --port <n>     port on 127.0.0.1 (default 4747, or the next free one)
-  --app <url>    the csvmax to open (default https://csvmax.com/app/)
+  --port <n>     port on 127.0.0.1 (default: one from the folder's path,
+                 4700 to 4999, or the next free one)
+  --app <url>    the csvmax to serve (default https://csvmax.com/app/)
+  --direct       open --app's site itself instead of serving it from
+                 127.0.0.1 (asks permission in Chrome and Firefox; not Safari)
   --no-open      print the link instead of opening the browser
   -h, --help     show the options
 ```
 
-`--app` opens another csvmax instead of csvmax.com, such as a self-hosted
-copy: `npx csvmax ~/data --app https://csv.example.com/app/`. Give the URL of
-its app page, and use a build recent enough to have local mode.
+csvmax itself is fetched from csvmax.com as the browser asks for it, so it is
+always the current version (and needs the internet). `--app` serves another
+csvmax instead, such as a self-hosted copy:
+`npx csvmax ~/data --app https://csv.example.com/app/`. Give the URL of its app
+page, and use a build recent enough to have local mode.
 
 ## What csvmax sees
 
@@ -49,28 +58,18 @@ a file. A change made to a file by another program shows up in csvmax.
 **Upload…** in a Server path column copies files from your computer into the
 folder (pick or make a subfolder, then drop or choose the files).
 
-## Browsers
-
-csvmax.com is an https page, and the folder is served over
-`http://127.0.0.1`.
-
-- **Chrome and Firefox** ask once whether csvmax.com may reach apps on your
-  device: allow it.
-- **Safari** blocks this, so local mode doesn't work in Safari.
-
 ## Security
 
 - The server listens on `127.0.0.1` only, so other computers can't reach it.
-- Each run makes a new random token, and every request must carry it. The
-  link passes the token to the page in its `#` part, which the browser never
-  sends to csvmax.com, and the page removes it from the address bar.
-- Only csvmax's own sites (and `--app`'s) are allowed to call it from a
-  browser, and only requests addressed to `127.0.0.1` or `localhost` are
-  answered.
+- Each run makes a new random token, and every request to the folder must
+  carry it. Only a page at the folder's own address can ask for it: the
+  browser doesn't let other sites read the answer.
+- Only requests addressed to `127.0.0.1` or `localhost` are answered.
 
-The link works only while `npx csvmax` runs. Stop it and the page says so
-within a few seconds ("npx csvmax stopped"): edits aren't saved from then on,
-so download anything unsaved, then run it again for a new tab.
+It works only while `npx csvmax` runs. Stop it and the page says so within a
+few seconds ("npx csvmax stopped") and stops editing. Run it again in the
+folder and the open tab reconnects by itself, saving any edits that were
+waiting.
 
 ## Requirements
 

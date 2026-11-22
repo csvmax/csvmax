@@ -3,11 +3,13 @@ import { ref, computed, onMounted } from 'vue'
 
 // Local mode's folder server is gone (npx csvmax stopped: server.js stopped): a modal over the page, so nothing more is
 // edited where it can't be saved. No Escape: the ways out are Disconnect, or npx csvmax answering again (a pause),
-// which unmounts it (App and BaseApp show it only while stopped). files: the keys with edits not saved to the folder,
+// or a new run of it in the same folder (self: the page npx csvmax serves, which reconnects), either of which unmounts it
+// (App and BaseApp show it only while stopped). files: the keys with edits not saved to the folder,
 // each with a Download of the file as it would have been saved (download(key)).
 const props = defineProps({
   root: { type: String, required: true },
   files: { type: Array, default: () => [] },
+  self: Boolean,
 })
 const emit = defineEmits(['download', 'disconnect'])
 
@@ -54,12 +56,15 @@ const reopen = () => dialog.value && !dialog.value.open && dialog.value.showModa
           </li>
         </ul>
       </template>
-      <p class="lead">To keep working, run it again in the folder. It opens csvmax in a new tab.</p>
+      <p v-if="self" class="lead">
+        To keep working, run it again in the folder. This tab reconnects by itself{{ files.length ? ' and saves the changes' : '' }}.
+      </p>
+      <p v-else class="lead">To keep working, run it again in the folder. It opens csvmax in a new tab.</p>
       <div class="command">
         <pre class="mono">{{ command }}</pre>
         <button type="button" @click="copy">{{ copied ? 'Copied' : 'Copy' }}</button>
       </div>
-      <p class="note">
+      <p v-if="!self" class="note">
         If it was only paused (a sleeping laptop), this closes by itself once it answers{{ files.length ? ', and the changes are saved' : '' }}.
       </p>
       <div class="actions">

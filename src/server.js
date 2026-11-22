@@ -101,8 +101,9 @@ function use(conn) {
 // The folder's server ends with npx csvmax (Ctrl+C, a closed terminal), and with it every save. While the tab shows,
 // it is asked every few seconds (GET /?ping, which the CLI answers without reading the folder), and every request's
 // answer says so too: stopped is true while it can't be reached or refuses the key (a new run on the same port has its
-// own), false again once it answers. A new run has a new key, so this tab only comes back from a pause (a laptop
-// asleep), not from a restart: the new run opens its own tab.
+// own), false again once it answers. A new run has a new key: a page npx csvmax serves itself (local.self) asks it for
+// the new session every second while stopped and goes on with it (reconnect), when it serves the same folder; one on
+// csvmax.com (--direct) only comes back from a pause (a laptop asleep), as the new run opens its own tab.
 export const STOPPED = 'npx csvmax stopped'
 export const stopped = ref(false)
 const PING = 4000
@@ -113,10 +114,12 @@ function heard(conn, ok) {
 // unanswered for PING_WAIT counts as stopped. One ping at a time.
 const PING_WAIT = 3000
 let pinging = false
+let pinged = 0
 async function ping() {
   const conn = connection.value
   if (pinging || !conn?.local || document.visibilityState !== 'visible') return
   pinging = true
+  pinged = Date.now()
   try {
     const res = await fetch(`${conn.url}/?ping`, {
       cache: 'no-store',
@@ -130,7 +133,27 @@ async function ping() {
     pinging = false
   }
 }
-setInterval(ping, PING)
+/** Stopped, on a page npx csvmax serves: a new run of it in the same folder gives this tab its key, and saving goes on. */
+async function reconnect() {
+  const conn = connection.value
+  if (pinging) return
+  pinging = true
+  try {
+    const s = await sessionOf(conn.local.root)
+    if (!s || s.root !== conn.local.root || !same(conn, connection.value)) return
+    conn.token = s.key
+    writeTab({ url: conn.url, token: conn.token, tab: true, local: { ...conn.local } })
+    stopped.value = false
+  } catch {
+  } finally {
+    pinging = false
+  }
+}
+setInterval(() => {
+  if (document.visibilityState !== 'visible') return
+  if (stopped.value && connection.value?.local?.self) reconnect()
+  else if (Date.now() - pinged >= PING) ping()
+}, 1000)
 document.addEventListener('visibilitychange', ping)
 addEventListener('focus', ping)
 
@@ -655,15 +678,35 @@ export async function connectLink(url, token) {
  * (Root.vue). Tested as connect does and kept for this browser tab only, as a link's is, but with its recent files and
  * views kept by folder. Only a loopback URL: a #local= can't connect the page anywhere else.
  */
-export async function connectLocal(url, token, { name, root }) {
-  if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(String(url))) throw new ServerError('This local link doesn’t point at this computer.')
+export async function connectLocal(url, token, { name, root, self = false }) {
+  // npx csvmax serves the folder under /api (at its root before version 0.2).
+  if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/api)?\/?$/.test(String(url))) throw new ServerError('This local link doesn’t point at this computer.')
   const conn = await check(url, token).catch((e) => {
     if (!e.message.startsWith('Couldn’t reach')) throw e
     throw new ServerError(
       'Couldn’t reach npx csvmax on this computer: it has stopped (run it again), or the browser kept this page from reaching it. Chrome and Firefox ask first: allow this site to reach apps on your device. Safari doesn’t allow it.'
     )
   })
-  use({ ...conn, tab: true, local: { name: String(name || 'Folder'), root: String(root || conn.url) } })
+  use({ ...conn, tab: true, local: { name: String(name || 'Folder'), root: String(root || conn.url), self } })
+}
+
+// --- A page npx csvmax serves itself ----------------------------------------------------------------------------------
+// npx csvmax (bin/csvmax.mjs) serves csvmax at http://127.0.0.1:<port>/app/ and the folder at /api/ of the same origin.
+// Such a page asks GET /api/?session for the folder and its key, which only a page of this origin can read.
+export const servedLocally = location.protocol === 'http:' && /^(127\.0\.0\.1|localhost)$/.test(location.hostname)
+/** { key, name, root } of the npx csvmax serving this page, or null (another server here, such as Vite's). */
+async function sessionOf(reconnect = '') {
+  const res = await fetch(`${location.origin}/api/?session${reconnect ? `&reconnect=${encodeURIComponent(reconnect)}` : ''}`, { cache: 'no-store', signal: AbortSignal.timeout(PING_WAIT) })
+  const s = res.ok ? await res.json().catch(() => null) : null
+  return typeof s?.key === 'string' && typeof s.root === 'string' ? s : null
+}
+/** Connect this tab to the folder of the npx csvmax serving the page; false when none does (nothing is changed). */
+export async function connectSelf() {
+  if (!servedLocally) return false
+  const s = await sessionOf().catch(() => null)
+  if (!s) return false
+  await connectLocal(`${location.origin}/api`, s.key, { name: s.name, root: s.root, self: true })
+  return true
 }
 
 /** { url, token } once GET / answers with them; throws a ServerError saying what went wrong. */

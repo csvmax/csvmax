@@ -607,6 +607,7 @@ watch(tables, (list) => {
     <StoppedDialog
       v-if="server.stopped.value && server.connection.value?.local"
       :root="server.connection.value.local.root"
+      :self="!!server.connection.value.local.self"
       :files="unsavedFiles"
       @download="downloadUnsaved"
       @disconnect="disconnectStopped"

@@ -54,7 +54,12 @@ const open = new URLSearchParams(location.search).get('open')
 // is for this run only, and the tab keeps the connection.
 const local = location.hash.startsWith('#local=') ? location.hash.slice('#local='.length) : null
 if (local !== null) history.replaceState(history.state, '', `${location.pathname}${location.search}`)
-const linking = ref(open !== null || local !== null)
+// Served by npx csvmax itself (http://127.0.0.1:<port>/app/): connected to its folder before anything shows, at each
+// load (server.js connectSelf), unless a link says otherwise. Nothing is said while it asks: on another server at
+// that address (Vite's) it answers at once that it isn't one.
+const selfServed = local === null && open === null && server.servedLocally
+const folder = local !== null || selfServed
+const linking = ref(open !== null || folder)
 const linkError = ref('')
 const withoutOpen = () => {
   const q = new URLSearchParams(location.search)
@@ -128,7 +133,7 @@ async function openLocal() {
   try {
     const link = decode(local)
     if (typeof link?.server !== 'string' || typeof link.key !== 'string') throw new Error('This local link is broken. Run npx csvmax again.')
-    await server.connectLocal(link.server, link.key, link)
+    await server.connectLocal(link.server, link.key, { name: link.name, root: link.root })
   } catch (e) {
     linkError.value = e.message
     return
@@ -145,7 +150,18 @@ function skipLink() {
 
 // A tab reloaded after the demo, without its link: the app's home, not the demo file its URL may name.
 if (!linking.value && leftDemo()) history.replaceState(history.state, '', server.homePath)
+async function openSelf() {
+  try {
+    await server.connectSelf()
+  } catch (e) {
+    linkError.value = e.message
+    return
+  }
+  start()
+  linking.value = false
+}
 if (local !== null) openLocal()
+else if (selfServed) openSelf()
 else if (linking.value) openLink()
 else start()
 </script>
@@ -153,14 +169,14 @@ else start()
 <template>
   <div v-if="linking" class="link-page">
     <template v-if="linkError">
-      <p class="lead">{{ local !== null ? 'Couldn’t open the folder' : 'Couldn’t open the link' }}</p>
+      <p class="lead">{{ folder ? 'Couldn’t open the folder' : 'Couldn’t open the link' }}</p>
       <p class="error" role="alert"><span class="dot" />{{ linkError }}</p>
       <p>Nothing was connected or saved.</p>
       <div class="actions">
         <button class="primary" @click="skipLink">Continue to csvmax</button>
       </div>
     </template>
-    <p v-else class="lead" role="status">{{ local !== null ? 'Opening the folder…' : 'Opening the link…' }}</p>
+    <p v-else class="lead" role="status">{{ selfServed ? '' : local !== null ? 'Opening the folder…' : 'Opening the link…' }}</p>
   </div>
   <template v-else>
     <BaseApp
