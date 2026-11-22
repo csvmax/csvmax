@@ -5,7 +5,8 @@
  * and a saturation factor (1 for a full color, near 0 for gray), which table.css turns into a chip in either theme.
  */
 
-// Names are saved in files (CSVY `types:`, the browser's views): add colors freely, but never rename or drop one.
+// Names are saved in files (CSVY `types:`, the browser's views): add colors freely, but never rename or drop one
+// (a name taken out of the palette stays readable in RENAMED).
 export const COLORS = {
   blue: { hue: 225, sat: 1 },
   cyan: { hue: 200, sat: 1 },
@@ -18,29 +19,30 @@ export const COLORS = {
   pink: { hue: 300, sat: 1 },
   purple: { hue: 275, sat: 1 },
   indigo: { hue: 250, sat: 1 },
-  gray: { hue: 40, sat: 0.08 },
-  // Common words' own shades (below), close to palette colors but not the same: an option keeps its word's color.
-  tangerine: { hue: 24, sat: 1 },
-  amber: { hue: 44, sat: 1 },
-  aqua: { hue: 188, sat: 1 },
-  azure: { hue: 214, sat: 1 },
-  violet: { hue: 268, sat: 1 },
   slate: { hue: 215, sat: 0.35 },
+  gray: { hue: 40, sat: 0.08 },
 }
+// Common words' own shades before slate joined the palette: still read, as the palette color next to each, which a
+// save then writes.
+const RENAMED = { tangerine: 'orange', amber: 'yellow', azure: 'blue', violet: 'purple', aqua: 'cyan' }
 
 /** The colors Field settings offers for an option, in order. */
-export const PALETTE = ['blue', 'cyan', 'teal', 'green', 'lime', 'yellow', 'orange', 'red', 'pink', 'purple', 'indigo', 'gray']
-// What a new value gets, in this order: red and green are left out, so an arbitrary value never looks like yes/no.
-const AUTO = PALETTE.filter((c) => c !== 'red' && c !== 'green')
+export const PALETTE = Object.keys(COLORS)
+// What a new value gets, in this order: red and green are left out, so an arbitrary value never looks like yes/no,
+// and slate, so it never looks like low.
+const AUTO = PALETTE.filter((c) => c !== 'red' && c !== 'green' && c !== 'slate')
 
 /** Every chip's color in a Chips column with "One color" on. */
 export const ONE_COLOR = COLORS.slate
 
 /** A color name as { hue, sat }; an unknown one is gray. */
-export const colorOf = (name) => COLORS[name] ?? COLORS.gray
+export const colorOf = (name) => COLORS[colorName(name)] ?? COLORS.gray
 
-/** A saved color name in its own spelling, or null when it isn't one. */
-export const colorName = (x) => (typeof x === 'string' && Object.hasOwn(COLORS, x.trim().toLowerCase()) ? x.trim().toLowerCase() : null)
+/** A saved color name as the palette spells it (an old shade as its palette color), or null when it isn't one. */
+export function colorName(x) {
+  const name = typeof x === 'string' ? x.trim().toLowerCase() : ''
+  return Object.hasOwn(RENAMED, name) ? RENAMED[name] : Object.hasOwn(COLORS, name) ? name : null
+}
 
 // Matched whole, ignoring case and surrounding spaces; comma-separated.
 const groups = [
@@ -56,12 +58,12 @@ const groups = [
       'cancelled, canceled, blocked, blocker, invalid, unavailable, offline, down, unhealthy, expired, ' +
       'overdue, unpaid, broken, fatal, critical, urgent, highest, p0, hot',
   ],
-  ['tangerine', 'high, major, p1, warm, pending, on hold, waiting, paused, draft'],
-  ['amber', 'medium, normal, p2, warning, warn, maybe, partial'],
+  ['orange', 'high, major, p1, warm, pending, on hold, waiting, paused, draft'],
+  ['yellow', 'medium, normal, p2, warning, warn, maybe, partial'],
   ['slate', 'low, lowest, minor, trivial, p3'],
-  ['azure', 'todo, to do, open, new, backlog, planned, scheduled, info, cold'],
-  ['violet', 'in progress, doing, wip, review, in review'],
-  ['aqua', 'cool'],
+  ['blue', 'todo, to do, open, new, backlog, planned, scheduled, info, cold'],
+  ['purple', 'in progress, doing, wip, review, in review'],
+  ['cyan', 'cool'],
   ['gray', 'closed, archived, deprecated, obsolete, debug, trace, n/a, na, unknown, none, null, nil, tbd, ?, —, –, -'],
 ]
 const WORDS = new Map(groups.flatMap(([color, list]) => list.split(', ').map((word) => [word, color])))

@@ -350,7 +350,7 @@ button { border: none; background: transparent; color: var(--ink); }
 .remove:hover { background: var(--hover); color: var(--red); }
 .palette {
   display: grid;
-  grid-template-columns: repeat(12, 26px);
+  grid-template-columns: repeat(13, 26px);
   justify-content: start;
   gap: 6px;
   flex-basis: 100%;

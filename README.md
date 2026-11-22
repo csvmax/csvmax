@@ -399,22 +399,22 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   until you change it, so adding a value never recolors the others. Field
   settings lists the options as Airtable does: a swatch per option opens the
   palette (blue, cyan, teal, green, lime, yellow, orange, red, pink, purple,
-  indigo, gray; light chips in either theme), the name is edited in place, the
-  grip drags it elsewhere in the list (the cell editor lists them in that
-  order), × deletes it, and **+ Add option** (or Enter in a name) adds one. A
-  new option gets the next color in palette order that is used least, red and
-  green left out so an arbitrary value never looks like yes/no; once all are
-  used they come round again. Common words get the color you'd expect as they
-  become options (added, typed, pasted, or moved over from an older file),
-  whatever their case: yes, true, done, approved in green; no, false, failed,
-  blocked in red; critical → high → medium → low from red through orange and
-  amber to gray-blue; todo / open in blue, in progress / review in purple,
-  pending / on hold in orange, closed / archived in gray; hot, warm, cold,
-  cool; n/a, unknown, none in gray. After that they can be recolored like any
-  option. The settings switch between single and multi-select (a
-  comma-separated list, "frontend, auth", is one chip per item; in Medium and
-  Tall rows a cell's chips wrap onto as many lines as the row shows) and have
-  **Allow new values**:
+  indigo, slate, gray; light chips in either theme), the name is edited in
+  place, the grip drags it elsewhere in the list (the cell editor lists them in
+  that order), × deletes it, and **+ Add option** (or Enter in a name) adds
+  one. A new option gets the next color in palette order that is used least,
+  red and green left out so an arbitrary value never looks like yes/no, and
+  slate so it never looks like low; once all are used they come round again.
+  Common words get the color you'd expect as they become options (added,
+  typed, pasted, or moved over from an older file), whatever their case: yes,
+  true, done, approved in green; no, false, failed, blocked in red; critical
+  → high → medium → low from red through orange and yellow to slate; todo /
+  open in blue, in progress / review in purple, pending / on hold in orange,
+  closed / archived in gray; hot, warm, cold, cool; n/a, unknown, none in
+  gray. After that they can be recolored like any option. The settings switch
+  between single and multi-select (a comma-separated list, "frontend, auth",
+  is one chip per item; in Medium and Tall rows a cell's chips wrap onto as
+  many lines as the row shows) and have **Allow new values**:
   - On (the default), a value typed or pasted into a cell that isn't an option
     joins the list at the end with the next color, and keeps it from then on.
     Turning it on adds the values cells already hold, in the colors they show.
@@ -436,7 +436,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   saves the file and adds it.
 
   **One color for every chip** (off by default) paints all of the column's
-  chips one gray-blue instead of their options' colors, in cells, cards, the
+  chips slate instead of their options' colors, in cells, cards, the
   popups, the editor's list and Copy as SVG; the options keep their colors for
   when it is off again. It is saved as `oneColor: true`.
   Editing a Chips cell (double-click, Enter or typing on it, in the table, the
@@ -954,9 +954,10 @@ types:
 Text columns have no entry. A Chips column's `options` are in the editor's
 order, each `{name, color}`; `open` is Allow new values. A color is one of
 `blue`, `cyan`, `teal`, `green`, `lime`, `yellow`, `orange`, `red`, `pink`,
-`purple`, `indigo`, `gray`, or a common word's own shade (`tangerine`,
-`amber`, `aqua`, `azure`, `violet`, `slate`), which options moved over from
-older files and common words keep. An option written as its name alone
+`purple`, `indigo`, `slate`, `gray`. The shades common words had before
+(`tangerine`, `amber`, `azure`, `violet`, `aqua`) are still read, as `orange`,
+`yellow`, `blue`, `purple` and `cyan`, and written so the next time csvmax
+saves the column. An option written as its name alone
 (`options: [Done, Later]`), or with a color csvmax doesn't know, gets one as a
 new option would. Entries saved before options (`open: true, extra: […]` or
 `open: false, dictionary: […]`) are still read, and written as `options` on
