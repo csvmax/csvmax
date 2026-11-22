@@ -89,7 +89,7 @@ function goBack() {
 
 const WHY = {
   'read-only': 'Store public URLs needs a read-write key.',
-  'public-off': 'Store public URLs needs the space’s public links (Highland’s public module).',
+  'public-off': 'Store public URLs needs public links, which are off on this server.',
   'invalid-token': 'Connect again with a current key.',
 }
 
@@ -112,9 +112,9 @@ onUnmounted(() => {
       <button v-if="error.code === 'network'" type="button" class="link" @click="init">Try again</button>
     </p>
     <p v-else-if="state === 'silent'" class="error" role="alert">
-      <span class="dot" /><span>The pick page at {{ host }}/ui/pick/ didn’t answer. Upload works with a Highland server that lets this site frame its pick page.</span>
+      <span class="dot" /><span>The pick page at {{ host }}/ui/pick/ didn’t answer. Upload needs a server that lets this site frame its pick page.</span>
     </p>
-    <iframe ref="frame" :src="src" title="Highland pick page" :class="{ waiting: state !== 'open' }" />
+    <iframe ref="frame" :src="src" :title="`Pick page of ${host}`" :class="{ waiting: state !== 'open' }" />
   </dialog>
 </template>
 

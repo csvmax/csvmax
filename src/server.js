@@ -393,7 +393,7 @@ export async function publicUrl(key, folder = false) {
       res = await request(connection.value, path, { method, query: '?public' })
     } catch (e) {
       if (e.status === 403 && /read-only/i.test(e.reason)) throw new ServerError('the key is read-only, so it can’t make files public', 403, e.reason)
-      if (e.status === 403 && /public module/i.test(e.reason)) throw new ServerError('public links are off for this space (Highland’s public module)', 403, e.reason)
+      if (e.status === 403 && /public module/i.test(e.reason)) throw new ServerError('public links are off on this server', 403, e.reason)
       if (e.status === 404) throw new ServerError('not found on the server (404)', 404, e.reason)
       throw e
     }
@@ -401,7 +401,7 @@ export async function publicUrl(key, folder = false) {
     try {
       info = await res.json()
     } catch {}
-    if (typeof info?.public !== 'boolean') throw new ServerError('the server doesn’t make public links (Highland does)')
+    if (typeof info?.public !== 'boolean') throw new ServerError('the server doesn’t make public links')
     return info
   }
   let info = await ask('GET')
@@ -490,7 +490,7 @@ function download(key, query = '') {
       const bytes = await res.arrayBuffer()
       // Sent as text, or text whatever its type says (an SVG is text, and an image).
       if (/^(text\/|application\/(json|xml|yaml|toml))/.test(type) || (!type.includes('svg') && isText(bytes)))
-        throw new ServerError('the server sent text, not an image: it has to keep binary files (Highland’s binary module)')
+        throw new ServerError('the server sent text, not an image: it has to keep binary files')
       return URL.createObjectURL(new Blob([bytes], { type: type.startsWith('image/') ? type : '' }))
     })()
     url.catch(() => {})

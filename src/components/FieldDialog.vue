@@ -349,14 +349,13 @@ onMounted(async () => {
                 <input id="upload-folder" v-model="uploadFolder" v-bind="NO_FILL" name="upload-folder" class="mono" spellcheck="false" placeholder="The cell’s folder, or the column’s" />
                 <button type="button" class="pick-folder" @click="pickUploadFolder">Pick…</button>
               </div>
-              <p class="muted">Where Highland’s uploader opens for this column. Empty: the folder of the cell’s first file, else the one the column’s files are in most.</p>
+              <p class="muted">Where the uploader opens for this column. Empty: the folder of the cell’s first file, else the one the column’s files are in most.</p>
             </div>
             <label class="check">
               <input v-model="uploadFirst" type="checkbox" name="upload-first" />
               <span>
-                <strong>Open uploader first</strong> Double-click, Enter or a click in the card popup opens Highland’s uploader in the Upload
-                folder, to drop, paste or upload a file into the cell; its “Pick or type a path” button goes back to the picker. On a server
-                that isn’t Highland, the picker opens as before.
+                <strong>Open uploader first</strong> Double-click, Enter or a click in the card popup opens the uploader in the Upload
+                folder, to drop or upload a file into the cell; its “Pick or type a path” button goes back to the picker.
               </span>
             </label>
           </div>

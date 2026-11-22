@@ -2285,11 +2285,15 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
             <p v-if="demoError" class="demo-error" role="alert"><span class="dot" />{{ demoError }}</p>
             <button class="try" :disabled="demoConnecting" @click="tryDemo">{{ demoConnecting ? 'Connecting…' : 'Try the demo' }}<span v-if="!demoConnecting" class="arrow" aria-hidden="true">→</span></button>
           </section>
-          <!-- For people with a server of their own: the bottom-right button's form, in the middle of the page. -->
+          <!-- What a folder (npx csvmax) or a server adds: the bottom-right button's form, in the middle of the page. -->
           <section v-if="!server.connection.value" class="own-server" aria-labelledby="own-server-title">
             <div>
-              <h2 id="own-server-title">Already have a server?</h2>
-              <p>Connect your Highland space or another file server to open and save files there.</p>
+              <h2 id="own-server-title">Connect a folder or server for more</h2>
+              <ul>
+                <li>Every edit saves back to the file</li>
+                <li>Bases: linked tables, queried together with SQL</li>
+                <li>Images and Markdown documents from the folder in cells and cards</li>
+              </ul>
             </div>
             <button @click="connectButton.show({ centered: true })">Connect…</button>
           </section>
@@ -2743,6 +2747,13 @@ button.more-item .changed::before { content: ''; display: inline-block; width: 7
 .try-demo + .own-server { margin-top: 12px; }
 .own-server > div { flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .own-server h2 { margin: 0; color: var(--ink); font-size: 14px; font-weight: 600; }
+.own-server ul { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 0; padding: 0; list-style: none; }
+.own-server li { display: flex; align-items: baseline; gap: 9px; }
+.own-server li::before { content: ''; flex: none; width: 5px; height: 5px; background: var(--muted); transform: translateY(-2px); }
+/* A phone: the list takes the width, the button goes under it. */
+@media (max-width: 480px) {
+  .own-server { flex-direction: column; align-items: flex-start; gap: 12px; }
+}
 .own-server button { flex: none; padding: 6px 14px; border: 1px solid var(--edge); background: transparent; }
 .own-server button:hover { background: var(--hover); }
 .demo-error .dot { flex: none; width: 10px; height: 10px; background: var(--red); }
