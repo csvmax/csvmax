@@ -129,8 +129,9 @@ Remove an item when it is fixed; add new ones as they come up.
   apps on this device" prompt). Serving the app itself from the CLI would fix
   it, at the cost of shipping the build in the package.
 - The token is new each run: a tab left open from an earlier run says
-  "npx csvmax stopped" for good and can't save; the new run opens a new tab.
-  Edits waiting in the old tab have to be downloaded and copied over by hand.
+  "npx csvmax stopped" for good (its dialog) and can't save; the new run opens a
+  new tab. Edits waiting in the old tab are downloaded from the dialog and
+  copied over by hand.
 - The heartbeat (`GET /?ping` every 4 s) runs only while the tab is shown, so a
   hidden tab learns the server stopped when it is shown again.
 - `GET /` walks the whole folder every time the app lists it (the Open file

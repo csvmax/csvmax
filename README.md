@@ -1174,11 +1174,16 @@ within a few seconds: while it is shown it asks the folder's server
 `GET /?ping` every 4 seconds (answered without reading the folder), and a
 request that fails, isn't answered within 3 seconds (a paused process keeps its
 port open) or gets a 401 (another run, with its own token, has the port) counts
-as stopped. The status bar then says "npx csvmax stopped: edits won't be saved"
-(or "Not saved: npx csvmax stopped" with edits waiting), and the connection
-button turns red, "<folder> · stopped", its panel saying to download unsaved
-changes before running it again. Once the same run answers again (it was only
-paused, such as a laptop asleep), the waiting edits are saved.
+as stopped. A dialog then covers the page ("Disconnected: npx csvmax
+stopped", `StoppedDialog.vue`), so nothing more is edited where it can't be
+saved; Esc doesn't close it. It lists each file with edits the folder didn't
+get (a base's tables and its base file too) with a **Download** of it as it
+would have been saved, shows `cd <folder>` and `npx csvmax` with **Copy** to
+start again (in a new tab), and has **Disconnect**, which leaves without
+asking or trying to save. Behind it the status bar says "npx csvmax stopped"
+and the connection button is red, "<folder> · stopped". Once the same run
+answers again (it was only paused, such as a laptop asleep), the dialog closes
+and the waiting edits are saved.
 
 - **What is in the workspace**: every file under the folder except hidden ones
   (a name starting with a dot, in any folder of its path), `node_modules`, and
@@ -1497,6 +1502,7 @@ src/
     MainImage.vue           a card's main image: in the popup's sidebar or as a card's cover or an image-only card; URL or server image, placeholder
     PathPicker.vue          the Server path picker (lazy): the server's tree filtered to a kind, search, Path box (one per line with Allow multiple), Upload…, public links, Connect when not connected
     HighlandPick.vue        Upload… on a Highland server: its pick page in a frame inside a modal, its postMessage handshake (lazy)
+    StoppedDialog.vue       local mode's npx csvmax stopped: blocks the page; unsaved files to download, the command to run again, Disconnect
     UploadDialog.vue        Upload… on any other server: folder tree, New folder, drop or choose files, numbered names, upload (lazy)
     PathPreview.vue         a Server path field in the card popup (lazy): its .md file read, its image, a list with thumbnails for several, or Missing
     FieldDialog.vue         the Field settings dialog: name, types by group in a sidebar, the type's settings, Data ⇄ Formula confirmation

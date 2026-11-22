@@ -15,6 +15,7 @@ import { theme, toggleTheme } from './theme.js'
 import FullscreenButton from './components/FullscreenButton.vue'
 import DemoBadge from './components/DemoBadge.vue'
 import DemoWelcome from './components/DemoWelcome.vue'
+import StoppedDialog from './components/StoppedDialog.vue'
 import { readBase, writeBase, renameTable, renameLinks, snapshot, merge, same, copy } from './base.js'
 import { createHub } from './linkhub.js'
 import { darkBackground, faviconFor } from './base-icons.js'
@@ -430,6 +431,25 @@ async function disconnect() {
   emit('leave', server.homePath)
 }
 
+// Local mode's server gone (StoppedDialog): the tables and the base file with edits it didn't get, each downloadable
+// as it would have been saved; Disconnect leaves without asking or saving (a paused server would hang the save).
+const unsavedFiles = computed(() => [
+  ...(['saving', 'error'].includes(saveState.value.state) ? [props.baseKey] : []),
+  ...tables.value.filter((t) => ['saving', 'error'].includes(states.value[t.id])).map((t) => t.path),
+])
+async function downloadUnsaved(key) {
+  if (key !== props.baseKey) return tables.value.filter((t) => t.path === key).forEach((t) => apps.get(t.id)?.downloadUnsaved())
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([await writeBase(base.value)], { type: 'text/yaml' }))
+  a.download = key.split('/').at(-1)
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+function disconnectStopped() {
+  server.disconnect()
+  emit('leave', server.homePath)
+}
+
 // The header's events, the same in every table's App and in the page without one.
 const headerOn = {
   pick: (id) => (activeId.value = id),
@@ -584,6 +604,13 @@ watch(tables, (list) => {
       </div>
     </div>
 
+    <StoppedDialog
+      v-if="server.stopped.value && server.connection.value?.local"
+      :root="server.connection.value.local.root"
+      :files="unsavedFiles"
+      @download="downloadUnsaved"
+      @disconnect="disconnectStopped"
+    />
     <BaseDetails
       v-if="details && base"
       :base="base"

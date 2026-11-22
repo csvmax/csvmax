@@ -11,6 +11,7 @@ import OpenDialog from './components/OpenDialog.vue'
 import ServerPathDialog from './components/ServerPathDialog.vue'
 import DeleteDialog from './components/DeleteDialog.vue'
 import GoneDialog from './components/GoneDialog.vue'
+import StoppedDialog from './components/StoppedDialog.vue'
 import ConflictDialog from './components/ConflictDialog.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import MoreMenu from './components/MoreMenu.vue'
@@ -1500,11 +1501,15 @@ const blankStart = () => loadText('', '', { tab: 'table' })
 /** Disconnected with nothing open: ask about a stored local table (resume), else the blank start page. */
 const startLocal = () => (hasStored() ? resume() : blankStart())
 
-/** Disconnect: forget the server; a file open from it (or waiting to) closes, then startLocal. */
-async function disconnectServer() {
+/**
+ * Disconnect: forget the server; a file open from it (or waiting to) closes, then startLocal. force: from
+ * StoppedDialog, where the server can't take a save (it would hang on a paused one) and the dialog already offered
+ * the unsaved file.
+ */
+async function disconnectServer({ force = false } = {}) {
   // A base closes first: BaseApp asks every table.
   if (inBase) return emit('disconnect')
-  if (!(await leaveServerFile())) return
+  if (!force && !(await leaveServerFile())) return
   server.disconnect()
   closeOpenDialog()
   detach()
@@ -1809,8 +1814,13 @@ else if (server.connection.value) {
 
 // For BaseApp: leave (save what's waiting, or ask; false to stay), and the table for a base's SQL report, as this
 // file's own reports read it (sqlSource, sqlColumns), or a throw saying why there is none.
+// Edits not saved to the server (StoppedDialog lists them), and the file as it would have been saved, downloaded.
+const unsaved = computed(() => !!serverKey.value && ['saving', 'error'].includes(saveState.value))
+const downloadUnsaved = () => download(server.isCsvy(serverKey.value) ? 'csvy' : 'csv')
+
 defineExpose({
   leave: leaveServerFile,
+  downloadUnsaved,
   sqlSource() {
     if (unsupported) throw new Error(`${props.tableKey} isn’t a CSVY file: bases hold CSVY files.`)
     if (missing.value) throw new Error(`${props.tableKey} isn’t on the server.`)
@@ -2373,6 +2383,14 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
       @open="openMoved"
       @fork="pathDialog = 'gone'"
       @close-file="closeServerFile"
+    />
+    <!-- Local mode's server gone: over everything, so nothing more is edited (a base shows its own, for all tables). -->
+    <StoppedDialog
+      v-if="server.stopped.value && server.connection.value?.local && !inBase"
+      :root="server.connection.value.local.root"
+      :files="unsaved ? [serverKey] : []"
+      @download="downloadUnsaved"
+      @disconnect="disconnectServer({ force: true })"
     />
     <!-- Hidden while Save mine as a copy asks for a name; canceling that brings it back. -->
     <ConflictDialog
