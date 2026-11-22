@@ -139,12 +139,38 @@ Remove an item when it is fixed; add new ones as they come up.
 - Only `.gitignore` files are read, not `.git/info/exclude` or git's global
   excludes file.
 - Moving or deleting the last file of a folder leaves the empty folder.
-- The app still says "server" in places (Work on a file from server, Save to
-  server…, not found on the server); the folder's name shows where it names
-  the server (Files on …, Search …, Delete … from …).
+- The app still says "server" in places (Save to server, not found on the
+  server); the folder's name shows where it names the server (Files on …,
+  Search …, Delete … from …).
 - A `#local=` link opened in a tab that already shows csvmax at the same URL
   (only the `#` part differs) isn't read until a reload: the browser doesn't
   load the page again. `npx csvmax` always opens a new tab.
+
+## The local table
+
+- Its name (the file it was imported from) is kept only to suggest a name for
+  downloads and Save to server; nothing shows it. A table stored before this
+  version has no "last changed" time: its first prompt shows the size only.
+- The Text tab's Paste replaces the local table's text without asking (it is
+  an edit there, like typing); only a whole file opened (Open local file…, a
+  drop, the empty page's Paste) asks first.
+- Connected, the stored table is offered for upload when connecting and on
+  each load only: one written meanwhile by another tab that is still
+  disconnected shows up with the next load. Two tabs disconnected share it,
+  and the last to write wins (as before).
+- Save to server of the stored table uses the header row and delimiter set
+  now (they are global), and its view: in the file for CSVY, in this browser
+  for CSV.
+- A file dropped while a question or the upload's name dialog is up is
+  ignored; dropped while another dialog is up (Field settings…) it is taken
+  as before. While the Open file dialog is up, "Drop to open" is drawn under
+  it, but a drop on it still uploads.
+- The locked Open file dialog and the questions without a cancel ignore Esc;
+  a browser that closes a dialog anyway (Chromium's rule for a repeated Esc
+  without a click between) gets it shown again at once. Not seen in headless
+  Chromium, where two Esc presses left it up.
+- The Open file dialog's Paste reads the clipboard, which the browser may ask
+  about or refuse (it then says so in the dialog).
 
 ## Demo mode and links
 

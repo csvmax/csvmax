@@ -5,7 +5,8 @@ import ComboBox from './ComboBox.vue'
 import { NO_FILL } from '../pickers.js'
 
 const props = defineProps({
-  // 'new' for New file (an existing key is refused), 'save' for Save to server…, 'copy' for Save a copy to server…
+  // 'new' for New file (an existing key is refused), 'upload' for a local file or the table stored in this browser,
+  // uploaded as it is (App then asks whether to open it), 'copy' for Save a copy to server…
   // and 'fork' for Save mine as a copy, when the server's copy changed too (an existing key is overwritten after
   // asking; a copy never goes over the open file, current). 'gone' is Save mine as a copy when the open file, current,
   // is gone from the server: the copy may take its old path. 'move' is Rename / Move… of current, in its format; a
@@ -13,7 +14,7 @@ const props = defineProps({
   // key is refused), created by action (key). 'table' is New table… in a base's Edit details: always a CSVY file (an
   // existing key is refused), created by action (key).
   mode: { type: String, default: 'new' },
-  // The name to start from, without its extension, and whether CSVY is picked at first.
+  // Upload: the name to start from, without its extension, and whether CSVY is picked at first.
   name: { type: String, default: '' },
   csvy: Boolean,
   // Save a copy and fork: the open server file's key. The copy starts in its folder as "<name> copy", in its format.
@@ -111,7 +112,7 @@ onMounted(async () => {
 <template>
   <dialog ref="dialog" class="path-dialog" aria-labelledby="path-title" @close="emit('close')" @pointerdown.self="dialog.close()">
     <form @submit.prevent="submit">
-      <h2 id="path-title">{{ { new: 'New file on the server', base: 'New base on the server', table: 'New table on the server', save: 'Save to server', copy: 'Save a copy to server', fork: 'Save mine as a copy', gone: 'Save mine as a copy', move: 'Rename or move' }[mode] }}</h2>
+      <h2 id="path-title">{{ { new: 'New file on the server', base: 'New base on the server', table: 'New table on the server', upload: 'Save to server', copy: 'Save a copy to server', fork: 'Save mine as a copy', gone: 'Save mine as a copy', move: 'Rename or move' }[mode] }}</h2>
       <div class="field">
         <label for="path-folder">Folder</label>
         <ComboBox
@@ -155,11 +156,11 @@ onMounted(async () => {
       <p v-else-if="moving" class="note">The file keeps its format ({{ format.toUpperCase() }}).</p>
       <p v-else-if="mode === 'gone'" class="note">Your version is uploaded as the copy, and you go on editing the copy.</p>
       <p v-else-if="mode === 'fork'" class="note">Your version is uploaded as the copy, and you go on editing the copy. {{ current }} stays as it was saved elsewhere.</p>
-      <p v-else class="note">From now on this file saves to the server as you edit.</p>
+      <p v-else class="note">The table is uploaded as it is now. Open it for editing next, or later from Open file.</p>
       <div class="actions">
         <button type="button" @click="dialog.close()">Cancel</button>
         <button type="submit" class="primary" :disabled="busy">
-          {{ confirming ? (moving ? 'Replace' : 'Overwrite') : { new: 'Create', base: 'Create base', table: 'Create table', save: 'Save to server', copy: 'Save copy', fork: 'Save copy', gone: 'Save copy', move: renaming ? 'Rename' : 'Move' }[mode] }}
+          {{ confirming ? (moving ? 'Replace' : 'Overwrite') : { new: 'Create', base: 'Create base', table: 'Create table', upload: 'Save to server', copy: 'Save copy', fork: 'Save copy', gone: 'Save copy', move: renaming ? 'Rename' : 'Move' }[mode] }}
         </button>
       </div>
     </form>

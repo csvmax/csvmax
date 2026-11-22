@@ -12,6 +12,7 @@ import ServerPathDialog from './components/ServerPathDialog.vue'
 import DeleteDialog from './components/DeleteDialog.vue'
 import GoneDialog from './components/GoneDialog.vue'
 import ConflictDialog from './components/ConflictDialog.vue'
+import ConfirmDialog from './components/ConfirmDialog.vue'
 import MoreMenu from './components/MoreMenu.vue'
 import GalleryView from './components/GalleryView.vue'
 import CardPopup, { ROW_TITLE, canBeMain, canBeImage } from './components/CardPopup.vue'
@@ -71,11 +72,13 @@ const SqlDialog = defineAsyncComponent(() => import('./components/SqlDialog.vue'
 // The Server path picker, fetched with its first use.
 const PathPicker = defineAsyncComponent(() => import('./components/PathPicker.vue'))
 
-// The local file (not one from the server): its text, name, whether it came as CSVY and its view (VIEW_KEY), shared
-// by every browser tab as the one to show at the root URL. A tab with a server file open never writes them: its
-// file is in its URL (/app/f/<key>, see Server files below).
+// The local table (not a server file): its text, the name of the file it was imported from, whether it came as CSVY,
+// its view (VIEW_KEY) and when it last changed (CHANGED_KEY, ms), shared by every browser tab, shown at the root URL
+// while disconnected. Its name is never shown, only suggested for downloads and Save to server. A tab with a server
+// file open, or connected, never writes them: its file is in its URL (/app/f/<key>, see Server files below).
 const TEXT_KEY = 'csvmax:text'
 const NAME_KEY = 'csvmax:name'
+const CHANGED_KEY = 'csvmax:changed'
 const HEADER_KEY = 'csvmax:header'
 const DELIMITER_KEY = 'csvmax:delimiter'
 // Text size, one for the table and one for the Gallery; before the Gallery had its own, the table's was both.
@@ -139,17 +142,32 @@ const urlFile = inBase ? { key: props.tableKey, tab: TABS.includes(props.tableTa
   const view = new URLSearchParams(location.search).get('view')
   return key === null ? null : { key, tab: TABS.includes(view) ? view : 'table' }
 })()
-// Whether this tab starts on the local file (the root URL), kept in localStorage.
-const localStart = !urlFile && !props.blank
+/** Whether a local table is stored in this browser (one with text: Clear and Discard take it out). */
+const hasStored = () => !!load(TEXT_KEY)?.trim()
+/** Take the stored local table out of this browser. */
+function clearStored() {
+  for (const key of [TEXT_KEY, NAME_KEY, CSVY_KEY, VIEW_KEY, CHANGED_KEY])
+    try {
+      localStorage.removeItem(key)
+    } catch {}
+}
+// The root URL (or the page after a base closed). While disconnected it shows the local table, but one stored is
+// opened only once the user chooses Continue (resume); while connected it is never shown (the Open file dialog is).
+const atRoot = !urlFile
+// Whether this tab starts on the local table: disconnected, with none stored to ask about (so an empty one).
+const localStart = atRoot && !server.connection.value && !hasStored()
 // The key of the server file open in this browser tab; its text isn't kept, a reload fetches it again.
 const serverKey = ref('')
 // The URL's server file while it waits to open: until the browser is connected, or after it couldn't be read.
 const pendingKey = ref(urlFile?.key ?? '')
-// Nothing open yet after a base closed: not the local file until one is opened (loadText).
-const blankNow = ref(props.blank)
+// Nothing open, and not the local table either (so nothing is written to it): while connected with no file open, and
+// while a stored table waits for Continue. loadText ends it, unless asked to stay blank (its blank).
+const blankNow = ref(atRoot && !localStart)
 // A local file shows here: not a server file, nor one waiting to open. A base's table never is one.
 const local = computed(() => !inBase && !blankNow.value && !serverKey.value && !pendingKey.value)
 const text = ref((localStart && load(TEXT_KEY)) || '')
+// Clear (Table and Text tabs): disconnected, with something in the local table.
+const clearable = computed(() => local.value && !server.connection.value && !!text.value.trim())
 const name = ref((localStart && load(NAME_KEY)) || '')
 const header = ref(load(HEADER_KEY) !== 'false')
 const storedDelimiter = load(DELIMITER_KEY)
@@ -236,16 +254,17 @@ function validView(v) {
 // The gallery's title as the row's number ("Row #N") instead of a column's text: kept as this object, which no
 // column name can be (in CSVY too; older versions read it as no title chosen).
 const ROW_NUMBER = Object.freeze({ rowNumber: true })
-const savedView = localStart ? loadView() : validView(null)
-if (localStart) {
+if (atRoot) {
   const legacy = load(LEGACY_SQL_KEY)
   if (legacy !== null) {
-    if (legacy.trim() && !savedView.reports?.length) savedView.reports = [{ title: 'Untitled report', query: legacy }]
+    const stored = loadView()
+    if (legacy.trim() && !stored.reports?.length) save(VIEW_KEY, JSON.stringify({ ...stored, reports: [{ title: 'Untitled report', query: legacy }] }))
     try {
       localStorage.removeItem(LEGACY_SQL_KEY)
     } catch {}
   }
 }
+const savedView = localStart ? loadView() : validView(null)
 
 const doc = shallowRef(null)
 // The dialect the text was read in, so a save writes it back the same way.
@@ -259,7 +278,7 @@ function tabFor(view) {
   return t === 'gallery' && !view.gallery?.on ? 'table' : t
 }
 // A server file's URL says its tab once it opens; until then, the Table tab's page says what it waits for.
-const tab = ref(urlFile ? 'table' : tabFor(savedView))
+const tab = ref(localStart ? tabFor(savedView) : 'table')
 // The open file's Gallery view settings (see validView).
 const NO_GALLERY = { on: false, title: null, fields: null, main: null, image: null, cover: false, only: false, size: 'medium' }
 const gallery = ref(savedView.gallery ?? NO_GALLERY)
@@ -294,20 +313,18 @@ const viewState = shallowRef({
   tab: tab.value,
   headerHint: headerHint.value,
 })
-// A query just moved into the reports is kept now, before anything else is saved.
-if (savedView.reports?.length) save(VIEW_KEY, JSON.stringify(viewState.value))
+// The settings CSVY front matter carries with a view (csvy.js toMeta), as they are now.
+const settings = () => ({
+  header: header.value,
+  delimiter: delimiter.value,
+  zoom: tableZoom.value,
+  galleryZoom: galleryZoom.value,
+  popupSize: popupSize.value,
+  popupZoom: popupZoom.value,
+  rowHeight: ROW_HEIGHTS.find((r) => r.lines === lines.value).label.toLowerCase(),
+})
 // The CSVY front matter for the open file as it is now viewed.
-const meta = computed(() =>
-  toMeta(viewState.value, {
-    header: header.value,
-    delimiter: delimiter.value,
-    zoom: tableZoom.value,
-    galleryZoom: galleryZoom.value,
-    popupSize: popupSize.value,
-    popupZoom: popupZoom.value,
-    rowHeight: ROW_HEIGHTS.find((r) => r.lines === lines.value).label.toLowerCase(),
-  })
-)
+const meta = computed(() => toMeta(viewState.value, settings()))
 
 // A column that is gone takes its filters with it.
 watch(columns, (cols) => {
@@ -353,11 +370,16 @@ function applyText() {
 
 function persist() {
   if (!local.value) return
+  const empty = !text.value.trim()
+  const before = load(TEXT_KEY)
   try {
-    if (text.value.length > MAX_STORED) localStorage.removeItem(TEXT_KEY)
+    if (empty || text.value.length > MAX_STORED) localStorage.removeItem(TEXT_KEY)
     else localStorage.setItem(TEXT_KEY, text.value)
+    // Last changed: only when the text did (opening it again isn't a change).
+    if (empty) localStorage.removeItem(CHANGED_KEY)
+    else if (before !== text.value) localStorage.setItem(CHANGED_KEY, String(Date.now()))
   } catch {}
-  save(NAME_KEY, name.value)
+  save(NAME_KEY, empty ? '' : name.value)
 }
 
 // Typing in the text tab re-parses, debounced so a fast typist doesn't rebuild the table per key.
@@ -548,11 +570,12 @@ function onView(view) {
  * Replace everything with a newly opened or pasted document. Its front matter, when it is CSVY,
  * brings the view and settings back; without one the view starts afresh, or as view (a server CSV file's).
  * csvy marks it CSVY even without front matter (an empty server .csvy file); keepTab stays on the tab shown, and
- * tab opens on that one instead of the file's own (Gallery turns its Gallery view on).
+ * tab opens on that one instead of the file's own (Gallery turns its Gallery view on). blank: an empty page that
+ * isn't the local table (blankNow).
  */
-async function loadText(content, fileName = '', { view: fallback = null, csvy: asCsvy = false, keepTab = false, tab: asked = null } = {}) {
+async function loadText(content, fileName = '', { view: fallback = null, csvy: asCsvy = false, keepTab = false, tab: asked = null, blank = false } = {}) {
   content = content.replace(/^﻿/, '')
-  blankNow.value = false
+  blankNow.value = blank
   const front = splitFrontMatter(content)
   let restored = null
   let notice = ''
@@ -610,17 +633,56 @@ function restoreSettings(s) {
   if (r) save(LINES_KEY, String((lines.value = r.lines)))
 }
 
-async function openFile(file) {
-  if (!file || !(await leaveServerFile())) return
-  let content
+/** A local file's text, or null (saying so) when it can't be read. */
+async function readLocal(file) {
   try {
-    content = await file.text()
+    return await file.text()
   } catch {
-    parseError.value = `Could not read ${file.name}. Try opening it again.`
+    tell(`Could not read ${file.name}. Try opening it again.`)
+    return null
+  }
+}
+
+async function openFile(file) {
+  const content = file && (await readLocal(file))
+  if (content !== null && content !== undefined) await openContent(content, file.name)
+}
+
+/**
+ * A local file's content, dropped, picked or pasted as a whole: disconnected, it replaces the local table, asking
+ * first when that has anything in it; connected, it goes to the server (askUpload), as only server files are worked
+ * on then. From the demo, which can't keep it, out of the demo first (to the browser's own connection, or none).
+ */
+async function openContent(content, fileName = '') {
+  const fromDemo = server.demo.value
+  if (fromDemo) {
+    // The demo's file goes with it, and isn't the local table meanwhile (blank).
+    blankNow.value = true
+    detach()
+    server.leaveDemo()
+    await loadText('', '', { blank: true, tab: 'table' })
+    if (server.connection.value) showOpen()
+  }
+  if (server.connection.value) {
+    await askUpload(content, fileName)
+    // Out of the demo onto the browser's own connection: as when connecting, work stored here is offered.
+    if (fromDemo) await offerStored()
+    return
+  }
+  const filled = local.value ? !!text.value.trim() : hasStored()
+  if (filled && (await choose(REPLACE)) !== 'open') {
+    // Back from the demo onto a stored table: it waits for Continue, as on a reload.
+    if (blankNow.value && hasStored()) resume()
     return
   }
   detach()
-  await loadText(content, file.name)
+  await loadText(content, fileName)
+}
+const REPLACE = {
+  title: 'Opening another file replaces the current table.',
+  text: 'Changes will be lost.',
+  buttons: [{ id: 'cancel', label: 'Cancel' }, { id: 'open', label: 'Open', primary: true }],
+  cancel: 'cancel',
 }
 
 function onFileInput(e) {
@@ -629,23 +691,26 @@ function onFileInput(e) {
   openFile(file)
 }
 
-async function pasteDocument() {
-  let content
+/** The clipboard's text, or null (saying so) when the browser won't give it. */
+async function readClipboard() {
   try {
-    content = await navigator.clipboard.readText()
+    return await navigator.clipboard.readText()
   } catch {
-    parseError.value = 'Clipboard not available. Paste into the Text tab instead.'
-    return
+    tell('Clipboard not available. Paste into the Text tab instead.')
+    return null
   }
+}
+
+async function pasteDocument() {
+  const content = await readClipboard()
+  if (content === null) return
   // Into an empty server file, it becomes that file's content and saves.
   const key = serverKey.value
   if (key && !doc.value) {
     await loadText(content, name.value, { view: viewState.value, csvy: server.isCsvy(key) })
     return changed()
   }
-  if (!(await leaveServerFile())) return
-  detach()
-  await loadText(content)
+  await openContent(content)
 }
 
 // The Download menu, one entry per option: file() gives the text to save, its name (from the
@@ -676,26 +741,18 @@ const DOWNLOADS = [
   },
 ]
 
-// While connected, the Download menu also uploads the file, which then saves there as it is edited.
-const SAVE_TO_SERVER = {
-  id: 'server',
-  title: 'Save to server…',
-  note: 'Upload this file to your server as CSV or CSVY, and keep saving it there as you edit.',
-}
-// With a server file open, it uploads a copy instead: the open file stays the one being edited.
+// With a server file open, the Download menu also uploads a copy: the open file stays the one being edited.
 const SAVE_COPY = {
   id: 'server',
   title: 'Save a copy to server…',
   note: 'Upload a copy under a new name. You keep editing this file.',
 }
 const downloads = computed(() =>
-  server.connection.value
-    ? [...DOWNLOADS, { ...(serverKey.value ? SAVE_COPY : SAVE_TO_SERVER), off: server.demo.value ? server.DEMO_OFF : '' }]
-    : DOWNLOADS
+  server.connection.value && serverKey.value ? [...DOWNLOADS, { ...SAVE_COPY, off: server.demo.value ? server.DEMO_OFF : '' }] : DOWNLOADS
 )
 
 async function download(id) {
-  if (id === 'server') return (pathDialog.value = serverKey.value ? 'copy' : 'save')
+  if (id === 'server') return (pathDialog.value = 'copy')
   flushTable()
   const tsv = dialect.value.delimiter === '\t'
   const [, base = 'data', own] = name.value.match(/^(.+?)(\.[^.]*)?$/) ?? []
@@ -834,7 +891,7 @@ const barObserver = new ResizeObserver(() => fitBar())
 onMounted(() => barObserver.observe(bar.value))
 // What changes the toolbar items' widths besides the window's.
 watch(
-  () => [tab.value, !!doc.value, !!sort.value && sort.value.title, suggestionCount.value > 0, copied.value, rules.value.length, columns.value.filter((c) => !c.visible).length, server.connection.value],
+  () => [tab.value, !!doc.value, !!sort.value && sort.value.title, suggestionCount.value > 0, copied.value, rules.value.length, columns.value.filter((c) => !c.visible).length, server.connection.value, clearable.value],
   () => nextTick(fitBar)
 )
 
@@ -955,7 +1012,7 @@ const conflict = shallowRef(null)
 // While the open file is gone from the server (moved or deleted elsewhere): { movedTo, edited } for the dialog
 // asking what next, movedTo being '' when it can't be told; autosave waits meanwhile.
 const gone = shallowRef(null)
-// Which dialog is open: the Open file one (with a note on why it opened, openNote), and 'new', 'save', 'copy',
+// Which dialog is open: the Open file one (with a note on why it opened, openNote), and 'new', 'copy',
 // 'fork' (Save mine as a copy, from the conflict) or 'gone' (the same, from gone) for the server path one.
 const openDialog = ref(false)
 const openNote = ref('')
@@ -1203,8 +1260,9 @@ async function openServerFile(key) {
     if (!file) throw new server.ServerError('not found on the server')
     server.addRecent(key)
     await applyServer(key, file.content, file.entry)
+    closeOpenDialog()
   } catch (e) {
-    parseError.value = `Couldn’t open ${key} from ${server.host.value}: ${e.message}.`
+    tell(`Couldn’t open ${key} from ${server.host.value}: ${e.message}.`)
   } finally {
     busy.value = ''
   }
@@ -1242,7 +1300,8 @@ async function openUrlFile() {
     busy.value = ''
   }
 }
-watch(server.connection, (c) => c && pendingKey.value && openUrlFile())
+// A base's table opens once connected; App's own page, see onConnect.
+if (inBase) watch(server.connection, (c) => c && pendingKey.value && openUrlFile())
 
 /** The server's version, read now, in place of the one here; the tab stays. */
 async function pull() {
@@ -1329,7 +1388,7 @@ async function closeServerFile() {
     missing.value = true
     return
   }
-  await openLocal()
+  await loadText('', '', { blank: true, tab: 'table' })
   showOpen()
 }
 
@@ -1396,9 +1455,10 @@ async function createServerFile(key) {
   server.addRecent(key)
   addNewFile(key)
   await applyServer(key, '', null)
+  closeOpenDialog()
 }
 
-/** Save to server…: upload the open file to key, which it then saves to as it changes. */
+/** Save mine as a copy (conflict, gone): upload the open file to key, which it then saves to as it changes. */
 async function saveToServer(key, asCsvy) {
   flushTable()
   const b = asCsvy ? await writeCsvy(meta.value, text.value) : text.value
@@ -1432,21 +1492,188 @@ async function openCopy() {
   await openServerFile(key)
 }
 
-/** The local file, as the root URL shows it. */
+/** The stored local table, as the root URL shows it. */
 const openLocal = () =>
   loadText(load(TEXT_KEY) || '', load(NAME_KEY) || '', { view: loadView(), csvy: load(CSVY_KEY) === 'true' })
+/** The blank start page: the local table, empty. */
+const blankStart = () => loadText('', '', { tab: 'table' })
+/** Disconnected with nothing open: ask about a stored local table (resume), else the blank start page. */
+const startLocal = () => (hasStored() ? resume() : blankStart())
 
-/** Disconnect: forget the server; a file open from it (or waiting to) closes, and the local file is back. */
+/** Disconnect: forget the server; a file open from it (or waiting to) closes, then startLocal. */
 async function disconnectServer() {
   // A base closes first: BaseApp asks every table.
   if (inBase) return emit('disconnect')
   if (!(await leaveServerFile())) return
-  const away = !local.value
   server.disconnect()
-  if (!away) return
+  closeOpenDialog()
   detach()
-  await openLocal()
+  await loadText('', '', { blank: true, tab: 'table' })
+  await startLocal()
 }
+
+// --- Questions about the local table -------------------------------------------------------------------------------
+// Every one is a ConfirmDialog (choose): reload with a table stored (resume), work stored while connected
+// (offerStored), Clear, opening a file over a table (REPLACE), and opening an upload (offerOpen). While connected only
+// server files are worked on: a local file dropped, picked or pasted is uploaded (askUpload), and a stored local table
+// is offered for upload. The local file's name is never shown, only suggested for the server file's.
+
+// The question shown, { id, title, text, preview, buttons, cancel, focus, resolve }, or null.
+const asking = shallowRef(null)
+let askId = 0
+/** Ask q (ConfirmDialog's props); resolves to the id of the button picked. */
+const choose = (q) => new Promise((resolve) => (asking.value = { ...q, id: ++askId, resolve }))
+function answered(id) {
+  const q = asking.value
+  asking.value = null
+  q?.resolve(id)
+}
+const DISCARD = {
+  title: 'Are you sure?',
+  text: 'Changes will be lost.',
+  buttons: [{ id: 'back', label: 'Go back' }, { id: 'discard', label: 'Discard', primary: true }],
+  cancel: 'back',
+  focus: 'back',
+}
+const CLEAR = {
+  title: 'Are you sure?',
+  text: 'Changes will be lost.',
+  buttons: [{ id: 'cancel', label: 'Cancel' }, { id: 'clear', label: 'Clear', primary: true }],
+  cancel: 'cancel',
+  focus: 'cancel',
+}
+
+/** The stored local table's first rows and columns, its size and when it last changed (ConfirmDialog's preview). */
+function storedPreview() {
+  const parsed = parse(load(TEXT_KEY) ?? '', { header: header.value, delimiter: delimiter.value })
+  return {
+    columns: parsed.columns.slice(0, 5),
+    rows: parsed.rows.slice(0, 4).map((r) => r.slice(0, 5)),
+    rowCount: parsed.rows.length,
+    columnCount: parsed.columns.length,
+    changed: Number(load(CHANGED_KEY)) || null,
+  }
+}
+
+/** Disconnected with a local table stored: Continue opens it; Discard (once sure) deletes it, for the blank start page. */
+async function resume() {
+  for (;;) {
+    const q = {
+      title: 'Continue where you left off?',
+      preview: storedPreview(),
+      buttons: [{ id: 'discard', label: 'Discard' }, { id: 'continue', label: 'Continue', primary: true }],
+    }
+    if ((await choose(q)) === 'continue') return openLocal()
+    if ((await choose(DISCARD)) === 'discard') {
+      clearStored()
+      return blankStart()
+    }
+  }
+}
+
+/**
+ * Connected (not the demo) with a local table stored: Save to server… uploads it under a name and folder (canceling
+ * that asks again) and deletes it here, then offers to open it; Discard (once sure) deletes it.
+ */
+async function offerStored() {
+  while (!inBase && server.connection.value && !server.demo.value && hasStored()) {
+    const q = {
+      title: 'You have work stored in this browser',
+      preview: storedPreview(),
+      buttons: [{ id: 'discard', label: 'Discard' }, { id: 'save', label: 'Save to server…', primary: true }],
+    }
+    if ((await choose(q)) === 'save') {
+      const csv = load(TEXT_KEY)
+      const view = loadView()
+      const key = await askPath(load(NAME_KEY) || '', load(CSVY_KEY) === 'true', async (key, asCsvy) => {
+        await server.writeFile(key, asCsvy ? await writeCsvy(toMeta(view, settings()), csv) : csv)
+        if (!asCsvy) server.saveServerView(key, view)
+      })
+      if (!key) continue
+      clearStored()
+      return offerOpen(key)
+    }
+    if ((await choose(DISCARD)) === 'discard') return clearStored()
+  }
+}
+
+/**
+ * Connected: a local file's content goes to the server under a folder and name the user picks (its own name to start
+ * with), as CSV or CSVY, then offers to open it. A CSVY file kept as CSVY goes as it is; as CSV, its view stays in
+ * this browser, as a server CSV file's does.
+ */
+async function askUpload(content, fileName) {
+  content = content.replace(/^\uFEFF/, '')
+  const front = splitFrontMatter(content)
+  let view = null
+  if (front)
+    try {
+      const restored = fromMeta(await readYaml(front.yaml))
+      if (restored) view = validView(restored.view)
+    } catch {}
+  const csv = front ? front.csv : content
+  const key = await askPath(fileName, !!front || /\.csvy$/i.test(fileName), async (key, asCsvy) => {
+    await server.writeFile(key, asCsvy ? (front ? content : await writeCsvy(toMeta({}, settings()), csv)) : csv)
+    if (!asCsvy && view) server.saveServerView(key, view)
+  })
+  if (key) await offerOpen(key)
+}
+
+// Save to server's folder and name for an upload (ServerPathDialog): { name, csvy, action, done }, or null.
+const uploadPath = shallowRef(null)
+/** The key upload (async (key, csvy)) wrote to, once the dialog closes; null when it was canceled. */
+function askPath(fileName, csvy, upload) {
+  return new Promise((resolve) => {
+    let saved = null
+    uploadPath.value = {
+      name: fileName.replace(/\.[^.]*$/, '') || 'data',
+      csvy,
+      action: async (key, asCsvy) => {
+        await upload(key, asCsvy)
+        server.addRecent(key)
+        openDialogRef.value?.refresh()
+        saved = key
+      },
+      done: () => {
+        uploadPath.value = null
+        resolve(saved)
+      },
+    }
+  })
+}
+
+/** Just uploaded: open it for editing, or not now (the page stays as it is: the Open file dialog, or a file). */
+async function offerOpen(key) {
+  const q = {
+    title: ['Open ', key, ' for editing?'],
+    buttons: [{ id: 'later', label: 'Not now' }, { id: 'open', label: 'Open', primary: true }],
+    cancel: 'later',
+  }
+  if ((await choose(q)) === 'open') await openServerFile(key)
+}
+
+async function clearLocal() {
+  if ((await choose(CLEAR)) !== 'clear') return
+  clearStored()
+  await blankStart()
+}
+
+/** Connected (by the form, or a link's file waiting for it): only server files from now on, so the local table goes. */
+async function onConnect() {
+  if (local.value) {
+    // What was waiting is kept first: it is offered for upload below.
+    flushTable()
+    if (textPending) {
+      applyText()
+      persist()
+    }
+    await loadText('', '', { blank: true, tab: 'table' })
+  }
+  if (pendingKey.value) await openUrlFile()
+  else if (!serverKey.value && !server.demo.value) showOpen()
+  await offerStored()
+}
+if (!inBase) watch(server.connection, (c, old) => c && !old && onConnect())
 
 // Try the demo on the empty page: connecting, and why it couldn't.
 const demoConnecting = ref(false)
@@ -1479,6 +1706,11 @@ function closeDemoPicker() {
   if (pickedDemoBase || doc.value || !server.demo.value) return
   server.leaveDemo()
   history.replaceState(history.state, '', server.homePath)
+  // The browser's own connection: its Open file dialog; none: the local table.
+  if (server.connection.value) {
+    showOpen()
+    offerStored()
+  } else startLocal()
 }
 /** The Open file dialog, or the demo's picker, with note saying why it opened ('' for none). */
 function showOpen(note = '') {
@@ -1492,9 +1724,16 @@ function openPicker() {
   else if (server.connection.value) showOpen()
   else fileInput.value.click()
 }
+// Connected with nothing open: only server files are worked on, so the Open file dialog stays up (Disconnect leaves).
+const locked = computed(() => !inBase && !serverKey.value && !!server.connection.value && !server.demo.value)
 function closeOpenDialog() {
   openDialog.value = false
   openNote.value = ''
+}
+/** Why something couldn't be opened: in the Open file dialog while it is up, else in the status bar. */
+function tell(why) {
+  if (openDialog.value) openNote.value = why
+  else parseError.value = why
 }
 
 const onFocus = () => checkServer()
@@ -1532,7 +1771,8 @@ function onDragLeave(e) {
 function onDrop(e) {
   dragDepth = 0
   dragging.value = false
-  if (inBase) return
+  // Not while a question or the upload's folder and name are asked.
+  if (inBase || asking.value || uploadPath.value) return
   openFile(e.dataTransfer?.files?.[0])
 }
 
@@ -1557,12 +1797,15 @@ onUnmounted(() => {
   removeEventListener('beforeunload', onBeforeUnload)
 })
 
-// What this tab shows: the URL's server file (once connected), else the last local file; while connected the
-// root URL opens the Open file dialog over it.
+// What this tab shows: the URL's server file (once connected); else, connected, the Open file dialog; else the local
+// table, asking first when one is stored. Connected, a local table stored is offered for upload over either.
 applyText()
-if (pendingKey.value && server.connection.value) openUrlFile()
+if (pendingKey.value && server.connection.value) openUrlFile().then(() => !inBase && offerStored())
 else if (pendingKey.value) onMounted(() => connectButton.value.show({ centered: true }))
-else if (server.connection.value) showOpen()
+else if (server.connection.value) {
+  showOpen()
+  offerStored()
+} else if (atRoot && hasStored()) resume()
 
 // For BaseApp: leave (save what's waiting, or ask; false to stay), and the table for a base's SQL report, as this
 // file's own reports read it (sqlSource, sqlColumns), or a throw saying why there is none.
@@ -1638,6 +1881,8 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
       :meta="csvy ? meta : null"
       :open-label="inBase ? '' : openLabel"
       :server="!!serverKey"
+      :clearable="clearable"
+      @clear="clearLocal"
       @update:model-value="onText"
       @open-file="openPicker"
       @show-table="showTab('table')"
@@ -1658,6 +1903,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
           <span v-if="!inGallery" class="div" />
         </template>
         <button v-else @click="openPicker">{{ openLabel }}</button>
+        <button v-if="clearable && !inGallery" title="Empty the table: it is deleted from this browser" @click="clearLocal">Clear</button>
         <template v-if="!inGallery">
           <Teleport defer :to="overflowTo" :disabled="!moved.has('download')">
             <div class="tb" :class="{ 'in-menu': moved.has('download') }">
@@ -1992,7 +2238,6 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
           <p>The link names a file on your server. Once connected, it opens here.</p>
           <div class="actions">
             <button class="primary" @click="connectButton.show({ centered: true })">Connect to your server…</button>
-            <button @click="detach(), openLocal()">Open the local file instead</button>
           </div>
         </div>
         <div v-else-if="!doc" class="empty">
@@ -2003,10 +2248,10 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
             <button @click="pasteDocument">Paste</button>
           </div>
           <p v-if="server.demo.value" class="note">
-            Connected to the csvmax demo: changes stay in this tab until you reload. Local files stay in this browser.
+            Connected to the csvmax demo: changes stay in this tab until you reload.
           </p>
           <p v-else-if="server.connection.value" class="note">
-            Connected to {{ server.host.value }}: files opened from it save back there. Local files stay in this browser.
+            Connected to {{ server.host.value }}: files open from it and save back there.
           </p>
           <p v-else class="note">Everything stays in this browser. Nothing is uploaded.</p>
           <section v-if="!server.connection.value && DEMO.server && DEMO.key" class="try-demo" aria-labelledby="try-demo-title">
@@ -2052,7 +2297,6 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
         </span>
       </template>
       <template v-else-if="doc">
-        <span v-if="name" class="meta name mono">{{ name }}</span>
         <span v-if="edited" class="meta edited"><span class="tri" />Edited</span>
       </template>
       <span v-if="serverNote" class="server-note" role="status">
@@ -2087,24 +2331,23 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
       ref="openDialogRef"
       :note="openNote"
       :open-key="serverKey"
+      :locked="locked"
       @open-server="openServerFile"
       @open-base="openBase"
       @new-base="pathDialog = 'base'"
       @move="(key, focus) => (moveDialog = { key, focus })"
       @delete="(key) => (deleteDialog = key)"
       @new="pathDialog = 'new'"
-      @pick-local="fileInput.click()"
-      @drop-local="openFile"
+      @upload="fileInput.click()"
       @paste="pasteDocument"
+      @disconnect="disconnectServer"
       @close="closeOpenDialog"
     />
     <ServerPathDialog
       v-if="pathDialog"
       :mode="pathDialog"
-      :name="pathDialog === 'save' ? name.replace(/\.[^.]*$/, '') || 'data' : ''"
-      :csvy="pathDialog === 'save' && csvy"
       :current="pathDialog === 'copy' || pathDialog === 'fork' || pathDialog === 'gone' ? serverKey : ''"
-      :action="{ save: saveToServer, copy: saveCopy, fork: saveFork, gone: saveGone, new: createServerFile, base: createBase }[pathDialog]"
+      :action="{ copy: saveCopy, fork: saveFork, gone: saveGone, new: createServerFile, base: createBase }[pathDialog]"
       @close="pathDialog = ''"
     />
     <ServerPathDialog
@@ -2150,6 +2393,27 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
       :upload-folder="server.pathRequest.value.uploadFolder"
       :upload-first="server.pathRequest.value.uploadFirst"
       @done="server.pathRequest.value.resolve"
+    />
+
+    <!-- Last: over the Open file dialog, which may open in the same moment. -->
+    <ServerPathDialog
+      v-if="uploadPath"
+      mode="upload"
+      :name="uploadPath.name"
+      :csvy="uploadPath.csvy"
+      :action="uploadPath.action"
+      @close="uploadPath.done"
+    />
+    <ConfirmDialog
+      v-if="asking"
+      :key="asking.id"
+      :title="asking.title"
+      :text="asking.text"
+      :preview="asking.preview"
+      :buttons="asking.buttons"
+      :cancel="asking.cancel"
+      :focus="asking.focus"
+      @answer="answered"
     />
 
     <input

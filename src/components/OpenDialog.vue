@@ -7,21 +7,25 @@ import { NO_FILL } from '../pickers.js'
 // The server's bases, above its files: loaded with the first one (it reads them, and draws their icons).
 const BaseList = defineAsyncComponent(() => import('./BaseList.vue'))
 
-defineProps({
+const props = defineProps({
   // Why the dialog opened by itself, such as a link to a file that isn't on the server; '' for none.
   note: { type: String, default: '' },
   // The server file open in this tab, marked in the list; '' for none.
   openKey: { type: String, default: '' },
-  // Opened from a base's menu (Open another base…): bases and files to open, without the local file, New file… or a
-  // file's Rename, Move and Delete.
+  // Opened from a base's menu (Open another base…): bases and files to open, without New file…, Upload… or a file's
+  // Rename, Move and Delete.
   inBase: Boolean,
+  // Nothing is open behind it (connected, only server files are worked on): it can't be closed, only left by opening
+  // something or by Disconnect. A pick doesn't close it either: App does once the file is open.
+  locked: Boolean,
 })
 // move (key, 'name' or 'folder') and delete (key) ask App for Rename, Move and Delete of a file; it calls refresh after.
-// open-base (key) and new-base: a base, as open-server and new are for a file.
-const emit = defineEmits(['open-server', 'open-base', 'new', 'new-base', 'move', 'delete', 'pick-local', 'drop-local', 'paste', 'close'])
+// open-base (key) and new-base: a base, as open-server and new are for a file. upload: Upload… (a file from this
+// computer, which App uploads; one dropped on the dialog goes to App's drop) and paste (CSV text from the clipboard,
+// uploaded the same way). disconnect: the locked dialog's way out.
+const emit = defineEmits(['open-server', 'open-base', 'new', 'new-base', 'move', 'delete', 'upload', 'paste', 'disconnect', 'close'])
 
 const dialog = ref(null)
-const tab = ref('server')
 const files = ref(null)
 // The *.base.yaml files, [{ key, size, uploaded }].
 const bases = ref([])
@@ -62,16 +66,15 @@ const when = (iso) => {
   return isNaN(d) ? '' : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
+// Locked, it stays up behind whatever a pick opens (App closes it once a file is open).
 function pick(event, ...args) {
-  dialog.value.close()
+  if (!props.locked) dialog.value.close()
   emit(event, ...args)
 }
-
-const over = ref(false)
-function onDrop(e) {
-  over.value = false
-  const file = e.dataTransfer?.files?.[0]
-  if (file) pick('drop-local', file)
+// Locked: no Esc, backdrop or Close. The browser closes a dialog on a second Esc whatever the page says: it comes back.
+function onClose() {
+  if (props.locked) dialog.value?.showModal()
+  else emit('close')
 }
 
 onMounted(() => {
@@ -82,20 +85,19 @@ defineExpose({ refresh })
 </script>
 
 <template>
-  <dialog ref="dialog" class="open-dialog" aria-labelledby="open-title" @close="emit('close')" @pointerdown.self="dialog.close()">
+  <dialog
+    ref="dialog"
+    class="open-dialog"
+    aria-labelledby="open-title"
+    @cancel="locked && $event.preventDefault()"
+    @close="onClose"
+    @pointerdown.self="locked || dialog.close()"
+  >
     <div class="inner">
       <h2 id="open-title">{{ inBase ? 'Open a base or file' : 'Open file' }}</h2>
       <p v-if="note" class="error" role="alert"><span class="dot" />{{ note }}</p>
-      <div v-if="!inBase" class="tabs" role="tablist">
-        <button role="tab" :aria-selected="tab === 'server'" :class="{ on: tab === 'server' }" @click="tab = 'server'">
-          Work on a file from server
-        </button>
-        <button role="tab" :aria-selected="tab === 'local'" :class="{ on: tab === 'local' }" @click="tab = 'local'">
-          Work on a local file
-        </button>
-      </div>
 
-      <div v-if="tab === 'server'" class="pane" role="tabpanel">
+      <div class="pane">
         <div class="tools">
           <input id="file-search" v-model="query" v-bind="NO_FILL" name="file-search" type="search" placeholder="Search files…" aria-label="Search files" autofocus />
           <button v-if="!inBase" class="primary" :disabled="demo" :title="demo ? DEMO_OFF : undefined" @click="pick('new', files)">New file…</button>
@@ -150,26 +152,22 @@ defineExpose({ refresh })
         </template>
       </div>
 
-      <div v-else class="pane local" role="tabpanel">
-        <div
-          class="drop"
-          :class="{ over }"
-          @dragenter.prevent.stop="over = true"
-          @dragover.prevent.stop
-          @dragleave.stop="over = false"
-          @drop.prevent.stop="onDrop"
-        >
-          <p>Drop a file here, open one from this computer, or paste CSV text.</p>
-          <div class="actions">
-            <button class="primary" @click="pick('pick-local')">Open local file…</button>
-            <button @click="pick('paste')">Paste</button>
-          </div>
-        </div>
-        <p class="muted">A local file stays in this browser: it isn’t saved to the server. To keep it there, use Download → Save to server….</p>
-      </div>
-
       <div class="foot">
-        <button @click="dialog.close()">Close</button>
+        <!-- A file from this computer goes to the server first (App's upload), as does one dropped on the page. -->
+        <button
+          v-if="!inBase"
+          :disabled="demo"
+          :title="demo ? DEMO_OFF : 'Upload a CSV or CSVY file from this computer to the server, then open it. You can also drop one here.'"
+          @click="pick('upload')"
+        >
+          Upload…
+        </button>
+        <button v-if="!inBase" :disabled="demo" :title="demo ? DEMO_OFF : 'Upload CSV text from the clipboard to the server as a new file, then open it'" @click="pick('paste')">
+          Paste
+        </button>
+        <span class="spacer" />
+        <button v-if="locked" title="Forget this server in this browser" @click="emit('disconnect')">Disconnect</button>
+        <button v-else @click="dialog.close()">Close</button>
       </div>
     </div>
   </dialog>
@@ -189,10 +187,6 @@ defineExpose({ refresh })
 h2 { margin: 0; font-size: 16px; font-weight: 600; }
 h3 { margin: 4px 0 2px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted-2); }
 button { border: none; background: transparent; color: var(--ink); font: inherit; }
-.tabs { display: flex; border-bottom: 2px solid var(--edge); }
-.tabs button { padding: 7px 14px 9px; margin-bottom: -2px; border-bottom: 2px solid transparent; font-weight: 600; }
-.tabs button:hover:not(.on) { background: var(--hover); }
-.tabs button.on { background: var(--fill); color: var(--fill-ink); border-bottom-color: var(--fill); }
 .pane { display: flex; flex-direction: column; gap: 6px; min-height: 260px; overflow: auto; }
 .tools { display: flex; gap: 8px; margin-bottom: 4px; }
 .tools input {
@@ -204,14 +198,14 @@ button { border: none; background: transparent; color: var(--ink); font: inherit
   background: var(--surface);
 }
 .tools input:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
-.primary, .actions button, .foot button { padding: 6px 14px; border: 1px solid var(--edge); }
+.primary, .foot button { padding: 6px 14px; border: 1px solid var(--edge); }
 .primary { font-weight: 600; background: var(--fill); border-color: var(--fill); color: var(--fill-ink); }
 .primary:hover:not(:disabled) { background: var(--red); border-color: var(--red); color: #fff; }
 .second { padding: 6px 14px; border: 1px solid var(--edge); }
 .second:hover:not(:disabled) { background: var(--hover); }
 /* Not available in the demo. */
 .tools button:disabled { opacity: 0.45; cursor: default; }
-.actions button:not(.primary):hover, .foot button:hover { background: var(--hover); }
+.foot button:hover:not(:disabled) { background: var(--hover); }
 .recent, .tree { display: flex; flex-direction: column; }
 .recent { margin-bottom: 6px; }
 .row {
@@ -259,18 +253,7 @@ button { border: none; background: transparent; color: var(--ink); font: inherit
 .error { display: flex; align-items: center; gap: 8px; margin: 4px 0; color: var(--red); font-size: 13px; }
 .dot { flex: none; width: 10px; height: 10px; background: var(--red); }
 .link { color: var(--blue); text-decoration: underline; padding: 0; }
-.local { justify-content: flex-start; gap: 12px; }
-.drop {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 14px;
-  padding: 40px 20px;
-  border: 2px dashed var(--line);
-  text-align: center;
-}
-.drop.over { border-color: var(--edge); background: var(--hover); }
-.drop p { margin: 0; }
-.actions { display: flex; gap: 8px; }
-.foot { display: flex; justify-content: flex-end; }
+.foot { display: flex; gap: 8px; }
+.foot .spacer { flex: 1; }
+.foot button:disabled { opacity: 0.45; cursor: default; }
 </style>

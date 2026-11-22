@@ -792,7 +792,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   following the view as it changes.
 - **Text tab** with the raw CSV (for a CSVY file, a YAML sub-tab next to it) in a [CodeMirror](https://codemirror.net)
   editor: find, replace and replace all (⌘F, ⌘⌥F) with match case, regex and
-  whole word; paste, copy, clear, open from file. Edits in either tab show up
+  whole word; paste, copy, clear (the local table only), open from file. Edits in either tab show up
   in the other, and a file's line endings are kept as they are. The editor is
   loaded the first time the tab is opened.
 - **Connect to your server**: the button in the bottom-right corner takes the
@@ -806,13 +806,16 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   on: that part is dropped before connecting. Connected, it shows a green dot
   and the host; both are kept in this browser's `localStorage` until you click
   it and Disconnect, which forgets them and closes a file open from the server.
-  While connected, "Open file…" opens a dialog with two tabs: **Work on a file
-  from server** (the default) lists the server's `.csv` and `.csvy` files as a
+  While connected you work on server files only (see **The local table**
+  below). "Open file…" opens the Open file dialog, which lists the server's
+  `.csv` and `.csvy` files as a
   tree of folders, with a search that filters as you type and opens the folders
   with matches, and the last 5 server files you opened at the top (CSV and
-  CSVY files and folders each with their icon); **Work on a
-  local file** opens, takes a drop or pastes as before (disconnected, the
-  button reads "Open local file…"). **New file…** asks for a folder, a name and
+  CSVY files and folders each with their icon). Its **Upload…** and **Paste**
+  take a file from this computer or CSV text from the clipboard to the server
+  (as a dropped file does). At `/app/` with no file open it can't be closed (no
+  Close, Esc or backdrop click): open something, or **Disconnect** there. Opened
+  over a file or base, it closes as before. **New file…** asks for a folder, a name and
   CSV (just the data, readable by any tool; view settings stay in this
   browser) or CSVY (data plus all view settings, so the setup comes back
   anywhere); the file starts empty and is created on the server with its first
@@ -858,20 +861,52 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   apply to it). The URL never holds the server's URL or token: a link opened
   while not connected shows the Connect form and opens the file once
   connected, on whatever server you connect to; a path that isn't on the
-  server says so in the Open file dialog. Opening a file, Save to server…,
+  server says so in the Open file dialog. Opening a file, Open for editing,
   Open the copy, Save mine as a copy, Rename / Move… and switching tabs replace the URL rather
   than adding history entries. A file opened from the dialog opens on the tab
   it was last viewed in, and the URL says so. `/app/` itself shows the local
-  file as before; while connected it also opens the Open file dialog. Settings
+  table while disconnected, and the Open file dialog while connected. Settings
   such as header row, delimiter, text sizes and the last tab used are shared
-  by all tabs, as are recent files and server CSV files' views. While connected the Download menu has **Save to
-  server…**: pick a folder, name and CSV or CSVY, and the open file is
-  uploaded (overwriting an existing file only after asking) and autosaves
-  there from then on. With a server file open it reads **Save a copy to
-  server…** instead: the copy starts in the same folder as "<name> copy" in
+  by all tabs, as are recent files and server CSV files' views. With a server
+  file open the Download menu has **Save a copy to
+  server…**: the copy starts in the same folder as "<name> copy" in
   the file's own format, can't go over the open file, and is uploaded as the
   file is now; you stay on the original, and the note after saving has an
   **Open the copy** button that switches to it (autosaving there).
+- **The local table**: while disconnected, a file opened from this computer
+  (Open local file…, a drop anywhere on the page, or the empty page's Paste)
+  becomes the local table, kept in this browser's `localStorage` (text, view,
+  and when it last changed). Nothing is ever saved back to the file it came
+  from, and its name isn't shown anywhere (the status bar, the page title,
+  the questions below); downloads and Save to server only suggest it. Every
+  question about it is the same small dialog (`ConfirmDialog.vue`):
+  - A reload (or Disconnect) with a table stored asks **Continue where you
+    left off?** with a preview: its first rows and columns, "N rows × M
+    columns" and "last changed …". **Continue** opens it; **Discard** asks
+    **Are you sure? Changes will be lost.** (**Discard** deletes it and shows
+    the blank start page, **Go back** asks again). It can't be dismissed
+    without a choice, and has no Download.
+  - Opening another file over a table that has anything in it asks
+    **Opening another file replaces the current table. Changes will be lost.**
+    (Open or Cancel); an empty page opens files without asking.
+  - **Clear**, in the Table tab's toolbar and the Text tab, shows only while
+    disconnected with something in the table, and asks **Are you sure?
+    Changes will be lost.** (Clear or Cancel): it deletes the stored table and
+    shows the blank start page.
+  - Connected (not the demo), you work on server files only: there is no Save
+    to server for a local table and no way to open it. A local file dropped,
+    picked (Upload…) or pasted (Paste) goes to the server: pick its folder,
+    name and CSV or CSVY (it starts as its own name and format), then **Open
+    <name> for editing?** (Open, or Not now to stay where you were). A table
+    still stored in this browser when you connect, or on any load while
+    connected, brings up **You have work stored in this browser** over the
+    Open file dialog, with the same preview and two ways out: **Save to
+    server…** (folder and name, starting from its file's name; then the same
+    Open question, and it is deleted here; canceling the name brings the
+    question back) and **Discard** (once sure).
+  - In the demo, opening a local file (a drop) leaves the demo first, then
+    goes as above: to the local table, or to your own server when this
+    browser has one.
 - **Light and dark themes**, as in jsonhaus and pelehaus, switched with a
   two-state toggle. Until you pick one, the operating system's preference
   chooses at start; your pick is remembered and applied before first paint,
@@ -1233,7 +1268,7 @@ the demo's changes.
 Nothing is written to the server: a file's edits, its view and a base's
 changes are kept in the page's memory (they list and reopen as saved while
 the page is open), and a reload or another connection clears them. Upload…,
-New file…, New base…, New table…, Save to server…, Save a copy to server…,
+New file…, New base…, New table…, Upload… and Paste in Open file, Save a copy to server…,
 Rename, Move and Delete are disabled with the tooltip "Not available in the
 demo", and moving, deleting or making a file public is refused before
 anything is sent. Recent files and views stay in memory too; theme, text
@@ -1481,8 +1516,9 @@ src/
     DemoWelcome.vue         the demo's welcome popup, and its picker of bases (no base open, or Open another base… in a base)
     DemoBases.vue           the picker's cards: the demo's bases (lazy)
     ServerConnect.vue       the Connect to your server button and form, in the bottom-right corner; Disconnect
-    OpenDialog.vue          the Open file dialog while connected: the server's bases, file tree, search and recent files, each file's Rename / Move / Delete; local file; New base…
-    ServerPathDialog.vue    New file, Save to server…, Save a copy and Rename / Move…: folder, name, CSV or CSVY, overwrite check
+    OpenDialog.vue          the Open file dialog while connected: the server's bases, file tree, search and recent files, each file's Rename / Move / Delete; Upload… and Paste; New base…; Disconnect while nothing is open
+    ConfirmDialog.vue       every question about the local table and uploads (Continue where you left off?, Clear, Discard, Open for editing?), with a table preview
+    ServerPathDialog.vue    New file, Save to server (an upload), Save a copy and Rename / Move…: folder, name, CSV or CSVY, overwrite check
     DeleteDialog.vue        Delete… of a server file: confirm, then delete
     GoneDialog.vue          the open server file is gone from the server: open where it moved, save mine as a copy, or close it
     ConflictDialog.vue      a server file changed there and here: reload theirs, overwrite with mine, or save mine as a copy

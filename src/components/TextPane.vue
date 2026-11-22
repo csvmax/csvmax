@@ -12,8 +12,10 @@ const props = defineProps({
   openLabel: { type: String, default: 'Open file…' },
   // True while the text is a server file's, which saves there.
   server: Boolean,
+  // Clear shows (disconnected, with something in the local table); App asks first, then empties it.
+  clearable: Boolean,
 })
-const emit = defineEmits(['update:modelValue', 'open-file', 'show-table'])
+const emit = defineEmits(['update:modelValue', 'open-file', 'show-table', 'clear'])
 
 // 'csv' for the editor, 'yaml' for the front matter, read-only and following the view.
 const sub = ref('csv')
@@ -58,7 +60,7 @@ const copy = async () => {
   }
 }
 
-// Paste, Clear and table edits change the text from outside the editor.
+// Paste, Clear (App) and table edits change the text from outside the editor.
 watch(
   () => props.modelValue,
   (text) => editor?.setDoc(text)
@@ -123,7 +125,7 @@ onUnmounted(() => {
         <button @click="paste">Paste</button>
         <button @click="copy">Copy</button>
         <span class="div" />
-        <button @click="set('')">Clear</button>
+        <button v-if="clearable" title="Empty the table: it is deleted from this browser" @click="emit('clear')">Clear</button>
         <button v-if="openLabel" @click="emit('open-file')">{{ openLabel }}</button>
         <span class="div" />
         <button title="Find (⌘F)" @click="editor?.openSearch()">Find</button>
