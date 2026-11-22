@@ -2,14 +2,16 @@
 import { ref, computed, onMounted } from 'vue'
 
 // Local mode's folder server is gone (npx csvmax stopped: server.js stopped): a modal over the page, so nothing more is
-// edited where it can't be saved. No Escape: the ways out are Disconnect, or npx csvmax answering again (a pause),
-// or a new run of it in the same folder (self: the page npx csvmax serves, which reconnects), either of which unmounts it
-// (App and BaseApp show it only while stopped). files: the keys with edits not saved to the folder,
-// each with a Download of the file as it would have been saved (download(key)).
+// edited where it can't be saved. No Escape: the ways out are npx csvmax answering again (a pause), or a new run of it in
+// the same folder (self: the page npx csvmax serves, which reconnects), either of which unmounts it (App and BaseApp
+// show it only while stopped), or else Disconnect, on csvmax.com only (--direct): a page npx csvmax served has nowhere to
+// go once it is gone, and is closed instead. here: stopped from this tab (Stop the local server). files: the keys with
+// edits not saved to the folder, each with a Download of the file as it would have been saved (download(key)).
 const props = defineProps({
   root: { type: String, required: true },
   files: { type: Array, default: () => [] },
   self: Boolean,
+  here: Boolean,
 })
 const emit = defineEmits(['download', 'disconnect'])
 
@@ -40,9 +42,9 @@ const reopen = () => dialog.value && !dialog.value.open && dialog.value.showModa
 <template>
   <dialog ref="dialog" class="cleanup-dialog stopped-dialog" aria-labelledby="stopped-title" @cancel.prevent @close="reopen">
     <form method="dialog">
-      <h2 id="stopped-title">Disconnected: npx csvmax stopped</h2>
+      <h2 id="stopped-title">{{ here ? 'Local server stopped' : 'Disconnected: npx csvmax stopped' }}</h2>
       <p class="lead">
-        This tab can’t reach <span class="mono">{{ root }}</span> any more, so nothing can be opened from it or saved
+        <template v-if="here">You stopped npx csvmax from this tab.</template> This tab can’t reach <span class="mono">{{ root }}</span> any more, so nothing can be opened from it or saved
         to it.
       </p>
       <template v-if="files.length">
@@ -58,6 +60,7 @@ const reopen = () => dialog.value && !dialog.value.open && dialog.value.showModa
       </template>
       <p v-if="self" class="lead">
         To keep working, run it again in the folder. This tab reconnects by itself{{ files.length ? ' and saves the changes' : '' }}.
+        Otherwise, close the tab.
       </p>
       <p v-else class="lead">To keep working, run it again in the folder. It opens csvmax in a new tab.</p>
       <div class="command">
@@ -67,7 +70,7 @@ const reopen = () => dialog.value && !dialog.value.open && dialog.value.showModa
       <p v-if="!self" class="note">
         If it was only paused (a sleeping laptop), this closes by itself once it answers{{ files.length ? ', and the changes are saved' : '' }}.
       </p>
-      <div class="actions">
+      <div v-if="!self" class="actions">
         <button type="button" class="primary" @click="emit('disconnect')">
           {{ files.length && files.some((k) => !downloaded.has(k)) ? 'Disconnect without them' : 'Disconnect' }}
         </button>

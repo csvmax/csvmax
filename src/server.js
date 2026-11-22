@@ -92,6 +92,7 @@ function use(conn) {
   keptLink = ''
   connection.value = conn
   stopped.value = false
+  stoppedHere.value = false
   demo.value = conn?.demo === true
   writeTab(conn?.tab && !conn.demo ? conn : null)
   if (conn ? !conn.tab && !conn.demo : wasOwn) write(CONNECTION_KEY, conn)
@@ -106,9 +107,13 @@ function use(conn) {
 // csvmax.com (--direct) only comes back from a pause (a laptop asleep), as the new run opens its own tab.
 export const STOPPED = 'npx csvmax stopped'
 export const stopped = ref(false)
+// Stopped from this tab (stopLocal), rather than in its terminal: StoppedDialog says so.
+export const stoppedHere = ref(false)
 const PING = 4000
 function heard(conn, ok) {
-  if (conn.local && same(conn, connection.value)) stopped.value = !ok
+  if (!conn.local || !same(conn, connection.value)) return
+  stopped.value = !ok
+  if (ok) stoppedHere.value = false
 }
 // A frozen npx csvmax (Ctrl+Z, a stuck machine) still has its port open: the request hangs rather than fails, so one
 // unanswered for PING_WAIT counts as stopped. One ping at a time.
@@ -144,10 +149,29 @@ async function reconnect() {
     conn.token = s.key
     writeTab({ url: conn.url, token: conn.token, tab: true, local: { ...conn.local } })
     stopped.value = false
+    stoppedHere.value = false
   } catch {
   } finally {
     pinging = false
   }
+}
+/**
+ * End npx csvmax from the page (POST /?stop): the tab then shows it stopped, as every other one on the folder does, and
+ * one it serves itself reconnects to the next run. Throws a ServerError when it doesn't stop (a run older than 0.3).
+ */
+export async function stopLocal() {
+  const conn = connection.value
+  let res
+  try {
+    res = await fetch(`${conn.url}/?stop`, { method: 'POST', cache: 'no-store', headers: { Authorization: `Bearer ${conn.token}` } })
+  } catch {
+    res = null
+  }
+  if (res && !res.ok && res.status !== 401)
+    throw new ServerError('This npx csvmax can’t be stopped from the page (it is older than 0.3). Press Ctrl+C in its terminal.')
+  if (!same(conn, connection.value)) return
+  stopped.value = true
+  stoppedHere.value = true
 }
 setInterval(() => {
   if (document.visibilityState !== 'visible') return

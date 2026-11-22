@@ -1506,12 +1506,22 @@ const startLocal = () => (hasStored() ? resume() : blankStart())
 /**
  * Disconnect: forget the server; a file open from it (or waiting to) closes, then startLocal. force: from
  * StoppedDialog, where the server can't take a save (it would hang on a paused one) and the dialog already offered
- * the unsaved file.
+ * the unsaved file. A local folder's is Stop the local server: npx csvmax ends (once the file is saved), as only
+ * forgetting it would leave it running, and a tab it serves would connect again on reload. Such a tab stays, showing
+ * StoppedDialog until a new run; one on csvmax.com (--direct) disconnects.
  */
 async function disconnectServer({ force = false } = {}) {
   // A base closes first: BaseApp asks every table.
   if (inBase) return emit('disconnect')
   if (!force && !(await leaveServerFile())) return
+  if (!force && server.connection.value?.local) {
+    try {
+      await server.stopLocal()
+    } catch (e) {
+      return tell(e.message)
+    }
+    if (server.connection.value?.local?.self) return
+  }
   server.disconnect()
   closeOpenDialog()
   detach()
@@ -2391,6 +2401,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
       v-if="server.stopped.value && server.connection.value?.local && !inBase"
       :root="server.connection.value.local.root"
       :self="!!server.connection.value.local.self"
+      :here="server.stoppedHere.value"
       :files="unsaved ? [serverKey] : []"
       @download="downloadUnsaved"
       @disconnect="disconnectServer({ force: true })"

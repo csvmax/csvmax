@@ -1187,9 +1187,15 @@ and its token before anything shows and connects the tab (`connectSelf`). That
 answer has no CORS headers and is refused to a request whose `Origin` or
 `Sec-Fetch-Site` says it comes from another site, so only a page of this origin
 reads it. Every tab at that address connects so, while `npx csvmax` runs, and a
-bookmark works. The connection is for the tab (`sessionStorage`); Disconnect
-lasts until it reloads. The connection button shows the folder's name, and its
-panel the folder's path and Disconnect.
+bookmark works. The connection is for the tab (`sessionStorage`). The
+connection button shows the folder's name, and its panel the folder's path and
+**Stop the local server** in place of Disconnect (the Open file dialog with
+nothing open has it too): it saves what is waiting, then `POST /api/?stop` ends
+`npx csvmax`, as Ctrl+C does, so every tab on the folder shows it stopped. Only
+forgetting the folder would leave it running, and a tab it serves would connect
+again on reload. A tab it serves stays, stopped ("Local server stopped"), until
+a new run; with `--direct` the tab disconnects too ("Stop the local server and
+disconnect").
 
 `--app <url>` serves another csvmax (a self-hosted copy, or a dev server:
 `--app http://localhost:5173/app/`); its origin is what is passed through and
@@ -1210,8 +1216,9 @@ stopped", `StoppedDialog.vue`), so nothing more is edited where it can't be
 saved; Esc doesn't close it. It lists each file with edits the folder didn't
 get (a base's tables and its base file too) with a **Download** of it as it
 would have been saved, shows `cd <folder>` and `npx csvmax` with **Copy** to
-start again, and has **Disconnect**, which leaves without asking or trying to
-save. Behind it the status bar says "npx csvmax stopped" and the connection
+start again. With `--direct` it has **Disconnect**, which leaves without asking
+or trying to save; a page npx csvmax served has nowhere to go once it is gone,
+so it says to close the tab instead. Behind it the status bar says "npx csvmax stopped" and the connection
 button is red, "<folder> · stopped". While stopped, a page npx csvmax serves
 asks `GET /api/?session&reconnect=<folder>` every second: a new run in the same
 folder (the same port) answers with its token, and the tab goes on with it, the

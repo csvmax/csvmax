@@ -112,11 +112,15 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
         </p>
         <p class="note">Served by npx csvmax at {{ mine.url }}. Files opened from it save back to the folder as you edit.</p>
         <p class="note">{{ mine.local.self ? 'Every csvmax tab at this address connects to it while npx csvmax runs.' : 'For this tab only, while npx csvmax runs.' }}</p>
-        <div class="actions">
-          <button type="button" class="primary" @click="disconnect">Disconnect</button>
-        </div>
-        <p v-if="mine.local.self" class="note">Disconnecting leaves the folder in this tab, until it reloads, and closes a file open from it.</p>
-        <p v-else class="note">Disconnecting leaves the folder in this tab and closes a file open from it. A connection saved in this browser is back in a new tab.</p>
+        <template v-if="!stopped">
+          <div class="actions">
+            <button type="button" class="primary" @click="disconnect">{{ mine.local.self ? 'Stop the local server' : 'Stop the local server and disconnect' }}</button>
+          </div>
+          <p class="note">
+            Saves your changes first, then ends npx csvmax, as Ctrl+C in its terminal does. Other csvmax tabs on this folder
+            stop with it. To continue, run npx csvmax in the folder again{{ mine.local.self ? ': this tab reconnects' : '' }}.
+          </p>
+        </template>
       </template>
       <template v-else-if="mine">
         <p class="title">Connected</p>

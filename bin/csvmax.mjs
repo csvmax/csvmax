@@ -266,6 +266,11 @@ async function handle(req, res, url) {
   }
 
   if (!key) {
+    // Stop the local server (server.js stopLocal): this run ends once the answer is sent.
+    if (req.method === 'POST' && url.searchParams.has('stop')) {
+      res.once('finish', stop)
+      return [200, { stopping: true }]
+    }
     if (req.method !== 'GET') throw new Refused(405, 'Method not allowed')
     // The page's heartbeat (server.js ping): only that this run is up, without walking the folder.
     if (url.searchParams.has('ping')) return [200, { ok: true }]
@@ -415,6 +420,13 @@ for (let tries = 0; ; tries++) {
     process.exit(1)
   }
   port++
+}
+
+function stop() {
+  console.log('\nStopped from csvmax in the browser.')
+  server.close()
+  server.closeAllConnections()
+  process.exit(0)
 }
 
 const link = linkFor(port, token)

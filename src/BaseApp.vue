@@ -431,8 +431,17 @@ async function openOtherBase(key, create = false) {
 async function closeBase() {
   if (await leaveAll()) emit('leave', server.homePath, { empty: true })
 }
+// Stop the local server, for a local folder (App's disconnectServer): a tab npx csvmax serves stays, stopped.
 async function disconnect() {
   if (!(await leaveAll())) return
+  if (server.connection.value?.local) {
+    try {
+      await server.stopLocal()
+    } catch (e) {
+      return alert(e.message)
+    }
+    if (server.connection.value?.local?.self) return
+  }
   server.disconnect()
   emit('leave', server.homePath)
 }
@@ -614,6 +623,7 @@ watch(tables, (list) => {
       v-if="server.stopped.value && server.connection.value?.local"
       :root="server.connection.value.local.root"
       :self="!!server.connection.value.local.self"
+      :here="server.stoppedHere.value"
       :files="unsavedFiles"
       @download="downloadUnsaved"
       @disconnect="disconnectStopped"
