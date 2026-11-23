@@ -2,12 +2,14 @@
 import { ref, computed, onMounted } from 'vue'
 import BaseIcon from './BaseIcon.vue'
 import ServerPathDialog from './ServerPathDialog.vue'
+import ConfirmDialog from './ConfirmDialog.vue'
 import { NO_FILL } from '../pickers.js'
-import { pickPath, pathValues, isCsvy, writeFile, demo, DEMO_OFF } from '../server.js'
+import { pickPath, pathValues, isCsvy, writeFile, readFile, demo, DEMO_OFF } from '../server.js'
+import { parse } from '../csv.js'
 import { Icon } from '../icons.js'
 import { ICON_COLORS, BACKGROUNDS, searchIcons, loadIcons, iconNodes, isIcon, hexColor, darkBackground } from '../base-icons.js'
 import { tableNameProblem, nameFromPath } from '../base.js'
-import { writeCsvy } from '../csvy.js'
+import { writeCsvy, splitFrontMatter } from '../csvy.js'
 
 // Edit details…: everything in the base file. Its name, icon (a suggested one, or any Lucide icon found by search),
 // the icon's color and the page's background (a palette, or any #rrggbb; the dark theme's are worked out), and its
@@ -113,6 +115,37 @@ function move(i, by) {
   tables.value.splice(i + by, 0, t)
 }
 
+// Save's question before an encrypted base's tables are deleted: { title, text, resolve } while it is up.
+const deleting = ref(null)
+/** A table's data rows, from its text in this tab (its header row aside, when it has one), or null. */
+async function rowsOf(path) {
+  try {
+    const text = await readFile(path)
+    const front = splitFrontMatter(text)
+    const header = !/^header:\s*false\s*$/m.test(front?.yaml ?? '')
+    return parse(front ? front.csv : text, { header }).rows.length
+  } catch {
+    return null
+  }
+}
+async function confirmDelete(removed) {
+  const counts = await Promise.all(removed.map((t) => rowsOf(t.path)))
+  const what = removed.map((t, i) => (counts[i] === null ? t.name : `${t.name} (${counts[i].toLocaleString()} ${counts[i] === 1 ? 'row' : 'rows'})`))
+  const one = removed.length === 1
+  return new Promise((resolve) => {
+    deleting.value = {
+      title: one ? ['Delete ', what[0], '?'] : [`Delete ${removed.length} tables?`],
+      text: `${one ? 'It is' : `${what.join(', ')} are`} removed from the encrypted file when it saves and can’t be recovered: an encrypted base’s tables have no file of their own. Links to ${one ? 'it' : 'them'} go too, and SQL reports that use ${one ? 'it' : 'them'} stop working.`,
+      resolve,
+    }
+  })
+}
+function answerDelete(id) {
+  const { resolve } = deleting.value
+  deleting.value = null
+  resolve(id)
+}
+
 async function submit() {
   error.value = ''
   if (!name.value.trim()) return (error.value = 'The base needs a name.')
@@ -128,6 +161,9 @@ async function submit() {
     const problem = tableNameProblem(t.name, tables.value.filter((_, j) => j !== i).map((x) => x.name))
     if (problem) return (error.value = problem)
   }
+  // An encrypted base's tables live only inside its file: one taken out is gone once the file is saved without it.
+  const removed = props.sealed ? props.tables.filter((t) => !tables.value.some((x) => x.id === t.id)) : []
+  if (removed.length && (await confirmDelete(removed)) !== 'delete') return
   busy.value = true
   try {
     await props.action({
@@ -258,7 +294,13 @@ onMounted(() => dialog.value.showModal())
               <button v-else type="button" class="file" :title="`${t.path} — click to pick another file`" @click="changePath(t)">
                 <Icon :name="isCsvy(t.path) ? 'file-csvy' : 'file-csv'" class="kind" /><span class="mono">{{ t.path }}</span>
               </button>
-              <button type="button" class="small-icon remove" :aria-label="`Take ${t.name} out of the base`" title="Take out of the base (the file stays)" @click="tables.splice(i, 1)">
+              <button
+                type="button"
+                class="small-icon remove"
+                :aria-label="sealed ? `Delete ${t.name} from the encrypted base` : `Take ${t.name} out of the base`"
+                :title="sealed ? 'Delete from the encrypted base (on Save, after asking)' : 'Take out of the base (the file stays)'"
+                @click="tables.splice(i, 1)"
+              >
                 <Icon name="close" />
               </button>
             </li>
@@ -280,6 +322,18 @@ onMounted(() => dialog.value.showModal())
     </form>
   </dialog>
   <ServerPathDialog v-if="newTable" mode="table" :folder="baseFolder" :action="createTable" @close="newTable = false" />
+  <ConfirmDialog
+    v-if="deleting"
+    :title="deleting.title"
+    :text="deleting.text"
+    :buttons="[
+      { id: 'cancel', label: 'Cancel' },
+      { id: 'delete', label: 'Delete', primary: true },
+    ]"
+    cancel="cancel"
+    focus="cancel"
+    @answer="answerDelete"
+  />
 </template>
 
 <style scoped>
