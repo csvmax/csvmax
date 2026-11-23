@@ -38,8 +38,20 @@ Any server with this API works; the URL is yours, csvmax never has one built in.
   is new); a base it leaves out is read on its own. A 404 (the module off) or
   any other answer turns it off for the connection until the page reloads,
   and each base file is read as before.
+  Encrypted bases (`*.base.enc`, any case) are in the same list:
+  `{"key", "size", "uploaded", "encrypted": true, "name", "icon", "iconColor",
+  "background"}` from the file's readable header (each of the four only when
+  the header has it; `size` is the whole file's), or `{"key", "size",
+  "uploaded", "encrypted": true, "error"}` when the header can't be read: no
+  line break in the first 4,096 bytes, line 1 not JSON or not an object, no
+  `"csvmax": "encrypted-base"`, or a missing or unknown `v`. No welcome and no
+  table count: they are encrypted. A server without `?bases` (or an older one
+  that leaves them out) gets each one's first line read instead.
 - Every request sends `Authorization: Bearer <token>`.
 - Files are any bytes, up to 10 MB (413 above that; an empty body is a 400).
+  An encrypted base holds a whole base in one file: Highland, `npx csvmax` and
+  the mock server take `.base.enc` files up to 25 MB, and csvmax sends them up
+  to that; a server with a lower limit answers 413, which the base reports.
   `GET <url>/<key>` should send a `Content-Type` from the extension
   (`image/png`, `text/csv; charset=utf-8`, …). A server may keep text only
   (UTF-8 without null bytes) and refuse other bodies with a 415, but then
@@ -71,3 +83,41 @@ matching keys but answers their `?thumb` with a 404, to try the fallback.
 `GET /?bases` answers as Highland's does (each entry with its file's `size`
 and `uploaded`, an ETag, and a 304 for `If-None-Match`); `BASES=0` makes it a
 404, as with the csvmax module off.
+
+## Encrypted bases (`*.base.enc`), format v1
+
+One file holds a base and all its tables, encrypted in the browser (WebCrypto).
+The server stores it as any file; only the header is readable. Agreed with
+Highland, which reads the header for `?bases` and `?meta`; change it only
+together.
+
+- Name `<Name>.base.enc` (the extension matched ignoring case). UTF-8 text,
+  exactly two lines, written with `\n` and without a BOM (a BOM and `\r\n` are
+  read too).
+- **Line 1**, the header: one line of JSON, at most 4,095 bytes (with its line
+  break, within the first 4,096 bytes of the file):
+
+  ```json
+  {"csvmax":"encrypted-base","v":1,"name":"Garden","icon":"leaf","iconColor":"#2f9e44","background":"#e3efdc",
+   "kdf":{"name":"PBKDF2","hash":"SHA-256","iterations":600000,"salt":"<base64, 16 bytes>"},
+   "cipher":{"name":"AES-GCM","iv":"<base64, 12 bytes>"}}
+  ```
+
+  (shown on three lines here; it is one). `name`, `icon`, `iconColor` and
+  `background` are optional and are the only readable content. csvmax refuses
+  to write a header over 4,095 bytes (a very long name) and says so.
+- **Line 2**: base64 of the AES-GCM ciphertext (256-bit key from PBKDF2-SHA256
+  of the passphrase with the header's salt and iterations; the 16-byte tag at
+  its end, as WebCrypto gives it). The additional authenticated data is the
+  exact UTF-8 bytes of line 1 (without a BOM or `\r`), so the header can't be
+  changed without the key. Every save uses a fresh random IV; the salt is made
+  when the file is created and kept.
+- **The plaintext** is UTF-8 JSON: `{"csvmax": "encrypted-base-content", "v": 1,
+  "base": {...}, "tables": [{"id", "name", "csvy"}]}`. `base` is what a
+  `*.base.yaml` file holds (name, icon, iconColor, background, welcome,
+  reports, links, unknown keys kept) without `tables`; each table is its id
+  (stable across renames, for merging), its name and its whole CSVY text, view
+  settings included.
+
+`?meta` on a `.base.enc` (Highland) answers `{path, size, version, encrypted:
+true, name?…}`, or 422 for a bad header; csvmax doesn't use it.

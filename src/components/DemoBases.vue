@@ -5,6 +5,8 @@ import { readFile, pathKey } from '../server.js'
 import { allBasesInfo, nameFromKey } from '../base.js'
 import { plain } from '../markdown.js'
 import { DEFAULT_ICON, DEFAULT_ICON_COLOR } from '../base-icons.js'
+import { isSealed } from '../sealed.js'
+import { Icon } from '../icons.js'
 
 // The demo's bases as cards, in the demo's picker (DemoWelcome with picker): each base's icon on its color, its name
 // and the first paragraph of its welcome text as plain text. Loaded with the picker, not with the app.
@@ -47,7 +49,8 @@ async function load() {
         name: info?.name ?? nameFromKey(key),
         icon: info?.icon ?? DEFAULT_ICON,
         iconColor: info?.iconColor ?? DEFAULT_ICON_COLOR,
-        blurb: info ? blurb(info.welcome) : 'Can’t be read.',
+        blurb: info ? (info.encrypted ? 'Encrypted: opens with its passphrase.' : blurb(info.welcome)) : 'Can’t be read.',
+        sealed: isSealed(key),
       }
     })
     cards.value = picked?.length ? all : all.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
@@ -66,7 +69,10 @@ onMounted(load)
     <p v-else-if="!cards.length" class="muted">The demo has no bases right now.</p>
     <div v-else class="cards">
       <button v-for="c in cards" :key="c.key" type="button" class="card" :title="`Open the base ${c.key}`" @click="emit('pick', c.key)">
-        <BaseIcon :icon="c.icon" :color="c.iconColor" class="tile" />
+        <span class="tile-wrap">
+          <BaseIcon :icon="c.icon" :color="c.iconColor" class="tile" />
+          <span v-if="c.sealed" class="lock" title="Encrypted"><Icon name="lock" /></span>
+        </span>
         <span class="text">
           <span class="name">{{ c.name }}</span>
           <span v-if="c.blurb" class="blurb">{{ c.blurb }}</span>
@@ -98,6 +104,8 @@ p { margin: 0; font-size: 13px; }
 }
 .card:hover, .card:focus-visible { border-color: var(--edge); background: var(--hover); outline: none; }
 .tile { font-size: 40px; }
+.tile-wrap { position: relative; display: flex; flex: none; }
+.lock { position: absolute; right: -6px; bottom: -6px; display: flex; padding: 2px; border: 1px solid var(--edge); background: var(--surface); color: var(--ink); font-size: 13px; }
 .text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .name { font-size: 15px; font-weight: 600; }
 .blurb {

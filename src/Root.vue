@@ -24,8 +24,9 @@ function start() {
 const blank = ref(false)
 const appKey = ref(0)
 
-function openBase(key, { create = false } = {}) {
-  base.value = { key, create }
+// replaces: an encrypted base made from a plain one (Encrypt this base…), the plain one's files, which it offers to delete.
+function openBase(key, { create = false, replaces = [] } = {}) {
+  base.value = { key, create, replaces }
 }
 /** The base closed: to url (server.homePath, /app/, with nothing open, or a file's page, which then opens). */
 function leaveBase(url, { empty = false } = {}) {
@@ -184,6 +185,7 @@ else start()
       :key="base.key"
       :base-key="base.key"
       :create="base.create"
+      :replaces="base.replaces ?? []"
       @open-base="openBase"
       @leave="leaveBase"
       @welcome="(text) => (baseWelcome = text)"

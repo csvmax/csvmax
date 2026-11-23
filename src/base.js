@@ -2,13 +2,14 @@
 // (BaseApp.vue). README's Bases section describes the file. Loaded with base mode, not with the app.
 import { readYaml, toYaml } from './csvy.js'
 import { DEFAULT_ICON, DEFAULT_ICON_COLOR, hexColor } from './base-icons.js'
-import { connection, isBase, isTable, keptFiles, keptInPage, listBases, listFiles, pathKey, readFile } from './server.js'
+import { connection, isBase, isTable, keptFiles, keptInPage, listBases, listFiles, pathKey, readFile, readHead } from './server.js'
+import { isSealed, headerInfo } from './sealed.js'
 
 // Keys this version reads and writes; any other key in the file is kept as it is when the base is saved.
 const KNOWN = ['name', 'icon', 'iconColor', 'background', 'welcome', 'tables', 'reports', 'links']
 
-/** The name a base file starts with: its file name without .base.yaml. */
-export const nameFromKey = (key) => key.split('/').at(-1).replace(/\.base\.yaml$/i, '')
+/** The name a base file starts with: its file name without .base.yaml (or .base.enc). */
+export const nameFromKey = (key) => key.split('/').at(-1).replace(/\.base\.(yaml|enc)$/i, '')
 /** A table's name from its path: the file name without .csv or .csvy. */
 export const nameFromPath = (path) => path.split('/').at(-1).replace(/\.csvy?$/i, '')
 
@@ -36,6 +37,11 @@ export function tableNameProblem(name, others = []) {
 export async function readBase(text, key) {
   const raw = text.trim() ? await readYaml(text) : {}
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('it isn’t a YAML mapping (name:, tables:…)')
+  return normalBase(raw, key)
+}
+
+/** readBase's answer for a base's fields already read (an encrypted base's, as its file holds them). */
+export function normalBase(raw, key) {
   const str = (x) => (typeof x === 'string' ? x.trim() : '')
   const tables = []
   for (const t of Array.isArray(raw.tables) ? raw.tables : []) {
@@ -67,15 +73,21 @@ export async function readBase(text, key) {
 // By key, size and time: a base file read once per change for the lists of bases (BaseList, DemoBases), where
 // GET /?bases (basesInfo) doesn't have it.
 const infos = new Map()
-/** What a list shows of a base file f ({ key, size, uploaded }): { name, icon, iconColor, welcome, tables } (a count), or null when it can't be read. */
+/**
+ * What a list shows of a base file f ({ key, size, uploaded }): { name, icon, iconColor, welcome, tables } (a count), or
+ * null when it can't be read. An encrypted base's is its readable header (its first line, all that is read), with
+ * encrypted: true, no welcome and tables null.
+ */
 export function baseInfo(f) {
   const id = `${f.key}\n${f.size}\n${f.uploaded}`
   if (!infos.has(id))
     infos.set(
       id,
-      readFile(f.key)
-        .then((text) => readBase(text, f.key))
-        .then((b) => ({ name: b.name, icon: b.icon, iconColor: b.iconColor, welcome: b.welcome, tables: b.tables.length }), () => null)
+      isSealed(f.key)
+        ? readHead(f.key).then((line) => listedInfo({ key: f.key, encrypted: true, ...headerInfo(`${line}\n`) }), () => null)
+        : readFile(f.key)
+            .then((text) => readBase(text, f.key))
+            .then((b) => ({ name: b.name, icon: b.icon, iconColor: b.iconColor, welcome: b.welcome, tables: b.tables.length }), () => null)
     )
   return infos.get(id)
 }
@@ -96,8 +108,10 @@ const listedInfo = (b) =>
         name: text(b.name) || nameFromKey(b.key),
         icon: /^[a-z0-9-]+$/.test(text(b.icon)) ? text(b.icon) : DEFAULT_ICON,
         iconColor: hexColor(b.iconColor) ?? DEFAULT_ICON_COLOR,
-        welcome: typeof b.welcome === 'string' ? b.welcome : '',
-        tables: Number.isInteger(b.tables) && b.tables >= 0 ? b.tables : 0,
+        welcome: typeof b.welcome === 'string' && !b.encrypted ? b.welcome : '',
+        // An encrypted base's tables are inside it: how many isn't readable.
+        tables: b.encrypted ? null : Number.isInteger(b.tables) && b.tables >= 0 ? b.tables : 0,
+        ...(b.encrypted ? { encrypted: true } : {}),
       }
 /** The cache of this connection's ?bases. */
 function space() {
@@ -184,8 +198,11 @@ export function merge(base, mine, theirs) {
 }
 
 /** The base as its file's text: the keys in a fixed order, then the ones kept from the file. */
-export function writeBase(base) {
-  return toYaml({
+export const writeBase = (base) => toYaml(baseObject(base))
+
+/** What a base file holds as an object (writeBase's YAML, an encrypted base's base part): the keys in a fixed order, then the ones kept from the file. */
+export function baseObject(base) {
+  return {
     name: base.name,
     icon: base.icon,
     iconColor: base.iconColor,
@@ -195,7 +212,7 @@ export function writeBase(base) {
     ...(base.reports.length ? { reports: base.reports.map(({ title, query }) => ({ title, query })) } : {}),
     ...(base.links?.length ? { links: base.links.map(([a, b]) => ({ [a.table]: a.field, [b.table]: b.field })) } : {}),
     ...base.rest,
-  })
+  }
 }
 
 /**

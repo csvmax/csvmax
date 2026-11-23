@@ -20,6 +20,9 @@ const props = defineProps({
   baseKey: { type: String, required: true },
   // async ({ name, icon, iconColor, background, tables }): saves; throws saying why not.
   action: { type: Function, required: true },
+  // An encrypted base: its tables are inside its file. Add tables… copies CSVY files from the server into it, New
+  // table… makes an empty one there (a table to add is { id: null, path: '', from: its server file or none }).
+  sealed: Boolean,
 })
 const emit = defineEmits(['close'])
 
@@ -83,8 +86,15 @@ function uniqueName(base) {
 async function addTables() {
   const picked = await pickPath('', { pick: 'tables', multi: true })
   if (picked === null) return
-  for (const path of pathValues(picked))
-    if (isCsvy(path) && !tables.value.some((t) => t.path === path)) tables.value.push({ id: null, name: uniqueName(nameFromPath(path)), path })
+  for (const path of pathValues(picked)) {
+    if (!isCsvy(path)) continue
+    if (props.sealed) tables.value.push({ id: null, name: uniqueName(nameFromPath(path)), path: '', from: path })
+    else if (!tables.value.some((t) => t.path === path)) tables.value.push({ id: null, name: uniqueName(nameFromPath(path)), path })
+  }
+}
+// An encrypted base's New table…: one inside the file, with a Name column, made when Save is pressed.
+function newSealedTable() {
+  tables.value.push({ id: null, name: uniqueName('Table'), path: '', from: '' })
 }
 async function changePath(t) {
   const picked = await pickPath(t.path, { pick: 'tables' })
@@ -125,7 +135,7 @@ async function submit() {
       icon: icon.value,
       iconColor: iconColor.value,
       background: background.value,
-      tables: tables.value.map((t) => ({ id: t.id, name: t.name.trim(), path: t.path })),
+      tables: tables.value.map((t) => ({ id: t.id, name: t.name.trim(), path: t.path, ...(props.sealed && !t.path ? { from: t.from } : {}) })),
     })
     dialog.value.close()
   } catch (e) {
@@ -236,13 +246,16 @@ onMounted(() => dialog.value.showModal())
         <fieldset class="field">
           <legend>Tables <span class="muted">— the name is the tab’s, and what SQL reports call the table</span></legend>
           <ol v-if="tables.length" class="tables">
-            <li v-for="(t, i) in tables" :key="t.path" class="table">
+            <li v-for="(t, i) in tables" :key="t.path || `new-${i}-${t.from}`" class="table">
               <span class="arrows">
                 <button type="button" class="small-icon" :disabled="i === 0" :aria-label="`Move ${t.name} up`" title="Move up" @click="move(i, -1)"><span class="arrow up" /></button>
                 <button type="button" class="small-icon" :disabled="i === tables.length - 1" :aria-label="`Move ${t.name} down`" title="Move down" @click="move(i, 1)"><span class="arrow down" /></button>
               </span>
               <input v-model="t.name" v-bind="NO_FILL" :name="`table-${i}`" class="table-name" spellcheck="false" :aria-label="`Name of ${t.path}`" />
-              <button type="button" class="file" :title="`${t.path} — click to pick another file`" @click="changePath(t)">
+              <span v-if="sealed" class="file inside" :title="t.path ? 'Kept inside the encrypted file' : t.from ? `A copy of ${t.from}, made inside the encrypted file on Save` : 'A new table, made inside the encrypted file on Save'">
+                <Icon name="lock" class="kind" /><span>{{ t.path ? 'inside the base' : t.from ? `copy of ${t.from}` : 'new, empty' }}</span>
+              </span>
+              <button v-else type="button" class="file" :title="`${t.path} — click to pick another file`" @click="changePath(t)">
                 <Icon :name="isCsvy(t.path) ? 'file-csvy' : 'file-csv'" class="kind" /><span class="mono">{{ t.path }}</span>
               </button>
               <button type="button" class="small-icon remove" :aria-label="`Take ${t.name} out of the base`" title="Take out of the base (the file stays)" @click="tables.splice(i, 1)">
@@ -252,8 +265,10 @@ onMounted(() => dialog.value.showModal())
           </ol>
           <p v-else class="muted">No tables yet.</p>
           <div class="adds">
-            <button type="button" class="add" @click="addTables">Add tables…</button>
-            <button type="button" class="add" :disabled="demo" :title="demo ? DEMO_OFF : undefined" @click="newTable = true">New table…</button>
+            <button type="button" class="add" :title="sealed ? 'Copy CSVY files from the server into the encrypted base (the files stay as they are)' : undefined" @click="addTables">
+              {{ sealed ? 'Copy tables in…' : 'Add tables…' }}
+            </button>
+            <button type="button" class="add" :disabled="demo" :title="demo ? DEMO_OFF : undefined" @click="sealed ? newSealedTable() : (newTable = true)">New table…</button>
           </div>
         </fieldset>
       </div>
@@ -328,6 +343,9 @@ input:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
 .table-name { flex: 0 1 170px; font-weight: 600; }
 .file { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; padding: 5px 8px; border: 1px solid var(--line); background: transparent; text-align: left; }
 .file:hover { background: var(--hover); border-color: var(--edge); }
+.file.inside { color: var(--muted-2); font-size: 12.5px; cursor: default; }
+.file.inside:hover { background: transparent; border-color: var(--line); }
+.file.inside span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file .mono { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .kind { font-size: 15px; color: var(--muted-2); }
 .small-icon { display: grid; place-items: center; width: 26px; height: 28px; padding: 0; border: none; background: transparent; color: var(--muted-2); }

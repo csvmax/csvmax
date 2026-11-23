@@ -4,6 +4,8 @@ import { ref, onMounted } from 'vue'
 defineProps({
   // The server file saved from somewhere else while this tab had unsaved changes to it.
   name: { type: String, required: true },
+  // No Save mine as a copy (an encrypted base's table: a copy would be a readable file on the server).
+  noCopy: Boolean,
 })
 const emit = defineEmits(['load', 'keep', 'fork'])
 
@@ -27,7 +29,7 @@ onMounted(() => dialog.value.showModal())
       <div class="actions">
         <button type="submit" @click="emit('load')">Reload theirs (discard my edits)</button>
         <button type="submit" @click="emit('keep')">Overwrite with mine</button>
-        <button type="submit" class="primary" @click="emit('fork')">Save mine as a copy…</button>
+        <button v-if="!noCopy" type="submit" class="primary" @click="emit('fork')">Save mine as a copy…</button>
       </div>
     </form>
   </dialog>

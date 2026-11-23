@@ -3,6 +3,8 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import BaseIcon from './BaseIcon.vue'
 import ReportsMenu from './ReportsMenu.vue'
 import { baseSqlPrompt } from '../prompts.js'
+import { Icon } from '../icons.js'
+import { demo, DEMO_OFF } from '../server.js'
 
 // Base mode's part of the header, in place of the Table / Gallery / Text tabs: the base's icon and name, a menu
 // (its path, Edit details…, SQL reports, Open another base…, Close this base), then a tab per table. Tables that
@@ -17,8 +19,10 @@ const props = defineProps({
   states: { type: Object, default: () => ({}) },
   // () → [{ name, columns }] for Copy prompt for AI.
   columns: { type: Function, required: true },
+  // An encrypted base (a .base.enc file): a lock by its name, Decrypt… in place of Encrypt this base….
+  sealed: Boolean,
 })
-const emit = defineEmits(['pick', 'edit', 'open-report', 'new-report', 'delete-report', 'move-report', 'open-another', 'close'])
+const emit = defineEmits(['pick', 'edit', 'open-report', 'new-report', 'delete-report', 'move-report', 'open-another', 'close', 'encrypt', 'decrypt'])
 
 const root = ref(null)
 const list = ref(null)
@@ -91,10 +95,15 @@ watch(() => props.tables.map((t) => t.name).join('\n'), () => nextTick(fit))
       >
         <BaseIcon :icon="base.icon" :color="base.iconColor" class="tile" />
         <span class="base-name">{{ base.name }}</span>
+        <Icon v-if="sealed" name="lock" class="lock" aria-label="Encrypted" />
         <span class="caret" />
       </button>
       <div v-if="menu" class="panel" role="menu" aria-label="Base">
         <p class="path mono" :title="baseKey">{{ baseKey }}</p>
+        <p v-if="sealed" class="sealed-note">
+          <Icon name="lock" /><span>Encrypted in this browser: the tables and the base’s settings. <strong>Not encrypted:</strong> files on
+          the server the tables point to (Server path images, Markdown and other files), nor the base’s name, icon and colors.</span>
+        </p>
         <button class="item" role="menuitem" @click="act('edit')">Edit details…</button>
         <ReportsMenu
           class="reports"
@@ -107,6 +116,17 @@ watch(() => props.tables.map((t) => t.name).join('\n'), () => nextTick(fit))
           @delete="(i) => emit('delete-report', i)"
           @move="(from, to) => emit('move-report', from, to)"
         />
+        <button v-if="sealed" class="item" role="menuitem" title="Write a plain base and a CSVY file per table, readable, to a folder you pick" @click="act('decrypt')">Decrypt…</button>
+        <button
+          v-else
+          class="item"
+          role="menuitem"
+          :disabled="demo"
+          :title="demo ? DEMO_OFF : 'Pack the base and its tables into one file encrypted with a passphrase'"
+          @click="act('encrypt')"
+        >
+          Encrypt this base…
+        </button>
         <button class="item" role="menuitem" @click="act('open-another')">Open another base…</button>
         <div class="sep" />
         <button class="item" role="menuitem" @click="act('close')">Close this base</button>
@@ -159,6 +179,10 @@ watch(() => props.tables.map((t) => t.name).join('\n'), () => nextTick(fit))
 }
 .base-trigger:hover, .base-trigger.on { background: var(--hover); }
 .tile { font-size: 26px; }
+.lock { flex: none; font-size: 14px; color: var(--muted-2); }
+.sealed-note { display: flex; gap: 8px; max-width: 320px; margin: 0 0 4px; padding: 2px 14px 8px; border-bottom: 1px solid var(--line); color: var(--muted-2); font-size: 12px; line-height: 1.45; white-space: normal; }
+.sealed-note .icon { flex: none; margin-top: 2px; }
+.item:disabled { opacity: 0.5; cursor: default; }
 .base-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .caret { flex: none; width: 9px; height: 7px; background: currentColor; clip-path: polygon(0 0, 100% 0, 50% 100%); }
 .rule { flex: none; align-self: center; width: 1px; height: 22px; margin: 0 8px 4px; background: var(--edge); }

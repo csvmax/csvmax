@@ -57,6 +57,8 @@ const props = defineProps({
   stackDepth: { type: Number, default: 0 },
   // In base mode: the base's tables, [{ name, path }] (for the toolbar's SQL reports, which can't read them by name).
   baseTables: { type: Array, default: () => [] },
+  // In an encrypted base: its file's save state ({ state, error }), which the status bar shows for this table.
+  baseSave: { type: Object, default: null },
 })
 // open-base (key, { create }): open that base (create: a new one, not on the server yet), after this file saved what
 // was waiting. In base mode: tab (the table's view, for the URL), moved (from, to: Rename / Move… or the Gone dialog
@@ -64,6 +66,9 @@ const props = defineProps({
 // base's stacked popups, close-layer (key), go-layer (key, row) and own-row (a row opened here: a new stack).
 const emit = defineEmits(['open-base', 'tab', 'moved', 'state', 'edit-base', 'open-dialog', 'disconnect', 'close-layer', 'go-layer', 'own-row'])
 const inBase = !!props.tableKey
+// A table of an encrypted base (BaseApp, sealed.js): kept in this tab's memory and saved inside the base's encrypted
+// file, never as a file of its own. Nothing of it may go to the server as it is (no Rename, Move, Delete or copies).
+const sealedTable = inBase && /\.base\.enc#[^/]*\.csvy$/i.test(props.tableKey)
 // Where toolbar items that don't fit go ("⋯ More"): one per table in base mode.
 const overflowId = inBase ? `toolbar-overflow-${Math.random().toString(36).slice(2, 8)}` : 'toolbar-overflow'
 const overflowTo = `#${overflowId}`
@@ -749,7 +754,8 @@ const SAVE_COPY = {
   note: 'Upload a copy under a new name. You keep editing this file.',
 }
 const downloads = computed(() =>
-  server.connection.value && serverKey.value ? [...DOWNLOADS, { ...SAVE_COPY, off: server.demo.value ? server.DEMO_OFF : '' }] : DOWNLOADS
+  // An encrypted base's table: no copy to the server, where it would be readable.
+  server.connection.value && serverKey.value && !sealedTable ? [...DOWNLOADS, { ...SAVE_COPY, off: server.demo.value ? server.DEMO_OFF : '' }] : DOWNLOADS
 )
 
 async function download(id) {
@@ -1062,15 +1068,19 @@ function addCellFilters(list) {
 let saving = null
 
 const openLabel = computed(() => (server.connection.value ? 'Open file…' : 'Open local file…'))
-const saveLabel = computed(() =>
+// The state the status bar shows: in an encrypted base, the base file's once this table's edits are in it.
+const shownState = computed(() => (props.baseSave && saveState.value === 'saved' ? props.baseSave.state : saveState.value))
+const saveLabel = computed(() => {
+  if (props.baseSave && saveState.value === 'saved' && !server.stopped.value)
+    return ({ saved: 'Saved', saving: 'Saving…' })[props.baseSave.state] ?? `Not saved: ${props.baseSave.error}`
   // Local mode's folder server gone: said whether or not there is anything to save yet.
-  server.stopped.value
+  return server.stopped.value
     ? ['saved', 'new'].includes(saveState.value)
       ? `${server.STOPPED}: edits won’t be saved`
       : `Not saved: ${server.STOPPED}`
     : ({ new: 'New · saves with the first edit', saved: server.demo.value ? 'Demo · kept in this tab' : 'Saved', saving: 'Saving…' })[saveState.value] ??
-    `Not saved: ${saveError.value}`
-)
+        `Not saved: ${saveError.value}`
+})
 
 // The page URL follows the open server file and its tab; a local file has the root URL. A URL whose file waits
 // to open stays as it is.
@@ -1122,7 +1132,8 @@ function changed() {
   if (!serverKey.value || settling) return
   saveState.value = 'saving'
   clearTimeout(saveTimer)
-  saveTimer = setTimeout(saveNow, SAVE_DELAY)
+  // An encrypted base's table saves to this tab's memory at once; the base writes its file shortly after.
+  saveTimer = setTimeout(saveNow, sealedTable ? 200 : SAVE_DELAY)
 }
 watch(meta, (m) => {
   if (!serverKey.value || settling || !server.isCsvy(serverKey.value)) return
@@ -1139,6 +1150,10 @@ watch(meta, (m) => {
  * had on the server that is gone from it is { gone: where it went, or '' }; one not saved there yet isn't a change.
  */
 async function serverChange(key) {
+  if (server.inVault(key)) {
+    const entry = server.vaultEntry(key)
+    return remote && entry.size === remote.size && entry.uploaded === remote.uploaded ? null : entry
+  }
   const files = await server.listFiles()
   const entry = files.find((f) => f.key === key)
   if (!entry) return remote ? { gone: server.movedTo(key, files) ?? '' } : null
@@ -1213,7 +1228,7 @@ async function applyServer(key, content, entry, { keepTab = false, tab: asked = 
   missing.value = false
   conflict.value = gone.value = null
   const csvyFile = server.isCsvy(key)
-  await loadText(content, key.split('/').at(-1), {
+  await loadText(content, sealedTable ? `${props.tableName}.csvy` : key.split('/').at(-1), {
     view: csvyFile ? null : server.serverView(key),
     csvy: csvyFile,
     keepTab,
@@ -1311,7 +1326,7 @@ async function pull() {
   const key = serverKey.value
   busy.value = 'Loading the server’s newer version…'
   try {
-    const entry = (await server.listFiles()).find((f) => f.key === key) ?? null
+    const entry = server.inVault(key) ? server.vaultEntry(key) : ((await server.listFiles()).find((f) => f.key === key) ?? null)
     await applyServer(key, entry ? await server.readFile(key) : '', entry, { keepTab: true })
   } catch (e) {
     saveState.value = 'error'
@@ -1321,7 +1336,7 @@ async function pull() {
     busy.value = ''
   }
   copyKey.value = ''
-  serverNote.value = 'Loaded a newer version from the server.'
+  serverNote.value = sealedTable ? 'Brought in changes saved from another tab or device.' : 'Loaded a newer version from the server.'
   clearTimeout(noteTimer)
   noteTimer = setTimeout(() => (serverNote.value = ''), 6000)
 }
@@ -1833,6 +1848,14 @@ const downloadUnsaved = () => download(server.isCsvy(serverKey.value) ? 'csvy' :
 defineExpose({
   leave: leaveServerFile,
   downloadUnsaved,
+  // For an encrypted base (BaseApp): edits still waiting go to the vault now; the file's text as it is saved (null
+  // when the table isn't open); whether it is; a check for a newer text the base merged in.
+  async flush() {
+    if (saveState.value === 'saving') await saveNow()
+  },
+  fileText: async () => (serverKey.value && server.isCsvy(serverKey.value) ? body() : null),
+  opened: () => !!serverKey.value && server.isCsvy(serverKey.value),
+  check: () => checkServer(),
   sqlSource() {
     if (unsupported) throw new Error(`${props.tableKey} isn’t a CSVY file: bases hold CSVY files.`)
     if (missing.value) throw new Error(`${props.tableKey} isn’t on the server.`)
@@ -2027,7 +2050,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
         >
           <!-- Menu items: a button with role="menuitemcheckbox" and a .check for an on/off setting, a .more-item label for a select. -->
           <template #default="{ close }">
-            <div v-if="serverKey" class="file-items">
+            <div v-if="serverKey && !sealedTable" class="file-items">
               <button class="more-item" @click="close(), (moveDialog = { key: serverKey, focus: 'name' })">Rename / Move…</button>
               <button class="more-item" @click="close(), (deleteDialog = serverKey)">Delete…</button>
             </div>
@@ -2310,7 +2333,11 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
         </template>
       </template>
       <template v-if="serverKey">
+        <span v-if="sealedTable" class="meta name sealed" :title="`${tableName} is kept inside the encrypted base, not as a file of its own`">
+          <Icon name="lock" />{{ tableName }}
+        </span>
         <button
+          v-else
           class="meta name mono rename"
           :disabled="server.demo.value"
           :title="`${server.connection.value?.url}/${serverKey} — ${server.demo.value ? `renaming and moving aren’t available in the demo` : 'click to rename or move'}`"
@@ -2318,7 +2345,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
         >
           {{ serverKey }}
         </button>
-        <span class="save" :class="server.stopped.value ? 'error' : saveState" role="status" :title="saveState === 'error' || server.stopped.value ? saveLabel : undefined">
+        <span class="save" :class="server.stopped.value ? 'error' : shownState" role="status" :title="shownState === 'error' || server.stopped.value ? saveLabel : undefined">
           <span class="mark" />{{ saveLabel }}
         </span>
       </template>
@@ -2361,6 +2388,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
       @open-server="openServerFile"
       @open-base="openBase"
       @new-base="pathDialog = 'base'"
+      @new-sealed-base="pathDialog = 'sealed'"
       @move="(key, focus) => (moveDialog = { key, focus })"
       @delete="(key) => (deleteDialog = key)"
       @new="pathDialog = 'new'"
@@ -2373,7 +2401,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
       v-if="pathDialog"
       :mode="pathDialog"
       :current="pathDialog === 'copy' || pathDialog === 'fork' || pathDialog === 'gone' ? serverKey : ''"
-      :action="{ copy: saveCopy, fork: saveFork, gone: saveGone, new: createServerFile, base: createBase }[pathDialog]"
+      :action="{ copy: saveCopy, fork: saveFork, gone: saveGone, new: createServerFile, base: createBase, sealed: createBase }[pathDialog]"
       @close="pathDialog = ''"
     />
     <ServerPathDialog
@@ -2413,7 +2441,8 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
     <!-- Hidden while Save mine as a copy asks for a name; canceling that brings it back. -->
     <ConflictDialog
       v-if="conflict && !pathDialog && active"
-      :name="serverKey"
+      :name="sealedTable ? tableName : serverKey"
+      :no-copy="sealedTable"
       @keep="keepMine"
       @load="loadTheirs"
       @fork="pathDialog = 'fork'"
@@ -2777,6 +2806,7 @@ button.more-item .changed::before { content: ''; display: inline-block; width: 7
 .tick { flex: none; width: 10px; height: 10px; background: var(--blue); border-radius: 50%; }
 .meta { color: var(--muted-2); }
 .name { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
+.sealed { display: inline-flex; align-items: center; gap: 5px; }
 .rename { padding: 2px 4px; margin: -2px -4px; border: none; background: none; text-align: left; }
 .rename:hover:not(:disabled) { background: var(--hover); color: var(--ink); text-decoration: underline; }
 .rename:disabled { color: inherit; cursor: default; }

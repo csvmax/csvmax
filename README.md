@@ -971,7 +971,8 @@ supported (as a missing table does), with a note that bases hold CSVY files;
 save a CSVY copy of it and point the table there.
 
 - **Opening one**: the Open file dialog lists every `*.base.yaml` on the server
-  under **Bases**, above the files, each with its icon and name. Which bases
+  under **Bases**, above the files, each with its icon and name, and every
+  [encrypted base](#encrypted-bases) (`*.base.enc`) with a lock. Which bases
   there are comes from the file list (`GET /`); their names, icons and table
   counts come from one `GET /?bases` where the server has it (Highland with its
   csvmax module), else from reading each base file. **New base…**
@@ -1071,6 +1072,77 @@ block keeps its lines) that only [demo mode](#demo-mode-and-links) shows;
 anywhere else it is kept in the file and does nothing. It describes only its
 base: the popup puts one line on what csvmax is above it, and the picker's
 card shows its first paragraph.
+
+### Encrypted bases
+
+An **encrypted base** is one file, `<Name>.base.enc`, that holds a base and all
+its tables, encrypted in the browser with a passphrase you choose. It works on
+any server (Highland included) and in [local mode](#local-mode-npx-csvmax).
+
+- **Making one**: **New encrypted base…** in the Open file dialog (next to New
+  base…) asks for a folder and name, then the passphrase (twice), then opens
+  Edit details, where **New table…** makes an empty table inside the file and
+  **Copy tables in…** copies CSVY files from the server into it (the files on
+  the server stay as they are). **Encrypt this base…** in a plain base's menu
+  packs the base and its tables (as they are open, unsaved edits too) into a
+  new `.base.enc` and opens it; then, as a separate question, it offers to
+  delete the plain base file and its tables' files (Keep them is the default).
+  A table that isn't open as one (missing, or a plain `.csv`) is left out, and
+  the passphrase dialog names it.
+- **The passphrase** is kept only in the tab's memory: a reload, another tab or
+  another device asks for it again (closing the base and opening it again in the
+  same tab doesn't). A wrong one says so and asks again. **A lost passphrase
+  means the data is lost**: nobody can open the file without it, and creating
+  one says so. There is no Change passphrase yet.
+- **Readable without it**: the base's name, icon, icon color and background (the
+  file's first line), so the Open file dialog, the demo's picker and the
+  passphrase prompt show them, with a lock. Everything else is encrypted: the
+  tables (their names, columns, rows and each table's view settings, its CSVY
+  front matter), the welcome text, SQL reports and links.
+- **Not encrypted**: files on the server that the tables point to (Server path
+  images, Markdown and other files, which are read and saved as they are, and
+  whose paths go to the server in requests), and server files a SQL report
+  names in brackets. The base says so when it opens (Got it), and again in its
+  menu.
+- **Saving**: an edit in any table, or a change to the base (Edit details, SQL
+  reports, links), rewrites the whole file, encrypted again with a fresh random
+  IV: about 2 seconds after the last edit, and at least every 10 seconds while
+  edits go on. The status bar says Saving… and Saved as for any file. Before
+  each write the server's file is checked as any file is (its size and time);
+  one saved elsewhere meanwhile is decrypted with this tab's passphrase and
+  merged table by table: a table changed on one side only takes that side,
+  added and removed tables follow, and a table changed on both sides asks:
+  **Keep theirs**, **Keep mine** or **Keep both** (mine as a copy table, "Plants
+  (my copy)"). The base's own settings merge per setting as a plain base file
+  does. When the page gets the focus back, a version saved elsewhere loads the
+  same way.
+- **Offline** (or the server refusing): the edits stay in the tab ("Not saved:
+  offline") and save once it is back. Leaving the page or closing the base with
+  edits not saved saves first; when that fails the browser or csvmax asks.
+- **Decrypt…** in an encrypted base's menu writes a plain base file to a folder
+  and name you pick, with a CSVY file per table beside it (named after the
+  table, numbered when taken), and offers to open it. The encrypted base stays
+  as it is.
+- **Size**: the whole base is one file, so its size limit is the server's for
+  one file: 25 MB on Highland (and in local mode and the mock server for
+  `.base.enc` files), 10 MB on servers that follow the general limit.
+- **Back up your encrypted bases.** On Highland, REST writes and its MCP tools
+  (`write_file`, `edit_file`) can still overwrite a `.base.enc` file, and an
+  overwritten or damaged one can't be repaired without the passphrase and an
+  earlier copy.
+- **Never sent anywhere**: the passphrase and the decrypted content stay in the
+  tab. Requests carry only the encrypted file (and the readable header); the
+  browser's storage gets no table text, recent-file previews or views (they live
+  in the encrypted file). The global settings an opened table's CSVY sets (text
+  size, row height, header row, delimiter) are written to this browser's storage
+  as for any CSVY file. SQL reports run in the browser. A tab's URL names the
+  table by an id (`?table=K1BD4Gi7`), not its name.
+- Opening `/app/f/<path>.base.enc` (Highland's **Open in csvmax**, or a reload)
+  asks for the passphrase, then opens the base. Tables can't be renamed, moved,
+  deleted or copied to the server as files (they aren't any); Download still
+  saves one to this computer, readable.
+
+The format (v1, shared with Highland) is in [SERVER-API.md](SERVER-API.md).
 
 ### Links between tables
 
@@ -1465,8 +1537,9 @@ src/
   Root.vue                  one file (App) or a base (BaseApp, lazy); ?open= links; local mode's #local=; the demo's welcome popup over a base; Exit demo (exitDemo)
   demo.js                   the demo's server and key (Try the demo), when its welcome popup or picker shows (and whether it was asked for), the tab's demo mark
   App.vue                   layout, tabs, toolbar, file open/drop, download options, persistence; one base table in base mode
-  BaseApp.vue               base mode (lazy): the base file, an App per table, the URL, favicon and background, base SQL reports
+  BaseApp.vue               base mode (lazy): the base file, an App per table, the URL, favicon and background, base SQL reports; an encrypted base's opening, saving, per-table merge, Encrypt this base… and Decrypt…
   base.js                   a base file read and written (YAML), table names, renaming a table in reports (lazy)
+  sealed.js                 encrypted bases (*.base.enc): the format, WebCrypto encrypt/decrypt, passphrases kept in the tab's memory
   base-icons.js             base icons (44 suggested Lucide SVGs, the full set lazily), color palettes, dark colors, favicon (lazy)
   csv.js                    parse and serialize (Papa Parse), delimiter names
   filter.js                 column filter conditions and how they combine
@@ -1478,7 +1551,7 @@ src/
   mdtable.js                a GitHub-style Markdown table, for Copy as Markdown and SQL results
   prompts.js                Copy prompt for AI: the formula and SQL prompts, with columns and samples
   csvy.js                   CSVY: split off YAML front matter, view ⇄ front matter, js-yaml read/write (lazy)
-  server.js                 Connect to your server: connection (a link's or local mode's for one tab), demo mode (writes kept in memory), list/read/write/upload/rename/delete requests and their errors, recent files, server CSV files' views, moves for other tabs; Server path cells: the file tree, the path picker's request, images as object URLs
+  server.js                 Connect to your server: connection (a link's or local mode's for one tab), demo mode (writes kept in memory), list/read/write/upload/rename/delete requests and their errors, recent files, server CSV files' views, moves for other tabs, encrypted bases' tables in the tab's memory (the vault); Server path cells: the file tree, the path picker's request, images as object URLs
   editor.js                 CodeMirror setup for the Text tab: search panel, theme, line endings
   sql.js                    SQL reports: AlaSQL over the parsed rows, MIN/MAX for dates, column checks, examples, SQL editor (lazy)
   sqlfiles.js               SQL reports: other server CSV/CSVY files named in a query, downloaded, typed and rewritten to tables (lazy)
@@ -1519,7 +1592,8 @@ src/
     DemoBases.vue           the picker's cards: the demo's bases (lazy)
     ServerConnect.vue       the Connect a folder or server button and form (npx csvmax for a local folder, then a remote server's URL and key), in the bottom-right corner; Disconnect
     OpenDialog.vue          the Open file dialog while connected: the server's bases, file tree, search and recent files, each file's Rename / Move / Delete; Upload… and Paste; New base…; Disconnect while nothing is open
-    ConfirmDialog.vue       every question about the local table and uploads (Continue where you left off?, Clear, Discard, Open for editing?), with a table preview
+    ConfirmDialog.vue       every question about the local table and uploads (Continue where you left off?, Clear, Discard, Open for editing?), with a table preview; an encrypted base's questions
+    PassphraseDialog.vue    an encrypted base's passphrase: asked to open one, chosen for a new one or for Encrypt this base…
     ServerPathDialog.vue    New file, Save to server (an upload), Save a copy and Rename / Move…: folder, name, CSV or CSVY, overwrite check
     DeleteDialog.vue        Delete… of a server file: confirm, then delete
     GoneDialog.vue          the open server file is gone from the server: open where it moved, save mine as a copy, or close it

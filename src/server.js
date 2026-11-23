@@ -13,6 +13,8 @@ const RECENT = 5
 const VIEWS = 100
 // The server's limit. It may count a megabyte as a million bytes; then it says so with a 413.
 export const MAX_BYTES = 10 * 1024 * 1024
+// An encrypted base (sealed.js) is one file holding a base and all its tables: Highland takes it up to 25 MB.
+const MAX_SEALED = 25 * 1024 * 1024
 
 const read = (key) => {
   try {
@@ -324,6 +326,7 @@ export async function listBases(conn = connection.value) {
  * with the list's (App serverChange, BaseApp serverBase), taking that version for the one opened.
  */
 export async function fetchFile(key) {
+  if (vault.has(key)) return { entry: vaultEntry(key), content: vault.get(key).text }
   if (demo.value && !kept.has(key)) {
     try {
       return { entry: { key, later: true }, content: await readFile(key) }
@@ -340,11 +343,59 @@ export const keptInPage = (key) => kept.has(key)
 /** The demo files saved in this page's memory, as [{ key, size, uploaded }] (listFiles lists them with the server's). */
 export const keptFiles = () => [...kept.values()].map(({ key, size, uploaded }) => ({ key, size, uploaded }))
 
-/** A file's text, exactly as stored (in the demo, as saved in memory). */
+/** A file's text, exactly as stored (in the demo, as saved in memory; an encrypted base's table, in the vault). */
 export async function readFile(key) {
+  if (vault.has(key)) return vault.get(key).text
   if (kept.has(key)) return kept.get(key).text
   return (await request(connection.value, key)).text()
 }
+
+/**
+ * A file's first line, read only that far (the rest of the download is canceled): at most max bytes, without its line
+ * break, a BOM or a \r. Throws a ServerError when it can't be read, and an Error when there is no line break in max.
+ */
+export async function readHead(key, max = 4096) {
+  const cut = (t) => {
+    const i = t.indexOf('\n')
+    if (i < 0 || new TextEncoder().encode(t.slice(0, i + 1)).length > max) throw new Error('no line break in its first 4,096 bytes')
+    return t.slice(0, i).replace(/^\uFEFF/, '').replace(/\r$/, '')
+  }
+  if (kept.has(key)) return cut(kept.get(key).text)
+  const res = await request(connection.value, key)
+  const reader = res.body.getReader()
+  let bytes = new Uint8Array(0)
+  try {
+    while (bytes.length < max && !bytes.includes(10)) {
+      const { done, value } = await reader.read()
+      if (done) break
+      const next = new Uint8Array(bytes.length + value.length)
+      next.set(bytes)
+      next.set(value, bytes.length)
+      bytes = next
+    }
+  } finally {
+    reader.cancel().catch(() => {})
+  }
+  return cut(new TextDecoder().decode(bytes.subarray(0, max)))
+}
+
+// --- Encrypted bases' tables -----------------------------------------------------------------------------------------
+// An encrypted base (BaseApp, sealed.js) keeps its tables' CSVY text in this tab's memory under keys that name no
+// server file (<base key>#<table id>.csvy): reading and writing one never makes a request. The base's owner (onWrite)
+// hears of each write and saves the whole encrypted file itself.
+const vault = new Map()
+let vaultStamp = 0
+/** Whether key is an encrypted base's table, kept in this tab's memory. */
+export const inVault = (key) => vault.has(key)
+/** Put an encrypted base's table in the vault (or replace its text from outside, as a merge does); its entry. */
+export function vaultPut(key, text, onWrite) {
+  const entry = { key, size: new Blob([text]).size, uploaded: `vault-${++vaultStamp}`, text, onWrite: onWrite ?? vault.get(key)?.onWrite }
+  vault.set(key, entry)
+  return { key, size: entry.size, uploaded: entry.uploaded }
+}
+/** An encrypted base's table's entry ({ key, size, uploaded }), or null. */
+export const vaultEntry = (key) => (vault.has(key) ? (({ key, size, uploaded }) => ({ key, size, uploaded }))(vault.get(key)) : null)
+export const vaultDrop = (key) => vault.delete(key)
 
 /** A Server path value's text: a key read with the token, a public URL without it. */
 export async function readValue(value) {
@@ -609,9 +660,15 @@ export function pickPath(value, { pick = 'all', multi = false, makePublic = fals
 
 /** Write a file; { key, size, uploaded } as the server has it now. */
 export async function writeFile(key, text) {
+  if (vault.has(key)) {
+    const info = vaultPut(key, text)
+    vault.get(key).onWrite?.(key)
+    return info
+  }
   if (!text) throw new ServerError('the server can’t keep an empty file')
   if (text.includes('\0')) throw new ServerError('the file has null characters, which the server doesn’t take')
-  if (new Blob([text]).size > MAX_BYTES) throw new ServerError('file over 10 MB', 413)
+  const max = /\.base\.enc$/i.test(key) ? MAX_SEALED : MAX_BYTES
+  if (new Blob([text]).size > max) throw new ServerError(`file over ${max / 1024 / 1024} MB`, 413)
   listed = null
   if (await isDemo()) {
     const info = { key, size: new Blob([text]).size, uploaded: new Date().toISOString() }
@@ -634,6 +691,7 @@ export async function uploadFile(key, file) {
  * status 409). Its recent entry and kept view follow it, and other tabs of this browser can find it (movedTo).
  */
 export async function moveFile(from, to, overwrite = false) {
+  if (vault.has(from)) throw new ServerError('an encrypted base’s table isn’t a file on the server')
   listed = null
   await request(connection.value, from, { method: 'PATCH', json: overwrite ? { to, overwrite } : { to } })
   follow(from, to)
@@ -641,6 +699,7 @@ export async function moveFile(from, to, overwrite = false) {
 
 /** Delete a file; it leaves recent files, and its kept view goes. */
 export async function deleteFile(key) {
+  if (vault.has(key)) throw new ServerError('an encrypted base’s table isn’t a file on the server')
   listed = null
   await request(connection.value, key, { method: 'DELETE' })
   follow(key, null)
@@ -794,8 +853,9 @@ export const leaveDemo = () => demo.value && use(valid(read(CONNECTION_KEY)))
 
 export const isCsvy = (key) => /\.csvy$/i.test(key)
 export const isTable = (key) => /\.csvy?$/i.test(key)
-// A base (BaseApp.vue): a YAML file listing several CSV and CSVY files that open together.
-export const isBase = (key) => /\.base\.yaml$/i.test(key)
+// A base (BaseApp.vue): a YAML file listing several CSV and CSVY files that open together, or an encrypted base
+// (sealed.js), one file holding a base and its tables.
+export const isBase = (key) => /\.base\.(yaml|enc)$/i.test(key)
 
 /** The CSV and CSVY files on the server, [{ key, size, uploaded }], or null when not connected or the list can't be read. */
 export async function tableFiles() {

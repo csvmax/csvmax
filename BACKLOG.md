@@ -440,6 +440,36 @@ Remove an item when it is fixed; add new ones as they come up.
 - The installed app's `theme-color` comes from the page; the manifest's own
   `theme_color` and `background_color` (the splash screen) stay #161616.
 
+## Encrypted bases
+
+- No Change passphrase: to change it, Decrypt… and Encrypt this base… again
+  (then delete the old files). A lost passphrase can't be recovered.
+- On Highland, REST writes and MCP `write_file` / `edit_file` can still
+  overwrite a `.base.enc` (Highland's to track); the README says to back them up.
+- Merging is per table: two tabs that changed different rows of the same table
+  get the question (theirs, mine or both), not a row-level merge. A table that
+  takes the other side's text loads it as a newer version does, so its undo
+  history starts over.
+- Every save re-encrypts and uploads the whole file (all tables): a base near
+  the size limit (25 MB on Highland, 10 MB elsewhere) is slow to save, and one
+  over it says so and keeps the edits in the tab only.
+- Leaving the page starts a save and the browser asks; if the user leaves
+  anyway before it finishes, the edits are lost (as for any file).
+- The global settings an opened table's CSVY sets (text size, row height,
+  header row, delimiter, popup size) are written to this browser's storage as
+  for any CSVY file: settings, not content, but they show how the last table
+  opened was set up.
+- Download of a table, and Decrypt…, write readable files on purpose. Server
+  path files the tables point to (and their paths, in requests) and files a
+  SQL report names in brackets aren't encrypted (the base says so).
+- Links between an encrypted base's tables use the same link hub as a plain
+  base's; they were not exercised in the release check (only tables, reports,
+  merging, Encrypt and Decrypt were).
+- The table in an encrypted base's URL is its id (`?table=K1BD4Gi7`), so a
+  link to a table by name (`?open=` with `table`) doesn't pick it.
+- Encrypt this base… leaves out tables that aren't open as tables (missing, a
+  plain `.csv`), and their links with them; the passphrase dialog names them.
+
 ## Links between a base's tables
 
 - ⌘Z follows the table where a step was made: a link edit, a × or a row deleted

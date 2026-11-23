@@ -16,7 +16,12 @@ import FullscreenButton from './components/FullscreenButton.vue'
 import DemoBadge from './components/DemoBadge.vue'
 import DemoWelcome from './components/DemoWelcome.vue'
 import StoppedDialog from './components/StoppedDialog.vue'
-import { readBase, writeBase, renameTable, renameLinks, snapshot, merge, same, copy } from './base.js'
+import { readBase, writeBase, renameTable, renameLinks, snapshot, merge, same, copy, normalBase, baseObject, nameFromKey } from './base.js'
+import { isSealed, headerInfo, kdfOf, deriveKey, unseal, seal, newSalt, remember, keyFor, known, forget, newTableId, headerProblem, WrongPassphrase } from './sealed.js'
+import { writeCsvy } from './csvy.js'
+import PassphraseDialog from './components/PassphraseDialog.vue'
+import ConfirmDialog from './components/ConfirmDialog.vue'
+import { Icon } from './icons.js'
 import { createHub } from './linkhub.js'
 import { darkBackground, faviconFor } from './base-icons.js'
 import { setFavicon, clearFavicon } from './favicon.js'
@@ -33,6 +38,8 @@ const BaseDetails = defineAsyncComponent(() => import('./components/BaseDetails.
 const props = defineProps({
   baseKey: { type: String, required: true },
   create: Boolean,
+  // An encrypted base made from a plain one (Encrypt this base…): the plain base's files, offered for deletion once open.
+  replaces: { type: Array, default: () => [] },
 })
 // open-base (key, { create }): another base; leave (url, { empty }): back to one file, at url (server.homePath with empty for
 // nothing open and the Open file dialog up); welcome (text): the base file's welcome text ('' for none) once read, and
@@ -73,6 +80,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
+    if (sealedBase) return void (await openSealed())
     const file = props.create ? { entry: null, content: '' } : await server.fetchFile(props.baseKey)
     if (!file) throw new server.ServerError('not found on the server (404)', 404)
     remote = file.entry
@@ -91,13 +99,11 @@ async function load() {
     base.value = null
     const why = e instanceof server.ServerError ? e.message : `it can’t be read as a base (${String(e.message).split('\n')[0]})`
     error.value = `Couldn’t ${props.create ? 'create' : 'open'} ${props.baseKey} on ${server.host.value}: ${why}.`
+    if (sealedBase && !(e instanceof server.ServerError)) error.value = `Couldn’t open ${props.baseKey}: ${e.message}.`
   } finally {
     loading.value = false
   }
 }
-// Server path images of the file or base open before (its tables keep them while this base is open: App loadText).
-server.forgetImages()
-load()
 watch(
   () => (loading.value ? null : (base.value?.welcome ?? '')),
   (text) => text !== null && emit('welcome', text),
@@ -148,12 +154,14 @@ function saveBase(next = base.value, nextTables = tables.value) {
 }
 /** Save the base as it is here now; a change from elsewhere the save merged in shows here too. */
 const saveLive = () => {
+  if (sealedBase) return Promise.resolve(onVaultWrite())
   const mine = snapshot(base.value, tables.value)
   return saveBase().then((out) => out && show(merge(mine, snapshot(base.value, tables.value), out)))
 }
 
 /** Back on this page: a change made to the base file elsewhere shows here, merged with any here not saved yet. */
 function syncBase() {
+  if (sealedBase) return syncSealed()
   if (!base.value || document.visibilityState !== 'visible') return
   queue(async () => {
     const theirs = await serverBase()
@@ -186,6 +194,365 @@ async function show(snap) {
   hub.relink()
 }
 
+// --- Encrypted bases --------------------------------------------------------------
+// A *.base.enc file (sealed.js) holds the base and all its tables, encrypted with a passphrase. Its tables live in this
+// tab's memory (server.js vaultPut) under keys that name no server file (<base key>#<table id>.csvy): each table's
+// App reads and saves there as it would to the server, and every save there rewrites the whole encrypted file shortly
+// after (sealSave): about 2 s after the last edit, and at least every 10 s while edits go on. Before each write the
+// server's file is checked as the plain base file is (size and time); one saved elsewhere meanwhile is decrypted with
+// this tab's key and merged table by table: a table changed on one side only takes that side, one changed on both
+// asks which stays (or both, mine as a copy). Nothing readable leaves the tab: not the passphrase, not the tables.
+const sealedBase = isSealed(props.baseKey)
+// { key: CryptoKey, salt } of the open file, once unlocked; its content as last read or written (ancestor, for merging)
+// is { base: baseObject without tables, tables: [{ id, name, csvy }] }.
+let sealing = null
+// The passphrase asked for: { mode: 'open' | 'new', info, file } while the dialog is up; asking false after Cancel.
+const unlock = ref(null)
+const SEAL_WAIT = 2000
+const SEAL_MAX = 10000
+let sealTimer
+let dirtySince = 0
+const vaultKey = (id) => `${props.baseKey}#${id}.csvy`
+const sidOf = (path) => path.slice(props.baseKey.length + 1, -'.csvy'.length)
+const sameStamp = (a, b) => a.size === b.size && a.uploaded === b.uploaded
+
+/** The base and its tables as they are here (each table as its App last saved it to the vault). */
+async function contentNow(b = base.value, list = tables.value) {
+  const { tables: _, ...obj } = baseObject({ ...b, tables: [] })
+  return copy({ base: obj, tables: await Promise.all(list.map(async (t) => ({ id: sidOf(t.path), name: t.name, csvy: await server.readFile(t.path) }))) })
+}
+/** A decrypted file's content as contentNow gives it: names and fields made valid as readBase does, ids too. */
+function normalContent(c) {
+  const ids = new Set()
+  const list = (Array.isArray(c.tables) ? c.tables : [])
+    .filter((t) => t && typeof t.csvy === 'string')
+    .map((t) => {
+      const id = typeof t.id === 'string' && /^[\w-]{1,40}$/.test(t.id) && !ids.has(t.id) ? t.id : newTableId()
+      ids.add(id)
+      return { id, name: typeof t.name === 'string' ? t.name : '', csvy: t.csvy }
+    })
+  const raw = { ...(c.base && typeof c.base === 'object' ? c.base : {}), tables: list.map((t) => ({ name: t.name || 'Table', path: vaultKey(t.id) })) }
+  const { tables: named, ...fields } = normalBase(raw, props.baseKey)
+  const { tables: _, ...obj } = baseObject({ ...fields, tables: [] })
+  return copy({ base: obj, tables: named.map((t) => ({ id: sidOf(t.path), name: t.name, csvy: list.find((x) => x.id === sidOf(t.path)).csvy })) })
+}
+/** content's base and tables shown here: each table put in the vault (or its text replaced), its App kept by id. */
+async function showContent(content) {
+  const changed = []
+  for (const t of content.tables) {
+    const path = vaultKey(t.id)
+    if (server.inVault(path) && (await server.readFile(path)) === t.csvy) continue
+    if (server.inVault(path)) changed.push(path)
+    server.vaultPut(path, t.csvy, onVaultWrite)
+  }
+  const raw = { ...content.base, tables: content.tables.map((t) => ({ name: t.name, path: vaultKey(t.id) })) }
+  const { tables: list, ...fields } = normalBase(raw, props.baseKey)
+  if (!base.value) {
+    base.value = fields
+    tables.value = list.map((t) => ({ id: nextId++, ...t }))
+    firstId = activeId.value = (tables.value.find((t) => sidOf(t.path) === urlTable) ?? tables.value[0])?.id ?? null
+    return
+  }
+  await show(snapshot(fields, list))
+  dropVaults()
+  // A table whose text came from the other side loads it.
+  for (const t of tables.value) if (changed.includes(t.path)) await apps.get(t.id)?.check()
+}
+/** The vault's tables that left the base go from memory. */
+function dropVaults() {
+  const kept = new Set(tables.value.map((t) => t.path))
+  for (const p of vaultPaths) if (!kept.has(p)) server.vaultDrop(p)
+  vaultPaths = kept
+}
+let vaultPaths = new Set()
+
+/** A new table in the vault, empty (a Name column) or a copy of the server's CSVY file from; its key. */
+async function newVaultTable(from) {
+  const text = from ? await server.readFile(from) : await writeCsvy({ version: 1, header: true }, 'Name\n')
+  const path = vaultKey(newTableId())
+  server.vaultPut(path, text, onVaultWrite)
+  return path
+}
+
+/** Open the file: its readable header, then the passphrase (one this tab already has for it, else asked). */
+async function openSealed() {
+  if (props.create) {
+    unlock.value = { mode: 'new', info: { name: nameFromKey(props.baseKey) } }
+    return
+  }
+  const file = await server.fetchFile(props.baseKey)
+  if (!file) throw new server.ServerError('not found on the server (404)', 404)
+  const info = headerInfo(file.content)
+  const { salt, iterations } = kdfOf(file.content)
+  if (known(props.baseKey)) {
+    const key = await keyFor(props.baseKey, salt, iterations)
+    try {
+      return await opened(await unseal(file.content, key), file.entry, key, salt)
+    } catch (e) {
+      if (!(e instanceof WrongPassphrase)) throw e
+      forget(props.baseKey)
+    }
+  }
+  unlock.value = { mode: 'open', info, file }
+}
+/** The passphrase dialog's action: open the file with it, or create the base (a new one) encrypted with it. */
+async function withPassphrase(pass) {
+  const u = unlock.value
+  if (u.mode === 'new') {
+    const salt = newSalt()
+    const key = await deriveKey(pass, salt)
+    sealing = { key, salt }
+    base.value = null
+    await showContent(normalContent({ base: {}, tables: [] }))
+    remote = null
+    ancestor = null
+    await sealSave()
+    remember(props.baseKey, pass, salt, key)
+    unlock.value = null
+    refsNote.value = true
+    details.value = true
+    return
+  }
+  const { salt, iterations } = kdfOf(u.file.content)
+  const key = await deriveKey(pass, salt, iterations)
+  let content
+  try {
+    content = await unseal(u.file.content, key)
+  } catch (e) {
+    if (e instanceof WrongPassphrase) throw new Error('That passphrase doesn’t open this base. Check it (and Caps Lock) and try again.')
+    throw e
+  }
+  remember(props.baseKey, pass, salt, key)
+  unlock.value = null
+  await opened(content, u.file.entry, key, salt)
+}
+async function opened(content, entry, key, salt) {
+  sealing = { key, salt }
+  remote = entry
+  await showContent(normalContent(content))
+  vaultPaths = new Set(tables.value.map((t) => t.path))
+  ancestor = await contentNow()
+  refsNote.value = true
+  if (props.replaces.length) cleanup.value = props.replaces
+}
+/** The passphrase dialog closed without one: a new base isn't made; one to open stays locked. */
+function onUnlockClose() {
+  if (!unlock.value) return
+  if (unlock.value.mode === 'new') return emit('leave', server.homePath, { empty: true })
+  unlock.value = { ...unlock.value, closed: true }
+}
+
+/** A table saved to the vault (or the base changed here): the file is written shortly. */
+function onVaultWrite() {
+  dirtySince ||= Date.now()
+  saveState.value = { state: 'saving', error: '' }
+  clearTimeout(sealTimer)
+  sealTimer = setTimeout(() => sealSave().catch(() => {}), Math.max(0, Math.min(SEAL_WAIT, dirtySince + SEAL_MAX - Date.now())))
+}
+
+/** The server's entry for the file now, or null when it is gone. */
+const sealedEntry = async () => (await server.listFiles()).find((f) => f.key === props.baseKey) ?? null
+/** The server's version, decrypted with this tab's passphrase. */
+async function readTheirs() {
+  const text = await server.readFile(props.baseKey)
+  const { salt, iterations } = kdfOf(text)
+  try {
+    return normalContent(await unseal(text, await keyFor(props.baseKey, salt, iterations)))
+  } catch (e) {
+    if (e instanceof WrongPassphrase) throw new Error('it was saved elsewhere with another passphrase, so this tab can’t merge it')
+    throw e
+  }
+}
+
+/**
+ * Write the encrypted file as the base is now, merged first with a version saved elsewhere since this tab read or
+ * wrote it; one write at a time, rejects when it fails. Writes nothing when nothing changed.
+ */
+function sealSave() {
+  clearTimeout(sealTimer)
+  saveState.value = { state: 'saving', error: '' }
+  return queue(async () => {
+    try {
+      // Each table's edits still on their way to the vault go there first.
+      for (const app of apps.values()) await app.flush()
+      clearTimeout(sealTimer)
+      dirtySince = 0
+      let out = await contentNow()
+      const entry = await sealedEntry()
+      if (entry && remote?.later) remote = entry
+      else if (entry && remote && !sameStamp(entry, remote)) {
+        const theirs = await readTheirs()
+        out = await mergeSealed(ancestor, out, theirs)
+        remote = entry
+        ancestor = theirs
+        await showContent(out)
+        out = await contentNow()
+      }
+      if (!remote || !same(out, ancestor)) {
+        try {
+          remote = await server.writeFile(props.baseKey, await seal(out, sealing.key, sealing.salt))
+        } catch (e) {
+          if (e.status === 413)
+            throw new server.ServerError('the encrypted base is over the server’s size limit for one file (25 MB on Highland, 10 MB on other servers); the changes are kept in this tab only', 413)
+          throw e
+        }
+        ancestor = out
+      }
+      saveState.value = dirtySince ? { state: 'saving', error: '' } : { state: 'saved', error: '' }
+    } catch (e) {
+      dirtySince ||= Date.now()
+      saveState.value = {
+        state: 'error',
+        error: e.message === 'offline' ? 'offline (kept in this tab until you’re back)' : e.message,
+      }
+      throw e
+    }
+  })
+}
+/** Back on the page: a version saved elsewhere shows here (merged with any here not saved yet). */
+function syncSealed() {
+  if (!sealing || !base.value) return
+  if (document.visibilityState === 'hidden') {
+    // Going away: what's waiting goes now.
+    if (saveState.value.state !== 'saved') sealSave().catch(() => {})
+    return
+  }
+  queue(async () => {
+    const entry = await sealedEntry()
+    return entry && remote && !remote.later && !sameStamp(entry, remote)
+  })
+    .then((changed) => changed && sealSave())
+    .catch(() => {})
+}
+
+// --- Merging two versions of an encrypted base ---------------------------------
+// The question for a table changed both here and elsewhere: { name, resolve } while asked.
+const question = ref(null)
+const ask = (name) => new Promise((resolve) => (question.value = { name, resolve }))
+function answer(id) {
+  const q = question.value
+  question.value = null
+  q.resolve(id)
+}
+/** Each key of the base takes the side that changed it, mine where both did (as the plain base file does). */
+function mergeFields(a = {}, mine, theirs) {
+  const out = {}
+  for (const k of new Set([...Object.keys(mine), ...Object.keys(theirs)])) {
+    const v = same(mine[k], a[k]) ? theirs[k] : mine[k]
+    if (v !== undefined) out[k] = v
+  }
+  return out
+}
+const pick3 = (a, m, t) => (m === a ? t : m)
+/**
+ * Two versions of the content since a (both against it): tables by id. One changed or added on one side only takes
+ * that side; one taken out on one side goes, unless the other changed it; one whose rows changed on both sides asks
+ * (theirs, mine, or both: mine as a copy).
+ */
+async function mergeSealed(a, mine, theirs) {
+  const byId = (c) => new Map((c?.tables ?? []).map((t) => [t.id, t]))
+  const A = byId(a)
+  const M = byId(mine)
+  const T = byId(theirs)
+  const order = [...mine.tables.map((t) => t.id), ...theirs.tables.map((t) => t.id).filter((id) => !M.has(id))]
+  const tables = []
+  for (const id of order) {
+    const [x, m, t] = [A.get(id), M.get(id), T.get(id)]
+    if (!x) tables.push(m ?? t)
+    else if (!m) t && !same(t, x) && tables.push(t)
+    else if (!t) !same(m, x) && tables.push(m)
+    else {
+      const name = pick3(x.name, m.name, t.name)
+      if (m.csvy === x.csvy || t.csvy === x.csvy || m.csvy === t.csvy) tables.push({ id, name, csvy: pick3(x.csvy, m.csvy, t.csvy) })
+      else {
+        const choice = await ask(name)
+        if (choice !== 'mine') tables.push({ id, name, csvy: t.csvy })
+        if (choice === 'mine') tables.push({ id, name, csvy: m.csvy })
+        if (choice === 'both') {
+          let copyName = `${name} (my copy)`
+          for (let i = 2; [...M.values(), ...T.values(), ...tables].some((o) => o.name.toLowerCase() === copyName.toLowerCase()); i++) copyName = `${name} (my copy ${i})`
+          tables.push({ id: newTableId(), name: copyName, csvy: m.csvy })
+        }
+      }
+    }
+  }
+  return copy({ base: mergeFields(a?.base, mine.base, theirs.base), tables })
+}
+
+// --- Encrypt this base…, Decrypt… --------------------------------------------------
+// Encrypt: { left } while its file is picked (ServerPathDialog), then { key, left } while its passphrase is chosen.
+const encryptStep = ref(null)
+/** The plain base, packed into the new encrypted file key with pass; then the encrypted base opens. */
+async function encryptWith(pass) {
+  const key = encryptStep.value.key
+  const problem = headerProblem(base.value)
+  if (problem) throw new Error(problem)
+  for (const app of apps.values()) await app.flush()
+  const list = []
+  const from = [props.baseKey]
+  for (const t of tables.value) {
+    const csvy = await apps.get(t.id)?.fileText()
+    if (csvy == null) continue
+    list.push({ id: newTableId(), name: t.name, csvy })
+    from.push(t.path)
+  }
+  const names = new Set(list.map((t) => t.name))
+  const { tables: _, ...obj } = baseObject({ ...base.value, links: (base.value.links ?? []).filter((p) => p.every((s) => names.has(s.table))), tables: [] })
+  const salt = newSalt()
+  const cryptoKey = await deriveKey(pass, salt)
+  if ((await server.listFiles()).some((f) => f.key === key)) throw new Error(`${key} already exists on the server. Pick another name.`)
+  await server.writeFile(key, await seal({ base: obj, tables: list }, cryptoKey, salt))
+  remember(key, pass, salt, cryptoKey)
+  encryptStep.value = null
+  if (await leaveAll()) emit('open-base', key, { replaces: from })
+}
+// The note on what isn't encrypted, shown when an encrypted base opens until dismissed (it is in the base's menu too).
+const refsNote = ref(false)
+// After Encrypt this base…: the plain files still on the server, offered for deletion (a separate question).
+const cleanup = ref(null)
+const cleanupNote = ref('')
+async function onCleanup(id) {
+  const files = cleanup.value
+  cleanup.value = null
+  if (id !== 'delete') return
+  const failed = []
+  for (const key of files)
+    try {
+      await server.deleteFile(key)
+    } catch (e) {
+      if (e.status !== 404) failed.push(`${key} (${e.message})`)
+    }
+  cleanupNote.value = failed.length ? `Couldn’t delete ${failed.join(', ')}.` : `Deleted the plain base and its ${files.length - 1 === 1 ? 'table file' : `${files.length - 1} table files`}.`
+  setTimeout(() => (cleanupNote.value = ''), 8000)
+}
+
+const decryptDialog = ref(false)
+// The plain base just written by Decrypt…, for the question whether to open it.
+const decrypted = ref('')
+/** Decrypt…: the base written as a plain base file at key with a CSVY file per table beside it. The encrypted file stays. */
+async function decryptTo(key) {
+  for (const app of apps.values()) await app.flush()
+  const c = await contentNow()
+  const folder = key.split('/').slice(0, -1).join('/')
+  const taken = new Set((await server.listFiles()).map((f) => f.key.toLowerCase()))
+  const list = []
+  for (const t of c.tables) {
+    const stem = t.name.replace(/[/\\]/g, '-')
+    let path = ''
+    for (let i = 1; !path || taken.has(path.toLowerCase()); i++) path = `${folder ? `${folder}/` : ''}${i > 1 ? `${stem} ${i}` : stem}.csvy`
+    taken.add(path.toLowerCase())
+    list.push({ name: t.name, path, csvy: t.csvy })
+  }
+  for (const t of list) await server.writeFile(t.path, t.csvy)
+  await server.writeFile(key, await writeBase({ ...base.value, tables: list }))
+  decrypted.value = key
+}
+async function onDecrypted(id) {
+  const key = decrypted.value
+  decrypted.value = ''
+  if (id === 'open') await openOtherBase(key)
+}
+
 // --- Tables ----------------------------------------------------------------
 const active = computed(() => tables.value.find((t) => t.id === activeId.value) ?? null)
 
@@ -201,6 +568,15 @@ function onMoved(id, to) {
 async function leaveAll() {
   for (const app of apps.values()) if (!(await app.leave())) return false
   await saving.catch(() => {})
+  if (sealedBase && sealing && saveState.value.state !== 'saved') {
+    try {
+      await sealSave()
+    } catch {
+      return confirm(
+        `${base.value?.name ?? props.baseKey} has changes that couldn’t be saved: ${saveState.value.error}. Leaving drops them. Leave anyway?`
+      )
+    }
+  }
   return true
 }
 
@@ -351,6 +727,12 @@ const details = ref(false)
  * with it: their queries name it by its new name.
  */
 async function applyDetails(next) {
+  if (sealedBase) {
+    const problem = headerProblem(next)
+    if (problem) throw new Error(problem.replace(/\.$/, ''))
+    // Tables added here: a new one, or a copy of a server file, each a table of its own inside the encrypted file.
+    next = { ...next, tables: await Promise.all(next.tables.map(async (t) => (t.path ? t : { ...t, path: await newVaultTable(t.from) }))) }
+  }
   const old = new Map(tables.value.map((t) => [t.id, t]))
   const list = next.tables.map((t) => (old.get(t.id)?.path === t.path ? { ...t } : { name: t.name, path: t.path, id: nextId++ }))
   const kept = new Set(list.map((t) => t.id))
@@ -369,6 +751,16 @@ async function applyDetails(next) {
   const names = new Set(list.map((t) => t.name))
   links = links.filter((pair) => pair.every((s) => names.has(s.table)))
   const nextBase = { ...base.value, ...fields, reports, links }
+  if (sealedBase) {
+    renameAttached(list)
+    base.value = nextBase
+    tables.value = list
+    if (!kept.has(activeId.value)) activeId.value = list[0]?.id ?? null
+    rowStack.value = rowStack.value.filter((l) => kept.has(l.id))
+    hub.relink()
+    dropVaults()
+    return sealSave()
+  }
   const merged = await saveBase(nextBase, list)
   if (merged) return show(merged)
   renameAttached(list)
@@ -420,7 +812,8 @@ function showOpen() {
   if (server.demo.value) demoPicker.value = true
   else openDialog.value = true
 }
-const newBaseDialog = ref(false)
+// New base… or New encrypted base…: 'base' or 'sealed' while its path is asked for.
+const newBaseDialog = ref('')
 async function openServerFile(key) {
   if (await leaveAll()) emit('leave', server.pagePath(key))
 }
@@ -450,12 +843,15 @@ async function disconnect() {
 // as it would have been saved; Disconnect leaves without asking or saving (a paused server would hang the save).
 const unsavedFiles = computed(() => [
   ...(['saving', 'error'].includes(saveState.value.state) ? [props.baseKey] : []),
-  ...tables.value.filter((t) => ['saving', 'error'].includes(states.value[t.id])).map((t) => t.path),
+  // An encrypted base's tables are in its file.
+  ...(sealedBase ? [] : tables.value.filter((t) => ['saving', 'error'].includes(states.value[t.id])).map((t) => t.path)),
 ])
 async function downloadUnsaved(key) {
   if (key !== props.baseKey) return tables.value.filter((t) => t.path === key).forEach((t) => apps.get(t.id)?.downloadUnsaved())
   const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([await writeBase(base.value)], { type: 'text/yaml' }))
+  // An encrypted base downloads encrypted, as it would have been saved.
+  const text = sealedBase ? await seal(await contentNow(), sealing.key, sealing.salt) : await writeBase(base.value)
+  a.href = URL.createObjectURL(new Blob([text], { type: sealedBase ? 'text/plain' : 'text/yaml' }))
   a.download = key.split('/').at(-1)
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
@@ -475,6 +871,8 @@ const headerOn = {
   'move-report': moveReport,
   'open-another': showOpen,
   close: closeBase,
+  encrypt: () => (encryptStep.value = { left: tables.value.filter((t) => !apps.get(t.id)?.opened()).map((t) => t.name) }),
+  decrypt: () => (decryptDialog.value = true),
 }
 
 // --- The page: URL, title, favicon, background ----------------------------------
@@ -482,7 +880,8 @@ watchEffect(() => {
   if (!base.value) return
   const t = active.value
   const q = new URLSearchParams()
-  if (t) q.set('table', t.name)
+  // An encrypted base's table by its id: its name is encrypted, and the URL goes to csvmax's own server on a reload.
+  if (t) q.set('table', sealedBase ? sidOf(t.path) : t.name)
   // view=table too: without a view, a reload opens the table on its saved tab, which a read-only key never changes.
   // A table's App starts on Table and says when its tab changes.
   if (t) q.set('view', tabs.value[t.id] ?? 'table')
@@ -491,7 +890,7 @@ watchEffect(() => {
   if (url !== location.pathname + location.search) history.replaceState(history.state, '', url)
 })
 watchEffect(() => {
-  document.title = base.value ? `${base.value.name}${active.value ? ` · ${active.value.name}` : ''}` : 'csvmax'
+  document.title = base.value ? `${base.value.name}${active.value && !sealedBase ? ` · ${active.value.name}` : ''}` : 'csvmax'
 })
 
 // The favicon: the base's icon on its color, in place of the app's own icons, which come back when it closes.
@@ -520,14 +919,30 @@ watchEffect(() => {
   rootStyle.setProperty('--hover', `color-mix(in srgb, ${v} ${dark ? 91 : 94}%, ${dark ? '#ffffff' : '#000000'})`)
 })
 
-const onBeforeUnload = (e) => saveState.value.state !== 'saved' && e.preventDefault()
+// Server path images of the file or base open before (its tables keep them while this base is open: App loadText).
+// Last, once everything load reaches is set up.
+server.forgetImages()
+load()
+
+// Leaving the page with an encrypted base's changes not saved: they go now, and the browser asks meanwhile.
+const onBeforeUnload = (e) => {
+  if (saveState.value.state === 'saved' && !(sealedBase && Object.values(states.value).includes('saving'))) return
+  if (sealedBase && sealing) sealSave().catch(() => {})
+  e.preventDefault()
+}
+const onOnline = () => sealedBase && sealing && saveState.value.state === 'error' && sealSave().catch(() => {})
 addEventListener('beforeunload', onBeforeUnload)
 addEventListener('focus', syncBase)
+addEventListener('online', onOnline)
 document.addEventListener('visibilitychange', syncBase)
+watch(server.stopped, (s) => s || onOnline())
 onUnmounted(() => {
   clearTimeout(reportsTimer)
+  clearTimeout(sealTimer)
+  for (const t of tables.value) if (sealedBase) server.vaultDrop(t.path)
   removeEventListener('beforeunload', onBeforeUnload)
   removeEventListener('focus', syncBase)
+  removeEventListener('online', onOnline)
   document.removeEventListener('visibilitychange', syncBase)
   if (owner !== me) return
   owner = null
@@ -559,6 +974,7 @@ watch(tables, (list) => {
         :offstage="offstage(t)"
         :links="contextOf(t)"
         :layers="layersOf(t.id)"
+        :base-save="sealedBase ? saveState : null"
         :stack-depth="rowStack.length"
         @tab="(view) => (tabs[t.id] = view)"
         @state="(s) => (states[t.id] = s)"
@@ -578,6 +994,7 @@ watch(tables, (list) => {
             :active-id="activeId"
             :states="states"
             :columns="promptTables"
+            :sealed="sealedBase"
             v-on="headerOn"
           />
         </template>
@@ -587,7 +1004,7 @@ watch(tables, (list) => {
     <!-- No table to show: the base is opening, couldn't be read, or lists none yet. -->
     <div v-else class="shell">
       <header>
-        <BaseHeader v-if="base" :base="base" :base-key="baseKey" :columns="promptTables" v-on="headerOn" />
+        <BaseHeader v-if="base" :base="base" :base-key="baseKey" :columns="promptTables" :sealed="sealedBase" v-on="headerOn" />
         <div class="spacer" />
         <DemoBadge />
         <FullscreenButton />
@@ -598,6 +1015,14 @@ watch(tables, (list) => {
       <div class="body">
         <div class="empty">
           <p v-if="loading" class="lead">Opening <span class="mono">{{ baseKey }}</span>…</p>
+          <template v-else-if="unlock && !base">
+            <p class="lead">{{ unlock.mode === 'new' ? 'Creating' : 'Locked:' }} {{ unlock.info.name || baseKey }}</p>
+            <p>{{ unlock.mode === 'new' ? 'Choose its passphrase to create it.' : 'This base is encrypted. Its passphrase opens it in this tab.' }}</p>
+            <div class="actions">
+              <button class="primary" @click="unlock = { ...unlock, closed: false }">Enter the passphrase…</button>
+              <button @click="showOpen">{{ server.demo.value ? 'Open another base…' : 'Open another base or file…' }}</button>
+            </div>
+          </template>
           <template v-else-if="error">
             <p class="lead">Couldn’t open the base.</p>
             <p class="error"><span class="dot" />{{ error }}</p>
@@ -609,7 +1034,8 @@ watch(tables, (list) => {
           </template>
           <template v-else>
             <p class="lead">{{ base.name }} has no tables yet.</p>
-            <p>A table is a CSVY file on your server. Add some in Edit details.</p>
+            <p v-if="sealedBase">Its tables are kept inside its encrypted file. Make one, or copy CSVY files from the server, in Edit details.</p>
+            <p v-else>A table is a CSVY file on your server. Add some in Edit details.</p>
             <div class="actions">
               <button class="primary" @click="details = true">Edit details…</button>
               <button @click="showOpen">Open another base…</button>
@@ -633,6 +1059,7 @@ watch(tables, (list) => {
       :base="base"
       :tables="tables"
       :base-key="baseKey"
+      :sealed="sealedBase"
       :action="applyDetails"
       @close="details = false"
     />
@@ -653,11 +1080,94 @@ watch(tables, (list) => {
       :open-key="baseKey"
       @open-server="openServerFile"
       @open-base="openOtherBase"
-      @new-base="newBaseDialog = true"
+      @new-base="newBaseDialog = 'base'"
+      @new-sealed-base="newBaseDialog = 'sealed'"
       @close="openDialog = false"
     />
     <DemoWelcome v-if="demoPicker" picker @open-base="openOtherBase" @close="demoPicker = false" />
-    <ServerPathDialog v-if="newBaseDialog" mode="base" :action="(key) => openOtherBase(key, true)" @close="newBaseDialog = false" />
+    <ServerPathDialog v-if="newBaseDialog" :mode="newBaseDialog" :action="(key) => openOtherBase(key, true)" @close="newBaseDialog = ''" />
+    <!-- Encrypted bases: the passphrase, the question for a table changed on both sides, Encrypt this base…, Decrypt…. -->
+    <PassphraseDialog
+      v-if="unlock && !unlock.closed"
+      :mode="unlock.mode"
+      :info="unlock.info"
+      :file-key="baseKey"
+      :action="withPassphrase"
+      @close="onUnlockClose"
+    />
+    <ConfirmDialog
+      v-if="question"
+      :title="['', question.name, ' was changed here and elsewhere']"
+      wide
+      text="Another tab or device saved this encrypted base while you edited the same table here. The other tables were brought together by themselves. Which version of this table stays?"
+      :buttons="[
+        { id: 'theirs', label: 'Keep theirs' },
+        { id: 'mine', label: 'Keep mine' },
+        { id: 'both', label: 'Keep both (mine as a copy)', primary: true },
+      ]"
+      @answer="answer"
+    />
+    <ServerPathDialog
+      v-if="encryptStep && !encryptStep.key"
+      mode="sealed"
+      encrypt
+      :name="base?.name ?? ''"
+      :folder="baseKey.split('/').slice(0, -1).join('/')"
+      :action="(key) => (encryptStep = { ...encryptStep, key })"
+      @close="encryptStep?.key || (encryptStep = null)"
+    />
+    <PassphraseDialog
+      v-if="encryptStep?.key"
+      mode="new"
+      purpose="encrypt"
+      :info="base ?? {}"
+      :file-key="encryptStep.key"
+      :left="encryptStep.left"
+      :action="encryptWith"
+      @close="encryptStep = null"
+    />
+    <ConfirmDialog
+      v-if="cleanup"
+      :title="['Delete the plain base ', cleanup[0], ' and its tables’ files?']"
+      :text="`The encrypted base is saved and open. The plain base it was made from is still on the server, readable: ${cleanup.join(', ')}. Delete those ${cleanup.length} files? This can’t be undone.`"
+      :buttons="[
+        { id: 'keep', label: 'Keep them' },
+        { id: 'delete', label: `Delete ${cleanup.length} files`, primary: true },
+      ]"
+      cancel="keep"
+      focus="keep"
+      @answer="onCleanup"
+    />
+    <ServerPathDialog
+      v-if="decryptDialog"
+      mode="decrypt"
+      :name="base?.name ?? ''"
+      :folder="baseKey.split('/').slice(0, -1).join('/')"
+      :action="decryptTo"
+      @close="decryptDialog = false"
+    />
+    <ConfirmDialog
+      v-if="decrypted"
+      :title="['Decrypted to ', decrypted, '']"
+      text="The plain base and its tables are on the server now, readable by anyone who can read the server. The encrypted base stays as it is."
+      :buttons="[
+        { id: 'stay', label: 'Stay here' },
+        { id: 'open', label: 'Open the plain base', primary: true },
+      ]"
+      cancel="stay"
+      @answer="onDecrypted"
+    />
+    <p v-if="cleanupNote" class="cleanup-note" role="status">{{ cleanupNote }}</p>
+    <div v-if="refsNote && base" class="refs-note" role="note">
+      <Icon name="lock" class="lock" />
+      <p>
+        <strong>Encrypted base.</strong> Its tables and settings are encrypted in this browser and saved as one file.
+        <strong>Not encrypted:</strong> files on the server its tables point to (Server path images, Markdown and other
+        files, which are read and saved as they are), and the base’s name, icon and colors. Lose the passphrase and the
+        data is lost.
+      </p>
+      <button type="button" @click="refsNote = false">Got it</button>
+    </div>
     <PathPicker
       v-if="server.pathRequest.value"
       :value="server.pathRequest.value.value"
@@ -674,6 +1184,38 @@ watch(tables, (list) => {
 
 <style scoped>
 .base-app { position: relative; height: 100%; }
+.refs-note {
+  position: fixed;
+  left: 16px;
+  bottom: 44px;
+  z-index: 60;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 10px 12px;
+  border: 2px solid var(--edge);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.refs-note p { margin: 0; }
+.refs-note .lock { flex: none; margin-top: 2px; font-size: 15px; }
+.refs-note button { flex: none; padding: 4px 12px; border: 1px solid var(--edge); background: transparent; color: var(--ink); font: inherit; }
+.refs-note button:hover { background: var(--hover); }
+.cleanup-note {
+  position: fixed;
+  right: 16px;
+  bottom: 44px;
+  z-index: 60;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--edge);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+}
 /* A linked table while another shows: laid out (its grid builds and keeps up), never seen or reached. */
 .base-app > .offstage { position: absolute; inset: 0; z-index: -1; visibility: hidden; pointer-events: none; }
 .shell { display: flex; flex-direction: column; height: 100%; background: var(--bg); }

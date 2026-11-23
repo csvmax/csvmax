@@ -75,6 +75,8 @@ try {
 
 const token = randomBytes(24).toString('base64url')
 const MAX = 10 * 1024 * 1024
+// An encrypted base (*.base.enc) is one file holding a base and all its tables: up to 25 MB, as on Highland.
+const MAX_ENC = 25 * 1024 * 1024
 // The pages that may call this server: csvmax's own sites, its dev server, and --app's.
 const ORIGINS = new Set(['https://csvmax.com', 'https://csv-max.web.app', 'http://localhost:5173', app.origin])
 const TYPES = {
@@ -171,6 +173,29 @@ async function missing(path, key) {
   if (!(await exists(path))) throw new Refused(404, `No file ${key}`)
 }
 
+/**
+ * What GET /?bases says of an encrypted base (*.base.enc), as Highland does: its readable header (line 1, within the
+ * first 4,096 bytes, line break included; a BOM and \r\n are read too) with encrypted: true, or why it can't be read.
+ */
+function encEntry(head, body) {
+  const cut = body.subarray(0, 4096)
+  const nl = cut.indexOf(10)
+  if (nl < 0) return { ...head, error: 'No line break in the first 4096 bytes' }
+  const line = cut.subarray(0, nl).toString('utf8').replace(/^\uFEFF/, '').replace(/\r$/, '')
+  let h
+  try {
+    h = JSON.parse(line)
+  } catch {
+    return { ...head, error: 'Line 1 is not valid JSON' }
+  }
+  if (!h || typeof h !== 'object' || Array.isArray(h)) return { ...head, error: 'Line 1 is not a JSON object' }
+  if (h.csvmax !== 'encrypted-base') return { ...head, error: 'Missing "csvmax": "encrypted-base"' }
+  if (h.v !== 1) return { ...head, error: h.v === undefined ? 'Missing "v"' : `Unknown version: ${JSON.stringify(h.v)}` }
+  const entry = { ...head }
+  for (const f of ['name', 'icon', 'iconColor', 'background']) if (typeof h[f] === 'string') entry[f] = h[f]
+  return entry
+}
+
 /** What GET /?bases says of a base file, as Highland does: its fields that the file has, or why it can't be read. */
 function baseEntry(key, body) {
   if (!body.length) return { key, error: 'Empty file' }
@@ -191,15 +216,15 @@ function baseEntry(key, body) {
 }
 
 // --- Requests ------------------------------------------------------------------------------------------------------
-function body(req) {
+function body(req, max = MAX) {
   return new Promise((done, fail) => {
     const chunks = []
     let size = 0
     req.on('data', (c) => {
       size += c.length
-      if (size <= MAX) chunks.push(c)
+      if (size <= max) chunks.push(c)
     })
-    req.on('end', () => (size > MAX ? fail(new Refused(413, 'File over 10 MB')) : done(Buffer.concat(chunks))))
+    req.on('end', () => (size > max ? fail(new Refused(413, `File over ${max / 1024 / 1024} MB`)) : done(Buffer.concat(chunks))))
     req.on('error', fail)
   })
 }
@@ -277,8 +302,11 @@ async function handle(req, res, url) {
     const files = await list()
     if (!url.searchParams.has('bases')) return [200, { count: files.length, files }]
     const bases = []
-    for (const f of files.filter((f) => /\.base\.yaml$/i.test(f.key)))
-      bases.push(baseEntry(f.key, await readFile(join(rootReal, ...f.key.split('/'))).catch(() => Buffer.alloc(0))))
+    for (const f of files.filter((f) => /\.base\.(yaml|enc)$/i.test(f.key))) {
+      const bytes = await readFile(join(rootReal, ...f.key.split('/'))).catch(() => Buffer.alloc(0))
+      // Encrypted bases as Highland lists them, with the size and time GET / gives.
+      bases.push(/\.enc$/i.test(f.key) ? encEntry({ key: f.key, size: f.size, uploaded: f.uploaded, encrypted: true }, bytes) : baseEntry(f.key, bytes))
+    }
     return [200, { bases }]
   }
 
@@ -290,7 +318,7 @@ async function handle(req, res, url) {
     return [200, bytes, type.startsWith('text/') || type === 'application/json' ? `${type}; charset=utf-8` : type]
   }
   if (req.method === 'POST') {
-    const bytes = await body(req)
+    const bytes = await body(req, /\.base\.enc$/i.test(key) ? MAX_ENC : MAX)
     if (!bytes.length) throw new Refused(400, 'The server can’t keep an empty file')
     await mkdir(dirname(path), { recursive: true })
     // Written beside it, then moved over it: a reader never sees half a file.

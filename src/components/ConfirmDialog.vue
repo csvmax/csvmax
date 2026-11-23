@@ -16,6 +16,8 @@ const props = defineProps({
   cancel: { type: String, default: '' },
   // The button focused at first (default: the primary one).
   focus: { type: String, default: '' },
+  // Wider, for long answers (an encrypted base's question for a table changed on both sides).
+  wide: Boolean,
 })
 const emit = defineEmits(['answer'])
 
@@ -61,7 +63,7 @@ onMounted(() => {
   <dialog
     ref="dialog"
     class="cleanup-dialog confirm-dialog"
-    :class="{ wide: preview }"
+    :class="{ wide: preview || wide }"
     aria-labelledby="confirm-title"
     @cancel="cancel || $event.preventDefault()"
     @close="onClose"

@@ -19,7 +19,9 @@
 // GET /?bases (Highland's csvmax module) answers { bases: [{ key, size, uploaded, name, icon, iconColor, background, welcome,
 // tables }] } for every *.base.yaml file (any case), size and uploaded as GET / gives them, each other field only when
 // the file has it (tables: how many it lists), with an ETag (If-None-Match: 304); a file that can't be read as a YAML
-// mapping is { key, size, uploaded, error }.
+// mapping is { key, size, uploaded, error }. Encrypted bases (*.base.enc) are in the same list as
+// { key, size, uploaded, encrypted: true, name?, icon?, iconColor?, background? } from their header line, or
+// { key, size, uploaded, encrypted: true, error } when it can't be read.
 import { createServer } from 'node:http'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
@@ -29,6 +31,8 @@ import { createHash } from 'node:crypto'
 const port = Number(process.argv[2] ?? process.env.PORT ?? 8787)
 const cors = !process.env.NO_CORS
 const MAX = 10 * 1024 * 1024
+// An encrypted base (*.base.enc), one file holding a base and its tables: up to 25 MB, as on Highland.
+const MAX_ENC = 25 * 1024 * 1024
 const binary = process.env.BINARY !== '0'
 const log = !!process.env.LOG
 const bases = process.env.BASES !== '0'
@@ -82,6 +86,30 @@ function send(res, status, body, type = 'application/json', headers = {}) {
 }
 const fail = (res, status, error) => send(res, status, { error })
 
+/**
+ * What GET /?bases says of an encrypted base (*.base.enc), as Highland does: its readable header (line 1, within the
+ * first 4,096 bytes, line break included; a BOM and \r\n are read too) with encrypted: true, or why it can't be read.
+ */
+function encEntry(key, { body, uploaded }) {
+  const head = { key, size: body.length, uploaded, encrypted: true }
+  const cut = body.subarray(0, 4096)
+  const nl = cut.indexOf(10)
+  if (nl < 0) return { ...head, error: 'No line break in the first 4096 bytes' }
+  const line = cut.subarray(0, nl).toString('utf8').replace(/^\uFEFF/, '').replace(/\r$/, '')
+  let h
+  try {
+    h = JSON.parse(line)
+  } catch {
+    return { ...head, error: 'Line 1 is not valid JSON' }
+  }
+  if (!h || typeof h !== 'object' || Array.isArray(h)) return { ...head, error: 'Line 1 is not a JSON object' }
+  if (h.csvmax !== 'encrypted-base') return { ...head, error: 'Missing "csvmax": "encrypted-base"' }
+  if (h.v !== 1) return { ...head, error: h.v === undefined ? 'Missing "v"' : `Unknown version: ${JSON.stringify(h.v)}` }
+  const entry = { ...head }
+  for (const f of ['name', 'icon', 'iconColor', 'background']) if (typeof h[f] === 'string') entry[f] = h[f]
+  return entry
+}
+
 /** What GET /?bases says of a base file, as Highland does: its size and time, and its fields that the file has or why it can't be read. */
 function baseEntry(key, { body, uploaded }) {
   const head = { key, size: body.length, uploaded }
@@ -125,7 +153,10 @@ createServer(async (req, res) => {
       return send(res, 200, { space: who.space, key: who.key, access: who.access, modules: { binary, public: false, thumbnails: thumbs[who.space].size > 0, csvmax: bases } })
     if (!key && url.searchParams.has('bases')) {
       if (!bases) return fail(res, 404, 'The csvmax module is off for this space, so it has no bases list')
-      const list = [...files.keys()].filter((k) => /\.base\.yaml$/i.test(k)).sort().map((k) => baseEntry(k, files.get(k)))
+      const list = [...files.keys()]
+        .filter((k) => /\.base\.(yaml|enc)$/i.test(k))
+        .sort()
+        .map((k) => (/\.enc$/i.test(k) ? encEntry(k, files.get(k)) : baseEntry(k, files.get(k))))
       const etag = `"${createHash('sha1').update(JSON.stringify(list)).digest('hex').slice(0, 16)}"`
       const headers = { 'Cache-Control': 'private, max-age=60', ETag: etag, Vary: 'Authorization' }
       if (req.headers['if-none-match'] === etag) return send(res, 304, '', 'text/plain', headers)
@@ -155,7 +186,8 @@ createServer(async (req, res) => {
     let size = 0
     for await (const chunk of req) {
       size += chunk.length
-      if (size > MAX) return fail(res, 413, 'file too large (max 10 MB)')
+      const max = /\.base\.enc$/i.test(key) ? MAX_ENC : MAX
+      if (size > max) return fail(res, 413, `file too large (max ${max / 1024 / 1024} MB)`)
       chunks.push(chunk)
     }
     const body = Buffer.concat(chunks)

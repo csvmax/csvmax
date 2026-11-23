@@ -20,14 +20,14 @@ const props = defineProps({
   locked: Boolean,
 })
 // move (key, 'name' or 'folder') and delete (key) ask App for Rename, Move and Delete of a file; it calls refresh after.
-// open-base (key) and new-base: a base, as open-server and new are for a file. upload: Upload… (a file from this
+// open-base (key) and new-base: a base, as open-server and new are for a file; new-sealed-base: an encrypted one. upload: Upload… (a file from this
 // computer, which App uploads; one dropped on the dialog goes to App's drop) and paste (CSV text from the clipboard,
 // uploaded the same way). disconnect: the locked dialog's way out.
-const emit = defineEmits(['open-server', 'open-base', 'new', 'new-base', 'move', 'delete', 'upload', 'paste', 'disconnect', 'close'])
+const emit = defineEmits(['open-server', 'open-base', 'new', 'new-base', 'new-sealed-base', 'move', 'delete', 'upload', 'paste', 'disconnect', 'close'])
 
 const dialog = ref(null)
 const files = ref(null)
-// The *.base.yaml files, [{ key, size, uploaded }].
+// The *.base.yaml and *.base.enc files, [{ key, size, uploaded }].
 const bases = ref([])
 const error = ref('')
 const query = ref('')
@@ -102,6 +102,14 @@ defineExpose({ refresh })
           <input id="file-search" v-model="query" v-bind="NO_FILL" name="file-search" type="search" placeholder="Search files…" aria-label="Search files" autofocus />
           <button v-if="!inBase" class="primary" :disabled="demo" :title="demo ? DEMO_OFF : undefined" @click="pick('new', files)">New file…</button>
           <button :class="inBase ? 'primary' : 'second'" :disabled="demo" :title="demo ? DEMO_OFF : undefined" @click="pick('new-base')">New base…</button>
+          <button
+            class="second sealed"
+            :disabled="demo"
+            :title="demo ? DEMO_OFF : 'A base whose tables and settings are encrypted in this browser with a passphrase'"
+            @click="pick('new-sealed-base')"
+          >
+            <Icon name="lock" />New encrypted base…
+          </button>
         </div>
         <p v-if="error" class="error" role="alert"><span class="dot" />{{ error }} <button class="link" @click="refresh">Try again</button></p>
         <p v-else-if="!files" class="muted">Loading the files on {{ host }}…</p>
@@ -204,6 +212,7 @@ button { border: none; background: transparent; color: var(--ink); font: inherit
 .primary:hover:not(:disabled) { background: var(--red); border-color: var(--red); color: #fff; }
 .second { padding: 6px 14px; border: 1px solid var(--edge); }
 .second:hover:not(:disabled) { background: var(--hover); }
+.second.sealed { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 /* Not available in the demo. */
 .tools button:disabled { opacity: 0.45; cursor: default; }
 .foot button:hover:not(:disabled) { background: var(--hover); }
