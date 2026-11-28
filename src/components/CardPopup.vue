@@ -8,12 +8,13 @@ export const canBeImage = (c) => c.kind === 'url' || (c.kind === 'serverpath' &&
 </script>
 
 <script setup>
-import { ref, shallowRef, computed, watch, nextTick, onMounted, onUnmounted, defineAsyncComponent, inject } from 'vue'
+import { ref, shallowRef, computed, watch, watchEffect, nextTick, onMounted, onUnmounted, defineAsyncComponent, inject } from 'vue'
 import { Icon } from '../icons.js'
 import { NO_FILL } from '../pickers.js'
 import { Reader, loadReader } from '../reader.js'
 import { connection, listFiles, readFile, readValue, writeFile, pickPath, pathKey, pathValues, firstValue, isUrlValue, keyProblem, isMarkdownKey } from '../server.js'
 import MainImage from './MainImage.vue'
+import WindowControls from './WindowControls.vue'
 import WindowEdges from './WindowEdges.vue'
 import { escCloses } from '../windows.js'
 
@@ -253,6 +254,8 @@ const heading = computed(() => {
   const n = props.api.position(props.row)
   return text || (n ? `Row #${n}` : Noun.value)
 })
+// The window's bar, for when it is minimized.
+watchEffect(() => props.windowKey && desk?.label(props.windowKey, props.context ? `${props.context} · ${heading.value}` : heading.value, 'notebook'))
 
 // --- Customize popup ---------------------------------------------------------
 const customizing = ref(false)
@@ -487,6 +490,7 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
         :aria-modal="windowKey ? undefined : 'true'"
         :aria-label="heading"
         :data-owner="owner || undefined"
+        :data-win="windowKey || undefined"
         tabindex="-1"
         @pointerdown.capture="windowKey && desk.raise(windowKey)"
         @focusin="windowKey && desk.raise(windowKey)"
@@ -497,6 +501,7 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
           <span class="pos">{{ index >= 0 ? `${(index + 1).toLocaleString()} of ${rows.length.toLocaleString()}` : 'Not shown by the filters' }}</span>
           <button class="nav" :title="`Previous ${noun} (←)`" :aria-label="`Previous ${noun}`" :disabled="index <= 0" @click="go(-1)"><Icon name="chevron-left" /></button>
           <button class="nav" :title="`Next ${noun} (→)`" :aria-label="`Next ${noun}`" :disabled="index < 0 || index >= rows.length - 1" @click="go(1)"><Icon name="chevron-right" /></button>
+          <WindowControls v-if="windowKey" :win-key="windowKey" :size="[32, 30]" />
           <button class="close" title="Close (Esc)" aria-label="Close" @click="close"><span class="x" /></button>
         </header>
         <div class="content">
@@ -763,10 +768,10 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
   position: absolute;
   max-width: none;
   max-height: none;
-  border-color: var(--muted);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.08);
+  border-color: var(--win-back);
+  box-shadow: var(--win-shadow-back);
 }
-.card-popup.window.front { border-color: var(--edge); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.24), 0 3px 8px rgba(0, 0, 0, 0.1); }
+.card-popup.window.front { border-color: var(--win-front); box-shadow: var(--win-shadow-front); }
 .card-popup.window > header { cursor: move; touch-action: none; user-select: none; }
 .card-popup.window:not(.front) h2 { color: var(--muted-2); }
 /* Zoom: everything in the popup, not its frame (its size is the Size's). */

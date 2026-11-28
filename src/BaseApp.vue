@@ -28,6 +28,7 @@ import { setFavicon, clearFavicon } from './favicon.js'
 import { baseSqlPrompt } from './prompts.js'
 import BaseIcon from './components/BaseIcon.vue'
 import ServerConnect from './components/ServerConnect.vue'
+import WindowControls from './components/WindowControls.vue'
 import WindowEdges from './components/WindowEdges.vue'
 import { createDesk, escCloses, followIndex } from './windows.js'
 
@@ -80,16 +81,18 @@ const onSmall = () => (small.value = smallQuery.matches)
 smallQuery.addEventListener('change', onSmall)
 const desktop = computed(() => base.value?.layout === 'desktop' && !small.value)
 const winKey = (t) => `t${t.id}`
-/** Whether the table's App shows: its window open on a desktop, its tab picked otherwise. */
-const shown = (t) => (desktop.value ? desk.has(winKey(t)) : t.id === activeId.value)
+/** Whether the table's App shows: its window open (not minimized) on a desktop, its tab picked otherwise. */
+const shown = (t) => (desktop.value ? desk.visible(winKey(t)) : t.id === activeId.value)
 const sections = new Map()
 const setSection = (id, el) => (el ? sections.set(id, el) : sections.delete(id))
 const icons = new Map()
 const setIcon = (id, el) => (el ? icons.set(id, el) : icons.delete(id))
 
-/** An icon clicked: its table's window, opened or brought to the front, with the focus in it. */
+/** An icon clicked: its table's window, opened, restored or brought to the front, with the focus in it. */
 function openTable(t) {
-  desk.open(winKey(t), { w: 980, h: 600 })
+  // Most of the desktop past the icons, when that is bigger than 980 × 600.
+  desk.open(winKey(t), { w: 980, h: 600, fill: 0.82 })
+  desk.restore(winKey(t))
   activeId.value = t.id
   nextTick(() => {
     const el = sections.get(t.id)
@@ -108,7 +111,7 @@ function settle(el) {
 function closeTable(t) {
   settle(sections.get(t.id))
   desk.close(winKey(t))
-  const front = tables.value.filter((x) => desk.has(winKey(x))).sort((a, b) => desk.wins[winKey(b)].z - desk.wins[winKey(a)].z)[0]
+  const front = tables.value.filter((x) => desk.visible(winKey(x))).sort((a, b) => desk.wins[winKey(b)].z - desk.wins[winKey(a)].z)[0]
   if (front) activeId.value = front.id
   nextTick(() => icons.get(t.id)?.focus({ preventScroll: true }))
 }
@@ -120,6 +123,23 @@ function onTableKey(e, t) {
 function onBarDown(e, t) {
   if (!e.target.closest('button')) desk.grab(e, winKey(t))
 }
+/** A double click on a table's title bar maximizes its window, or restores it. */
+function onBarDouble(e, t) {
+  if (!e.target.closest('button')) desk.toggleMax(winKey(t))
+}
+// Each table window's bar, for when it is minimized.
+watchEffect(() => {
+  for (const t of tables.value) desk.label(winKey(t), t.name, 'table-2')
+})
+// The dock: the minimized windows' bars at the desktop's bottom right; a maximized window leaves its height free.
+const dock = ref(null)
+const dockHeight = ref(0)
+const dockObserver = new ResizeObserver(([entry]) => (dockHeight.value = entry ? entry.target.offsetHeight : 0))
+watch(dock, (el, was) => {
+  if (was) dockObserver.unobserve(was)
+  if (el) dockObserver.observe(el)
+  else dockHeight.value = 0
+})
 /** Every window closed: tables', rows' and reports'. */
 function closeAll() {
   settle(desk.el.value)
@@ -821,7 +841,7 @@ function openLinked(name, row, onTop) {
 /** On a desktop, a row opened (from a table, a card or a link): a window of its own, or the one it has already. */
 function openRowWindow(id, row) {
   const open = rowStack.value.find((l) => l.id === id && l.row === row)
-  if (open) return desk.raise(`r${open.key}`)
+  if (open) return desk.restore(`r${open.key}`)
   rowStack.value = [...rowStack.value, { key: nextLayer++, id, row }]
 }
 /** Close a layer: Esc or its ×, only the top one; a row deleted in it, or gone. */
@@ -892,7 +912,7 @@ const sqlReport = ref(null)
 // Each report opened anew (a desktop's window shows the one picked in its place).
 let reportsOpened = 0
 const openReport = (index) => {
-  if (desktop.value) desk.raise('sql')
+  if (desktop.value) desk.restore('sql')
   sqlReport.value = { index, n: ++reportsOpened }
 }
 watch(sqlReport, (r) => r || desk.close('sql'))
@@ -1072,6 +1092,7 @@ watch(server.stopped, (s) => s || onOnline())
 onUnmounted(() => {
   smallQuery.removeEventListener('change', onSmall)
   deskObserver?.disconnect()
+  dockObserver.disconnect()
   clearTimeout(reportsTimer)
   clearTimeout(sealTimer)
   for (const t of tables.value) if (sealedBase) server.vaultDrop(t.path)
@@ -1125,14 +1146,20 @@ watch(tables, (list) => {
         <div class="marks"><span class="sq" /><span class="ci" /><span class="tri" /></div>
       </header>
       <!-- The tables: in tabs, the one picked fills the page; on a desktop, each open one is a window on it. -->
-      <div :ref="(el) => (desk.el.value = el)" class="tables-host" :class="{ desk: desktop }">
+      <div
+        :ref="(el) => (desk.el.value = el)"
+        class="tables-host"
+        :class="{ desk: desktop }"
+        :style="desktop ? { '--dock-h': `${dockHeight}px` } : undefined"
+        :tabindex="desktop ? -1 : undefined"
+      >
         <div v-if="desktop" class="icons" role="list" aria-label="Tables">
           <div v-for="t in tables" :key="t.id" role="listitem">
             <button
               :ref="(el) => setIcon(t.id, el)"
               class="table-icon"
-              :class="{ open: shown(t) }"
-              :title="`${t.path} — ${shown(t) ? 'bring its window to the front' : 'open it in a window'}`"
+              :class="{ open: desk.has(winKey(t)) }"
+              :title="`${t.path} — ${shown(t) ? 'bring its window to the front' : desk.has(winKey(t)) ? 'restore its window' : 'open it in a window'}`"
               @click="openTable(t)"
             >
               <BaseIcon icon="table-2" :color="base.iconColor" class="table-tile" />
@@ -1147,21 +1174,23 @@ watch(tables, (list) => {
           :key="t.id"
           :ref="(el) => setSection(t.id, el)"
           class="table-win"
-          :class="{ offstage: offstage(t), window: desktop && shown(t), front: desktop && desk.front(winKey(t)) }"
+          :class="{ offstage: offstage(t), window: desktop && shown(t), front: desktop && desk.front(winKey(t)), max: desktop && desk.wins[winKey(t)]?.max }"
           :style="desktop && shown(t) ? desk.style(winKey(t)) : undefined"
           :role="desktop ? 'dialog' : undefined"
           :aria-label="desktop ? t.name : undefined"
           :tabindex="desktop ? -1 : undefined"
+          :data-win="desktop ? winKey(t) : undefined"
           @pointerdown.capture="desktop && shown(t) && raiseTable(t)"
           @focusin="desktop && shown(t) && raiseTable(t)"
           @keydown="desktop && onTableKey($event, t)"
         >
           <template v-if="desktop">
-            <WindowEdges :win-key="winKey(t)" />
-            <div class="win-bar" @pointerdown="onBarDown($event, t)">
+            <WindowEdges v-if="!desk.wins[winKey(t)]?.max" :win-key="winKey(t)" />
+            <div class="win-bar" @pointerdown="onBarDown($event, t)" @dblclick="onBarDouble($event, t)">
               <BaseIcon icon="table-2" :color="base.iconColor" class="win-tile" />
               <span class="win-title">{{ t.name }}</span>
               <span v-if="states[t.id] === 'saving' || states[t.id] === 'error'" class="mark" :class="states[t.id]" :title="states[t.id] === 'error' ? 'Not saved' : 'Saving…'" />
+              <WindowControls :win-key="winKey(t)" maximize />
               <button class="win-close" :aria-label="`Close ${t.name}`" title="Close (Esc)" @click="closeTable(t)"><span class="x" /></button>
             </div>
           </template>
@@ -1206,9 +1235,17 @@ watch(tables, (list) => {
             </template>
           </App>
         </section>
+        <div v-if="desktop && desk.docked().length" ref="dock" class="dock" role="list" aria-label="Minimized windows">
+          <div v-for="key in desk.docked()" :key="key" role="listitem">
+            <button class="dock-bar" :title="`${desk.wins[key].title} — restore`" @click="desk.restore(key)">
+              <BaseIcon :icon="desk.wins[key].icon || 'table-2'" :color="base.iconColor" class="dock-tile" />
+              <span class="dock-title">{{ desk.wins[key].title }}</span>
+            </button>
+          </div>
+        </div>
       </div>
       <footer v-if="desktop" class="desk-foot">
-        <span class="hint">Click a table to open it · Drag a window by its title bar, resize it from its edges</span>
+        <span class="hint">Click a table to open it · Drag a window by its title bar (double-click it to maximize), resize it from its edges</span>
         <div class="spacer" />
         <ServerConnect @disconnect="disconnect" />
       </footer>
@@ -1463,7 +1500,7 @@ watch(tables, (list) => {
 .ci { width: 12px; height: 12px; background: var(--blue); border-radius: 50%; }
 .tri { width: 12px; height: 12px; background: var(--yellow); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 /* The desktop: its windows' z-indexes stay inside it (isolation), and nothing of them outside it (overflow). */
-.tables-host.desk { flex: 1; min-height: 0; height: auto; overflow: hidden; isolation: isolate; background: var(--bg); }
+.tables-host.desk { flex: 1; min-height: 0; height: auto; overflow: hidden; isolation: isolate; background: var(--bg); outline: none; }
 .icons {
   display: grid;
   grid-auto-flow: column;
@@ -1510,12 +1547,12 @@ watch(tables, (list) => {
   position: absolute;
   display: flex;
   flex-direction: column;
-  border: 2px solid var(--muted);
+  border: 2px solid var(--win-back);
   background: var(--bg);
   outline: none;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--win-shadow-back);
 }
-.table-win.window.front { border-color: var(--edge); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.24), 0 3px 8px rgba(0, 0, 0, 0.1); }
+.table-win.window.front { border-color: var(--win-front); box-shadow: var(--win-shadow-front); }
 .table-win.window > :deep(.app) { flex: 1; min-height: 0; height: auto; overflow: hidden; }
 .win-bar {
   display: flex;
@@ -1530,6 +1567,7 @@ watch(tables, (list) => {
   touch-action: none;
   user-select: none;
 }
+.table-win.window.max .win-bar { cursor: default; }
 .table-win.window:not(.front) .win-bar { border-bottom-color: var(--line); color: var(--muted-2); }
 .win-tile { font-size: 20px; }
 .win-title { flex: 1; min-width: 0; overflow: hidden; font-weight: 600; letter-spacing: 0.01em; text-overflow: ellipsis; white-space: nowrap; }
@@ -1540,6 +1578,36 @@ watch(tables, (list) => {
 .x::after { transform: rotate(-45deg); }
 .mark { flex: none; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; opacity: 0.7; }
 .mark.error { border: none; border-radius: 0; background: var(--red); opacity: 1; }
+/* The dock: minimized windows' bars from the desktop's bottom right leftward, more rows upward; over every window. */
+.dock {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2147483000;
+  display: flex;
+  flex-flow: row-reverse wrap-reverse;
+  gap: 6px;
+  padding: 8px;
+  pointer-events: none;
+}
+.dock-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 200px;
+  height: 36px;
+  padding: 0 12px 0 8px;
+  border: 2px solid var(--win-back);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--win-shadow-back);
+  pointer-events: auto;
+}
+.dock-bar:hover { border-color: var(--win-front); background: var(--hover); }
+.dock-bar:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.dock-tile { font-size: 20px; }
+.dock-title { flex: 1; min-width: 0; overflow: hidden; font-size: 13px; font-weight: 600; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .desk-foot {
   display: flex;
   align-items: center;

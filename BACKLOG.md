@@ -448,8 +448,15 @@ Remove an item when it is fixed; add new ones as they come up.
   row windows without asking: a Server path main content being edited in one
   is dropped, as opening another file drops it. Closing a row window with its
   × asks, as the popup does.
-- Windows can't be minimized or maximized, and there is no keyboard way to
-  move or resize one (only the pointer); Esc closes, a click raises.
+- There is no keyboard way to move or resize a window (only the pointer); Esc
+  closes, a click raises. Minimize and Maximize are buttons only (no keys).
+- Minimized bars have no × and no menu; the dock lays over the bottom right
+  of windows that aren't maximized, and has no limit: many minimized windows
+  take rows upward. A 4th window and later at a small desktop opens at the
+  first places again, over the earlier ones.
+- On a small screen (tabs), a minimized row or SQL report window shows as its
+  popup or modal again, as any window does there; it is minimized again when
+  the desktop comes back.
 - A table's own SQL reports share one window per table: picking another
   report shows it there (the one shown is run again).
 - A row window keeps its row when ← / → step to another, so two windows can

@@ -972,7 +972,7 @@ function sqlColumns() {
 
 function openReport(index) {
   // On a desktop, one window for the table's reports: the report picked shows in it.
-  if (props.desktop) desk?.raise(reportKey)
+  if (props.desktop) desk?.restore(reportKey)
   sqlReport.value = { index, n: ++reportsOpened }
 }
 const reportKey = `q:${props.tableKey}`

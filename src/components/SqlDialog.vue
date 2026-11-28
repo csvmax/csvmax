@@ -1,5 +1,5 @@
 <script setup>
-import { ref, shallowRef, computed, watch, onMounted, onUnmounted, nextTick, inject } from 'vue'
+import { ref, shallowRef, computed, watch, watchEffect, onMounted, onUnmounted, nextTick, inject } from 'vue'
 import { Tabulator, FilterModule, FormatModule, ResizeColumnsModule, ResizeTableModule, SortModule } from 'tabulator-tables'
 import AiPrompt from './AiPrompt.vue'
 import { serialize } from '../csv.js'
@@ -7,6 +7,7 @@ import { markdownTable } from '../mdtable.js'
 import { sqlPrompt } from '../prompts.js'
 import { NO_FILL } from '../pickers.js'
 import { tableFiles, connection } from '../server.js'
+import WindowControls from './WindowControls.vue'
 import WindowEdges from './WindowEdges.vue'
 import { escCloses } from '../windows.js'
 
@@ -72,6 +73,8 @@ const outcome = shallowRef(null)
 // The last run's result, { columns, rows, numeric }, for Download CSV and Copy as Markdown.
 const result = shallowRef(null)
 const title = ref(props.report?.title ?? '')
+// The window's bar, for when it is minimized.
+watchEffect(() => props.windowKey && desk?.label(props.windowKey, title.value.trim() || 'SQL report', 'code'))
 const copied = ref('')
 const promptColumns = ref(null)
 const promptFiles = ref(null)
@@ -359,6 +362,7 @@ const plural = (n, word) => `${n.toLocaleString()} ${n === 1 ? word : `${word}s`
     :class="{ window: !!windowKey, front: windowKey && desk.front(windowKey) }"
     :style="windowKey ? desk.style(windowKey) : undefined"
     :data-window="windowKey ? '' : undefined"
+    :data-win="windowKey || undefined"
     :aria-labelledby="`sql-title-${uid}`"
     @close="emit('close')"
     @keydown="onWindowKey"
@@ -383,6 +387,7 @@ const plural = (n, word) => `${n.toLocaleString()} ${n === 1 ? word : `${word}s`
         <span class="mark" />{{ saveStatus.label }}
       </span>
       <button class="ai" :aria-expanded="!!promptColumns" @click="togglePrompt">Copy prompt for AI</button>
+      <WindowControls v-if="windowKey" :win-key="windowKey" :size="[28, 28]" />
       <button class="close" aria-label="Close" title="Close (Esc)" @click="dialog.close()"><span class="x" /></button>
     </div>
     <p v-if="tables" class="note">
@@ -487,11 +492,11 @@ const plural = (n, word) => `${n.toLocaleString()} ${n === 1 ? word : `${word}s`
   right: auto;
   bottom: auto;
   margin: 0;
-  border-color: var(--muted);
+  border-color: var(--win-back);
   overflow: hidden;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--win-shadow-back);
 }
-.sql.window.front { border-color: var(--edge); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.24), 0 3px 8px rgba(0, 0, 0, 0.1); }
+.sql.window.front { border-color: var(--win-front); box-shadow: var(--win-shadow-front); }
 .sql.window > .head { cursor: move; touch-action: none; user-select: none; }
 .sql.window:not(.front) h2 { color: var(--muted-2); }
 

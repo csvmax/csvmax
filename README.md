@@ -1041,10 +1041,25 @@ save a CSVY copy of it and point the table there.
   a desktop on its background instead of tabs: an icon per table (a table on
   the base's icon color, and its name), in the base's table order, in columns
   that wrap. A click on an icon opens that table in a window: a title bar with
-  its name (and the save ring or red square its tab would have) and a ×, moved
-  by the title bar, resized from its edges and corners, kept inside the
-  desktop, brought to the front by a click anywhere in it. A table has one
-  window: its icon brings an open one to the front. The window holds the
+  its name (and the save ring or red square its tab would have), Minimize,
+  Maximize and a ×, moved by the title bar, resized from its edges and
+  corners, kept inside the desktop, brought to the front by a click anywhere
+  in it. A table's window opens at most of the desktop past the icons (82%
+  of it, at least 980 × 600 px where that fits), each one a step down and
+  right of the one before, back at the first place once the next step would
+  leave the desktop. A table has one window: its icon brings an open one to
+  the front. **Maximize** (or a double click on the title bar) makes a
+  table's window fill the desktop, over the icons, above the minimized
+  windows' bars, as the page resizes too; it can't be moved or resized then,
+  and **Restore** (or another double click) puts it back where it was.
+  **Minimize**, on every window (rows' and reports' too), hides it as a bar
+  with its icon and title at the desktop's bottom right, each one minimized
+  after it to its left, more rows upward; a click on the bar (or on a
+  minimized table's icon, or the row or report opened again) shows the window
+  as it was, maximized too, in front and with the focus in it. Minimizing
+  moves the focus to the window under it, or to the desktop. The window in
+  front has a dark border in the light theme and a light one in the dark
+  theme; the others a dim one. The window holds the
   table as its tab would, toolbar and status bar included (no header: the
   page has one, with the base's menu), and closing it only hides it, so its
   view, undo history and unsaved edits are there when it opens again; leaving
@@ -1056,8 +1071,8 @@ save a CSVY copy of it and point the table there.
   in it takes Esc (a menu, a cell or field editor, the query editor); the
   focus moves into a window when it opens, back to the icon when it closes.
   The desktop starts empty each time the base opens: windows aren't saved.
-  **Show as Tabs** goes back; with windows open it asks first ("Close all
-  windows and switch to tabs?"). The choice is saved in the base file
+  **Show as Tabs** goes back; with windows open, minimized ones too, it asks
+  first ("Close all windows and switch to tabs?"). The choice is saved in the base file
   (`layout: desktop`; tabs when absent, inside the encrypted content for an
   encrypted base), so everyone who opens the base sees it the same way, and a
   change made elsewhere follows as the base file's other parts do (switched
@@ -1065,7 +1080,7 @@ save a CSVY copy of it and point the table there.
   tab only, as the demo's other changes. A small screen (under 800 px wide or
   480 px tall, or a touch screen under 1024 px wide) shows tabs whatever the
   file says, without changing it, and the desktop again, windows as they
-  were, once the window is wide enough; Show as Desktop is off there.
+  were (minimized and maximized too), once the window is wide enough; Show as Desktop is off there.
 
 The file, in YAML; keys csvmax doesn't know are kept as they are when it saves
 the file:
@@ -1569,7 +1584,7 @@ src/
   App.vue                   layout, tabs, toolbar, file open/drop, download options, persistence; one base table in base mode
   BaseApp.vue               base mode (lazy): the base file, an App per table, the URL, favicon and background, base SQL reports; an encrypted base's opening, saving, per-table merge, Encrypt this base… and Decrypt…
   base.js                   a base file read and written (YAML), table names, renaming a table in reports (lazy)
-  windows.js                a base's desktop mode: its windows' boxes, opening, raising, moving and resizing inside the desktop; when Esc closes one
+  windows.js                a base's desktop mode: its windows' boxes, opening, raising, moving and resizing inside the desktop, minimizing and maximizing; when Esc closes one
   sealed.js                 encrypted bases (*.base.enc): the format, WebCrypto encrypt/decrypt, passphrases kept in the tab's memory
   base-icons.js             base icons (44 suggested Lucide SVGs, the full set lazily), color palettes, dark colors, favicon (lazy)
   csv.js                    parse and serialize (Papa Parse), delimiter names
@@ -1613,6 +1628,7 @@ src/
     ColumnsMenu.vue         the Hide columns dropdown
     DownloadMenu.vue        the Download and Copy as dropdowns: one item per option (App.vue's DOWNLOADS, COPIES), each with a note
     BaseHeader.vue          base mode's header: icon and name with the base's menu (Show as Desktop / Tabs), a tab per table, "N more"
+    WindowControls.vue      a desktop window's Minimize and Maximize / Restore buttons
     WindowEdges.vue         a desktop window's edges and corners, dragged to resize it
     BaseDetails.vue         Edit details…: name, icon search, icon color, background, tables (lazy)
     BaseList.vue            the Open file dialog's Bases (lazy)
