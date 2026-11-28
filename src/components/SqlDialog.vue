@@ -1,5 +1,5 @@
 <script setup>
-import { ref, shallowRef, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, shallowRef, computed, watch, onMounted, onUnmounted, nextTick, inject } from 'vue'
 import { Tabulator, FilterModule, FormatModule, ResizeColumnsModule, ResizeTableModule, SortModule } from 'tabulator-tables'
 import AiPrompt from './AiPrompt.vue'
 import { serialize } from '../csv.js'
@@ -7,6 +7,8 @@ import { markdownTable } from '../mdtable.js'
 import { sqlPrompt } from '../prompts.js'
 import { NO_FILL } from '../pickers.js'
 import { tableFiles, connection } from '../server.js'
+import WindowEdges from './WindowEdges.vue'
+import { escCloses } from '../windows.js'
 
 Tabulator.registerModule([FilterModule, FormatModule, ResizeColumnsModule, ResizeTableModule, SortModule])
 
@@ -32,6 +34,9 @@ const props = defineProps({
   baseTables: { type: Array, default: () => [] },
   // (columns, samples, files) → Copy prompt for AI's text, columns being what columns() gave.
   prompt: { type: Function, default: sqlPrompt },
+  // On a base's desktop (BaseApp, windows.js): a window by this key, not a modal dialog. Moved by its top bar,
+  // resized by its edges; Esc closes it only when pressed in it and nothing there took it. Its owner closes the key.
+  windowKey: { type: String, default: '' },
 })
 // save: { title, query } whenever either changes, for the report.
 const emit = defineEmits(['close', 'save'])
@@ -44,6 +49,19 @@ const SETTLE_MS = 500
 
 const dialog = ref(null)
 const host = ref(null)
+const desk = inject('desk', null)
+if (props.windowKey) desk?.open(props.windowKey, { w: 1000, h: 660 })
+// Two report windows can be open at once: ids of their own.
+const uid = Math.random().toString(36).slice(2, 8)
+/** A press on the top bar, not on its controls: the window moves with the pointer. */
+function onBarDown(e) {
+  if (props.windowKey && !e.target.closest('button, a, input, select, textarea')) desk.grab(e, props.windowKey)
+}
+function onWindowKey(e) {
+  if (!props.windowKey || !escCloses(e)) return
+  e.preventDefault()
+  dialog.value.close()
+}
 const results = ref(null)
 const panes = ref(null)
 const ready = ref(false)
@@ -247,7 +265,8 @@ function baseExamples() {
 }
 
 onMounted(async () => {
-  dialog.value.showModal()
+  if (props.windowKey) dialog.value.show()
+  else dialog.value.showModal()
   const { columns, rows, types } = props.tables ? { columns: [], rows: [], types: [] } : props.source()
   ;[sqlLib, filesLib] = await Promise.all([import('../sql.js'), import('../sqlfiles.js')])
   if (!host.value) return
@@ -333,11 +352,24 @@ const plural = (n, word) => `${n.toLocaleString()} ${n === 1 ? word : `${word}s`
 </script>
 
 <template>
-  <dialog ref="dialog" class="sql" aria-labelledby="sql-title" @close="emit('close')">
-    <div class="head">
-      <h2 id="sql-title">SQL report</h2>
+  <Teleport :to="windowKey ? desk.el.value : 'body'" :disabled="!windowKey">
+  <dialog
+    ref="dialog"
+    class="sql"
+    :class="{ window: !!windowKey, front: windowKey && desk.front(windowKey) }"
+    :style="windowKey ? desk.style(windowKey) : undefined"
+    :data-window="windowKey ? '' : undefined"
+    :aria-labelledby="`sql-title-${uid}`"
+    @close="emit('close')"
+    @keydown="onWindowKey"
+    @pointerdown.capture="windowKey && desk.raise(windowKey)"
+    @focusin="windowKey && desk.raise(windowKey)"
+  >
+    <WindowEdges v-if="windowKey" :win-key="windowKey" inside />
+    <div class="head" @pointerdown="onBarDown">
+      <h2 :id="`sql-title-${uid}`">SQL report</h2>
       <input
-        id="report-title"
+        :id="`report-title-${uid}`"
         class="title-input"
         v-bind="NO_FILL"
         name="report-title"
@@ -428,6 +460,7 @@ const plural = (n, word) => `${n.toLocaleString()} ${n === 1 ? word : `${word}s`
       </div>
     </div>
   </dialog>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -448,6 +481,19 @@ const plural = (n, word) => `${n.toLocaleString()} ${n === 1 ? word : `${word}s`
   .sql { width: calc(100vw - 16px); height: calc(100vh - 16px); }
 }
 .sql::backdrop { background: color-mix(in srgb, #000 40%, transparent); }
+/* A window on a base's desktop (windowKey): placed by the desk (inline left, top, width, height, z-index). */
+.sql.window {
+  position: absolute;
+  right: auto;
+  bottom: auto;
+  margin: 0;
+  border-color: var(--muted);
+  overflow: hidden;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+.sql.window.front { border-color: var(--edge); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.24), 0 3px 8px rgba(0, 0, 0, 0.1); }
+.sql.window > .head { cursor: move; touch-action: none; user-select: none; }
+.sql.window:not(.front) h2 { color: var(--muted-2); }
 
 .head {
   display: flex;

@@ -87,7 +87,11 @@ function close(refocus = false) {
 }
 
 function onKeydown(e) {
-  if (e.key === 'Escape') close(true)
+  // Handled: a desktop window it is in (BaseApp) stays open.
+  if (e.key === 'Escape') {
+    if (open.value) e.preventDefault()
+    return close(true)
+  }
 }
 
 const outside = (e) => {

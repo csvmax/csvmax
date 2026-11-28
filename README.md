@@ -1037,6 +1037,35 @@ save a CSVY copy of it and point the table there.
   the table opens on the tab its file was saved on; without `table` (or with
   one the base doesn't have) the first table shows.
 - **Close this base** leaves an empty page with the Open file dialog.
+- **Desktop mode**: **Show as Desktop** in the base's menu shows the base as
+  a desktop on its background instead of tabs: an icon per table (a table on
+  the base's icon color, and its name), in the base's table order, in columns
+  that wrap. A click on an icon opens that table in a window: a title bar with
+  its name (and the save ring or red square its tab would have) and a ×, moved
+  by the title bar, resized from its edges and corners, kept inside the
+  desktop, brought to the front by a click anywhere in it. A table has one
+  window: its icon brings an open one to the front. The window holds the
+  table as its tab would, toolbar and status bar included (no header: the
+  page has one, with the base's menu), and closing it only hides it, so its
+  view, undo history and unsaved edits are there when it opens again; leaving
+  the base saves or asks as with tabs. A row opened (from the table, a card,
+  or a link in another row) opens in a window of its own, one per row (a
+  row already open comes to the front), and so do the base's SQL report and a
+  table's own (one window each, showing the report last picked); Edit details
+  and other dialogs stay modal. Esc in a window closes it once nothing else
+  in it takes Esc (a menu, a cell or field editor, the query editor); the
+  focus moves into a window when it opens, back to the icon when it closes.
+  The desktop starts empty each time the base opens: windows aren't saved.
+  **Show as Tabs** goes back; with windows open it asks first ("Close all
+  windows and switch to tabs?"). The choice is saved in the base file
+  (`layout: desktop`; tabs when absent, inside the encrypted content for an
+  encrypted base), so everyone who opens the base sees it the same way, and a
+  change made elsewhere follows as the base file's other parts do (switched
+  to tabs elsewhere, the windows here close). In the demo it applies to the
+  tab only, as the demo's other changes. A small screen (under 800 px wide or
+  480 px tall, or a touch screen under 1024 px wide) shows tabs whatever the
+  file says, without changing it, and the desktop again, windows as they
+  were, once the window is wide enough; Show as Desktop is off there.
 
 The file, in YAML; keys csvmax doesn't know are kept as they are when it saves
 the file:
@@ -1049,6 +1078,7 @@ background: '#e2ecf5'     # the page's background, light theme; none: the app's 
 welcome: |                # what this base is, for the demo's welcome popup (Markdown); none: csvmax's own intro
   Two lists side by side: **Movies** and *TV Shows*.
   Read more on [csvmax.com](https://csvmax.com).
+layout: desktop           # Show as Desktop: icons and windows; none: tabs
 tables:                   # in tab order
   - name: Movies          # the tab, and the table's name in SQL reports
     path: watch/movies.csvy
@@ -1539,6 +1569,7 @@ src/
   App.vue                   layout, tabs, toolbar, file open/drop, download options, persistence; one base table in base mode
   BaseApp.vue               base mode (lazy): the base file, an App per table, the URL, favicon and background, base SQL reports; an encrypted base's opening, saving, per-table merge, Encrypt this base… and Decrypt…
   base.js                   a base file read and written (YAML), table names, renaming a table in reports (lazy)
+  windows.js                a base's desktop mode: its windows' boxes, opening, raising, moving and resizing inside the desktop; when Esc closes one
   sealed.js                 encrypted bases (*.base.enc): the format, WebCrypto encrypt/decrypt, passphrases kept in the tab's memory
   base-icons.js             base icons (44 suggested Lucide SVGs, the full set lazily), color palettes, dark colors, favicon (lazy)
   csv.js                    parse and serialize (Papa Parse), delimiter names
@@ -1581,7 +1612,8 @@ src/
     FormulaFields.vue       Formula settings in it: formula, hint, examples, preview with error count, result format
     ColumnsMenu.vue         the Hide columns dropdown
     DownloadMenu.vue        the Download and Copy as dropdowns: one item per option (App.vue's DOWNLOADS, COPIES), each with a note
-    BaseHeader.vue          base mode's header: icon and name with the base's menu, a tab per table, "N more"
+    BaseHeader.vue          base mode's header: icon and name with the base's menu (Show as Desktop / Tabs), a tab per table, "N more"
+    WindowEdges.vue         a desktop window's edges and corners, dragged to resize it
     BaseDetails.vue         Edit details…: name, icon search, icon color, background, tables (lazy)
     BaseList.vue            the Open file dialog's Bases (lazy)
     BaseIcon.vue            a base's icon on its tile

@@ -440,6 +440,27 @@ Remove an item when it is fixed; add new ones as they come up.
 - The installed app's `theme-color` comes from the page; the manifest's own
   `theme_color` and `background_color` (the splash screen) stay #161616.
 
+## Desktop mode (bases)
+
+- Windows are kept per page only: the desktop starts empty each time the base
+  opens (by design), and nothing remembers a window's place or size.
+- Show as Tabs ("Close all windows") and a change to tabs made elsewhere close
+  row windows without asking: a Server path main content being edited in one
+  is dropped, as opening another file drops it. Closing a row window with its
+  × asks, as the popup does.
+- Windows can't be minimized or maximized, and there is no keyboard way to
+  move or resize one (only the pointer); Esc closes, a click raises.
+- A table's own SQL reports share one window per table: picking another
+  report shows it there (the one shown is run again).
+- A row window keeps its row when ← / → step to another, so two windows can
+  end up on the same row; the one-window-per-row check is at opening only.
+- On a small screen, row windows show as the stacked popups again and the
+  SQL report as a modal dialog; the window sizes are kept for when the
+  desktop comes back. The breakpoint (under 800 × 480 px, or a touch screen
+  under 1024 px wide) is a guess, not measured on devices.
+- The demo's base picker and the Open file dialog don't show whether a base
+  opens as a desktop.
+
 ## Encrypted bases
 
 - No Change passphrase: to change it, Decrypt… and Encrypt this base… again

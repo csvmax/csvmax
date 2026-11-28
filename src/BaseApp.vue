@@ -5,7 +5,7 @@ let owner = null
 </script>
 
 <script setup>
-import { ref, shallowRef, computed, watch, watchEffect, onUnmounted, defineAsyncComponent } from 'vue'
+import { ref, shallowRef, computed, watch, watchEffect, nextTick, onMounted, onUnmounted, defineAsyncComponent, provide } from 'vue'
 import App from './App.vue'
 import BaseHeader from './components/BaseHeader.vue'
 import OpenDialog from './components/OpenDialog.vue'
@@ -26,15 +26,20 @@ import { createHub } from './linkhub.js'
 import { darkBackground, faviconFor } from './base-icons.js'
 import { setFavicon, clearFavicon } from './favicon.js'
 import { baseSqlPrompt } from './prompts.js'
+import BaseIcon from './components/BaseIcon.vue'
+import ServerConnect from './components/ServerConnect.vue'
+import WindowEdges from './components/WindowEdges.vue'
+import { createDesk, escCloses, followIndex } from './windows.js'
 
 const SqlDialog = defineAsyncComponent(() => import('./components/SqlDialog.vue'))
 const PathPicker = defineAsyncComponent(() => import('./components/PathPicker.vue'))
 const BaseDetails = defineAsyncComponent(() => import('./components/BaseDetails.vue'))
 
 // Base mode: the base file baseKey (a *.base.yaml file on the server, see base.js) with every table it lists open
-// at once, one App each, the one picked shown. Each table keeps its own view, undo history and unsaved edits, and
-// saves to its own file as it always does. The base sets the page's background, the browser tab's favicon and title,
-// and the URL: /app/f/<base>?table=<name>&view=table, gallery or text. create: a new base, written to the server first.
+// at once, one App each, the one picked shown (on a desktop, layout: desktop, each one opened in a window). Each table
+// keeps its own view, undo history and unsaved edits, and saves to its own file as it always does. The base sets the
+// page's background, the browser tab's favicon and title, and the URL: /app/f/<base>?table=<name>&view=table, gallery
+// or text. create: a new base, written to the server first.
 const props = defineProps({
   baseKey: { type: String, required: true },
   create: Boolean,
@@ -59,6 +64,105 @@ const tabs = ref({})
 const states = ref({})
 const apps = new Map()
 const setApp = (id, el) => (el ? apps.set(id, el) : apps.delete(id))
+
+// --- Desktop mode ---------------------------------------------------------------
+// The base file's layout: desktop shows the base as a desktop on its background, an icon per table, each table opened
+// in a window (windows.js) with its App in it: the same App as in a tab, so closing a window only hides it. A row
+// opened, and the base's SQL report, are windows too. A small screen shows tabs whatever the file says (small), and
+// the desktop again once wide enough, its windows as they were. Nothing of the windows is saved: the desktop starts
+// empty each time the base opens.
+const desk = createDesk()
+provide('desk', desk)
+const SMALL = '(max-width: 799px), (max-height: 479px), (pointer: coarse) and (max-width: 1023px)'
+const smallQuery = matchMedia(SMALL)
+const small = ref(smallQuery.matches)
+const onSmall = () => (small.value = smallQuery.matches)
+smallQuery.addEventListener('change', onSmall)
+const desktop = computed(() => base.value?.layout === 'desktop' && !small.value)
+const winKey = (t) => `t${t.id}`
+/** Whether the table's App shows: its window open on a desktop, its tab picked otherwise. */
+const shown = (t) => (desktop.value ? desk.has(winKey(t)) : t.id === activeId.value)
+const sections = new Map()
+const setSection = (id, el) => (el ? sections.set(id, el) : sections.delete(id))
+const icons = new Map()
+const setIcon = (id, el) => (el ? icons.set(id, el) : icons.delete(id))
+
+/** An icon clicked: its table's window, opened or brought to the front, with the focus in it. */
+function openTable(t) {
+  desk.open(winKey(t), { w: 980, h: 600 })
+  activeId.value = t.id
+  nextTick(() => {
+    const el = sections.get(t.id)
+    if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true })
+  })
+}
+function raiseTable(t) {
+  desk.raise(winKey(t))
+  activeId.value = t.id
+}
+/** The focus out of el first: an editor in it settles (saves, as on leaving a tab) before it hides. */
+function settle(el) {
+  if (el?.contains(document.activeElement)) document.activeElement.blur()
+}
+/** A table's window closed (its ×, or Esc): its App stays, hidden; the focus goes back to its icon. */
+function closeTable(t) {
+  settle(sections.get(t.id))
+  desk.close(winKey(t))
+  const front = tables.value.filter((x) => desk.has(winKey(x))).sort((a, b) => desk.wins[winKey(b)].z - desk.wins[winKey(a)].z)[0]
+  if (front) activeId.value = front.id
+  nextTick(() => icons.get(t.id)?.focus({ preventScroll: true }))
+}
+function onTableKey(e, t) {
+  if (!escCloses(e)) return
+  e.preventDefault()
+  closeTable(t)
+}
+function onBarDown(e, t) {
+  if (!e.target.closest('button')) desk.grab(e, winKey(t))
+}
+/** Every window closed: tables', rows' and reports'. */
+function closeAll() {
+  settle(desk.el.value)
+  desk.clear()
+  rowStack.value = []
+  sqlReport.value = null
+  for (const app of apps.values()) app.closeReport()
+}
+
+// Show as Desktop / Show as Tabs (the base's menu): saved in the base file, for everyone who opens it. Back to tabs
+// with windows open asks first (switchBack).
+const switchBack = ref(false)
+function setLayout(next) {
+  if (next === 'tabs' && desk.count()) return void (switchBack.value = true)
+  applyLayout(next)
+}
+function applyLayout(next) {
+  if (next === 'tabs') closeAll()
+  base.value.layout = next
+  if (sealedBase) onVaultWrite()
+  else saveLive().catch(() => {})
+}
+function onSwitchBack(id) {
+  switchBack.value = false
+  if (id === 'switch') applyLayout('tabs')
+}
+// Switched to tabs elsewhere (the base file merged in): the windows close here too.
+watch(
+  () => base.value?.layout,
+  (layout, was) => layout === 'tabs' && was === 'desktop' && closeAll()
+)
+// The desktop resized (the page, or its tables' tabs coming back): every window stays inside it.
+let deskObserver = null
+watch(
+  () => desk.el.value,
+  (el) => {
+    deskObserver?.disconnect()
+    if (!el) return
+    // Not while it shows tabs (a small screen): the windows come back as they were.
+    deskObserver = new ResizeObserver(() => desktop.value && desk.fitAll())
+    deskObserver.observe(el)
+  }
+)
 
 // The table and view the URL names, for the first table shown.
 const query = new URLSearchParams(location.search)
@@ -593,7 +697,9 @@ const hub = createHub({
 // Tables a link is being made to (Field settings): laid out until it is made.
 const wanted = ref(new Set())
 const paired = computed(() => new Set((base.value?.links ?? []).flat().map((s) => s.table)))
-const offstage = (t) => t.id !== activeId.value && (paired.value.has(t.name) || wanted.value.has(t.name))
+// On a desktop, a table with a row open in a window stays laid out too: the row is its grid's.
+const offstage = (t) =>
+  !shown(t) && (paired.value.has(t.name) || wanted.value.has(t.name) || (desktop.value && rowStack.value.some((l) => l.id === t.id)))
 
 /** Tables renamed in Edit details or elsewhere stay attached to the hub under their new names. */
 function renameAttached(list) {
@@ -701,6 +807,7 @@ let nextLayer = 1
 function openLinked(name, row, onTop) {
   const t = tables.value.find((x) => x.name === name)
   if (!t) return
+  if (desktop.value) return openRowWindow(t.id, row)
   const top = rowStack.value.at(-1)
   if (onTop) {
     // A link to the row already on top does nothing.
@@ -711,12 +818,20 @@ function openLinked(name, row, onTop) {
     rowStack.value = [{ key: nextLayer++, id: t.id, row }]
   }
 }
+/** On a desktop, a row opened (from a table, a card or a link): a window of its own, or the one it has already. */
+function openRowWindow(id, row) {
+  const open = rowStack.value.find((l) => l.id === id && l.row === row)
+  if (open) return desk.raise(`r${open.key}`)
+  rowStack.value = [...rowStack.value, { key: nextLayer++, id, row }]
+}
 /** Close a layer: Esc or its ×, only the top one; a row deleted in it, or gone. */
 const closeLayer = (key) => (rowStack.value = rowStack.value.filter((l) => l.key !== key))
 const goLayer = (key, row) => (rowStack.value = rowStack.value.map((l) => (l.key === key ? { ...l, row } : l)))
 // A table's layers, each with how many are on it.
 const layersOf = (id) =>
-  rowStack.value.map((l, i) => ({ ...l, depth: rowStack.value.length - 1 - i, stacked: i > 0 || !!apps.get(activeId.value)?.topRow() })).filter((l) => l.id === id)
+  desktop.value
+    ? rowStack.value.filter((l) => l.id === id).map((l) => ({ ...l, depth: 0, stacked: false }))
+    : rowStack.value.map((l, i) => ({ ...l, depth: rowStack.value.length - 1 - i, stacked: i > 0 || !!apps.get(activeId.value)?.topRow() })).filter((l) => l.id === id)
 
 // --- Edit details ------------------------------------------------------------
 const details = ref(false)
@@ -774,6 +889,21 @@ async function applyDetails(next) {
 // --- SQL reports -------------------------------------------------------------
 // The report open in the SQL popup: { index } in the base's reports, null for a new one not saved yet.
 const sqlReport = ref(null)
+// Each report opened anew (a desktop's window shows the one picked in its place).
+let reportsOpened = 0
+const openReport = (index) => {
+  if (desktop.value) desk.raise('sql')
+  sqlReport.value = { index, n: ++reportsOpened }
+}
+watch(sqlReport, (r) => r || desk.close('sql'))
+/** The report open in a window stays the one it shows as the list changes beside it. */
+function followReport(from, to = null) {
+  const r = sqlReport.value
+  if (!r || r.index === null) return
+  const i = followIndex(r.index, from, to)
+  if (i === null) sqlReport.value = null
+  else r.index = i
+}
 function saveReport(report) {
   const r = sqlReport.value
   if (!r) return
@@ -791,11 +921,13 @@ function saveReportsSoon() {
 }
 function deleteReport(i) {
   base.value.reports.splice(i, 1)
+  followReport(i)
   saveReportsSoon()
 }
 function moveReport(from, to) {
   const [r] = base.value.reports.splice(from, 1)
   base.value.reports.splice(to, 0, r)
+  followReport(from, to)
   saveReportsSoon()
 }
 // A report's tables, each as its App has it now; the prompt's columns the same way.
@@ -865,8 +997,9 @@ function disconnectStopped() {
 const headerOn = {
   pick: (id) => (activeId.value = id),
   edit: () => (details.value = true),
-  'open-report': (index) => (sqlReport.value = { index }),
-  'new-report': () => (sqlReport.value = { index: null }),
+  'open-report': openReport,
+  'new-report': () => openReport(null),
+  layout: setLayout,
   'delete-report': deleteReport,
   'move-report': moveReport,
   'open-another': showOpen,
@@ -937,6 +1070,8 @@ addEventListener('online', onOnline)
 document.addEventListener('visibilitychange', syncBase)
 watch(server.stopped, (s) => s || onOnline())
 onUnmounted(() => {
+  smallQuery.removeEventListener('change', onSmall)
+  deskObserver?.disconnect()
   clearTimeout(reportsTimer)
   clearTimeout(sealTimer)
   for (const t of tables.value) if (sealedBase) server.vaultDrop(t.path)
@@ -954,51 +1089,129 @@ onUnmounted(() => {
 watch(tables, (list) => {
   const ids = new Set(list.map((t) => t.id))
   for (const id of Object.keys(states.value)) if (!ids.has(Number(id))) delete states.value[id]
+  for (const key of Object.keys(desk.wins)) if (key.startsWith('t') && !ids.has(Number(key.slice(1)))) desk.close(key)
 })
 </script>
 
 <template>
   <div class="base-app">
     <template v-if="base && tables.length">
-      <App
-        v-for="t in tables"
-        v-show="t.id === activeId || offstage(t)"
-        :key="t.id"
-        :ref="(el) => setApp(t.id, el)"
-        :table-key="t.path"
-        :table-tab="t.id === firstId ? urlView : ''"
-        :table-name="t.name"
-        :base-tables="tables"
-        :active="t.id === activeId"
-        :class="{ offstage: offstage(t) }"
-        :offstage="offstage(t)"
-        :links="contextOf(t)"
-        :layers="layersOf(t.id)"
-        :base-save="sealedBase ? saveState : null"
-        :stack-depth="rowStack.length"
-        @tab="(view) => (tabs[t.id] = view)"
-        @state="(s) => (states[t.id] = s)"
-        @moved="(from, to) => onMoved(t.id, to)"
-        @edit-base="details = true"
-        @open-dialog="showOpen"
-        @disconnect="disconnect"
-        @close-layer="closeLayer"
-        @go-layer="goLayer"
-        @own-row="rowStack = []"
-      >
-        <template #header>
-          <BaseHeader
-            :base="base"
-            :base-key="baseKey"
-            :tables="tables"
-            :active-id="activeId"
-            :states="states"
-            :columns="promptTables"
-            :sealed="sealedBase"
-            v-on="headerOn"
-          />
-        </template>
-      </App>
+      <!-- Desktop mode: the page's own header (in tabs, each table's App has it). -->
+      <header v-if="desktop" class="desk-head">
+        <BaseHeader
+          :base="base"
+          :base-key="baseKey"
+          :tables="tables"
+          :states="states"
+          :columns="promptTables"
+          :sealed="sealedBase"
+          :layout="base.layout"
+          desktop
+          v-on="headerOn"
+        />
+        <div class="spacer" />
+        <DemoBadge />
+        <FullscreenButton />
+        <button
+          class="theme"
+          role="switch"
+          :aria-checked="theme === 'dark'"
+          aria-label="Dark theme"
+          :title="`${theme === 'dark' ? 'Dark' : 'Light'} theme — click for ${theme === 'dark' ? 'light' : 'dark'}`"
+          @click="toggleTheme"
+        >
+          <span class="bullet" />{{ theme === 'dark' ? 'Dark' : 'Light' }}
+        </button>
+        <div class="marks"><span class="sq" /><span class="ci" /><span class="tri" /></div>
+      </header>
+      <!-- The tables: in tabs, the one picked fills the page; on a desktop, each open one is a window on it. -->
+      <div :ref="(el) => (desk.el.value = el)" class="tables-host" :class="{ desk: desktop }">
+        <div v-if="desktop" class="icons" role="list" aria-label="Tables">
+          <div v-for="t in tables" :key="t.id" role="listitem">
+            <button
+              :ref="(el) => setIcon(t.id, el)"
+              class="table-icon"
+              :class="{ open: shown(t) }"
+              :title="`${t.path} — ${shown(t) ? 'bring its window to the front' : 'open it in a window'}`"
+              @click="openTable(t)"
+            >
+              <BaseIcon icon="table-2" :color="base.iconColor" class="table-tile" />
+              <span class="table-name">{{ t.name }}</span>
+              <span v-if="states[t.id] === 'saving' || states[t.id] === 'error'" class="mark" :class="states[t.id]" :title="states[t.id] === 'error' ? 'Not saved' : 'Saving…'" />
+            </button>
+          </div>
+        </div>
+        <section
+          v-for="t in tables"
+          v-show="shown(t) || offstage(t)"
+          :key="t.id"
+          :ref="(el) => setSection(t.id, el)"
+          class="table-win"
+          :class="{ offstage: offstage(t), window: desktop && shown(t), front: desktop && desk.front(winKey(t)) }"
+          :style="desktop && shown(t) ? desk.style(winKey(t)) : undefined"
+          :role="desktop ? 'dialog' : undefined"
+          :aria-label="desktop ? t.name : undefined"
+          :tabindex="desktop ? -1 : undefined"
+          @pointerdown.capture="desktop && shown(t) && raiseTable(t)"
+          @focusin="desktop && shown(t) && raiseTable(t)"
+          @keydown="desktop && onTableKey($event, t)"
+        >
+          <template v-if="desktop">
+            <WindowEdges :win-key="winKey(t)" />
+            <div class="win-bar" @pointerdown="onBarDown($event, t)">
+              <BaseIcon icon="table-2" :color="base.iconColor" class="win-tile" />
+              <span class="win-title">{{ t.name }}</span>
+              <span v-if="states[t.id] === 'saving' || states[t.id] === 'error'" class="mark" :class="states[t.id]" :title="states[t.id] === 'error' ? 'Not saved' : 'Saving…'" />
+              <button class="win-close" :aria-label="`Close ${t.name}`" title="Close (Esc)" @click="closeTable(t)"><span class="x" /></button>
+            </div>
+          </template>
+          <App
+            :ref="(el) => setApp(t.id, el)"
+            :table-key="t.path"
+            :table-tab="t.id === firstId ? urlView : ''"
+            :table-name="t.name"
+            :base-tables="tables"
+            :active="shown(t)"
+            :offstage="offstage(t)"
+            :links="contextOf(t)"
+            :layers="layersOf(t.id)"
+            :base-save="sealedBase ? saveState : null"
+            :stack-depth="desktop ? 0 : rowStack.length"
+            :desktop="desktop"
+            :front="desktop && desk.front(winKey(t))"
+            @tab="(view) => (tabs[t.id] = view)"
+            @state="(s) => (states[t.id] = s)"
+            @moved="(from, to) => onMoved(t.id, to)"
+            @edit-base="details = true"
+            @open-dialog="showOpen"
+            @disconnect="disconnect"
+            @close-layer="closeLayer"
+            @go-layer="goLayer"
+            @own-row="rowStack = []"
+            @open-row="(row) => openRowWindow(t.id, row)"
+          >
+            <template #header>
+              <BaseHeader
+                :base="base"
+                :base-key="baseKey"
+                :tables="tables"
+                :active-id="activeId"
+                :states="states"
+                :columns="promptTables"
+                :sealed="sealedBase"
+                :layout="base.layout"
+                :small="small"
+                v-on="headerOn"
+              />
+            </template>
+          </App>
+        </section>
+      </div>
+      <footer v-if="desktop" class="desk-foot">
+        <span class="hint">Click a table to open it · Drag a window by its title bar, resize it from its edges</span>
+        <div class="spacer" />
+        <ServerConnect @disconnect="disconnect" />
+      </footer>
     </template>
 
     <!-- No table to show: the base is opening, couldn't be read, or lists none yet. -->
@@ -1065,6 +1278,8 @@ watch(tables, (list) => {
     />
     <SqlDialog
       v-if="sqlReport && base"
+      :key="`${desktop}:${sqlReport.n}`"
+      :window-key="desktop ? 'sql' : ''"
       :source="noData"
       :tables="sqlTables"
       :report="sqlReport.index === null ? null : base.reports[sqlReport.index]"
@@ -1073,6 +1288,17 @@ watch(tables, (list) => {
       :server-save="saveState"
       @save="saveReport"
       @close="sqlReport = null"
+    />
+    <ConfirmDialog
+      v-if="switchBack"
+      title="Close all windows and switch to tabs?"
+      text="Each table keeps its edits and undo history; only the windows close. Everyone who opens this base sees it as tabs."
+      :buttons="[
+        { id: 'cancel', label: 'Cancel' },
+        { id: 'switch', label: 'Close all windows and switch to tabs', primary: true },
+      ]"
+      cancel="cancel"
+      @answer="onSwitchBack"
     />
     <OpenDialog
       v-if="openDialog"
@@ -1217,7 +1443,113 @@ watch(tables, (list) => {
   font-size: 13px;
 }
 /* A linked table while another shows: laid out (its grid builds and keeps up), never seen or reached. */
-.base-app > .offstage { position: absolute; inset: 0; z-index: -1; visibility: hidden; pointer-events: none; }
+.table-win.offstage { position: absolute; inset: 0; z-index: -1; visibility: hidden; opacity: 0; pointer-events: none; }
+.tables-host { position: relative; height: 100%; }
+.table-win { height: 100%; }
+
+/* --- Desktop mode --- */
+.base-app:has(> .desk-head) { display: flex; flex-direction: column; background: var(--bg); }
+.desk-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  min-height: 56px;
+  padding: 16px 20px 0;
+  border-bottom: 2px solid var(--edge);
+}
+.desk-head .theme { margin-right: 12px; }
+.marks { display: flex; gap: 6px; align-items: center; padding-bottom: 12px; }
+.sq { width: 12px; height: 12px; background: var(--red); }
+.ci { width: 12px; height: 12px; background: var(--blue); border-radius: 50%; }
+.tri { width: 12px; height: 12px; background: var(--yellow); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+/* The desktop: its windows' z-indexes stay inside it (isolation), and nothing of them outside it (overflow). */
+.tables-host.desk { flex: 1; min-height: 0; height: auto; overflow: hidden; isolation: isolate; background: var(--bg); }
+.icons {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(auto-fill, 112px);
+  grid-auto-columns: 104px;
+  gap: 4px;
+  height: 100%;
+  padding: 16px 12px;
+  box-sizing: border-box;
+}
+.table-icon {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  height: 108px;
+  padding: 10px 6px 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+}
+.table-icon:hover { background: var(--hover); }
+.table-icon:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.table-icon.open { border-color: var(--line); }
+.table-icon.open::after { content: ''; position: absolute; top: 6px; right: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--ink); }
+.table-tile { font-size: 46px; }
+.table-name {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.table-icon > .mark { position: absolute; top: 6px; left: 8px; }
+/* A table's window: placed by the desk (inline left, top, width, height, z-index); its App under the title bar. */
+.table-win.window {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  border: 2px solid var(--muted);
+  background: var(--bg);
+  outline: none;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+.table-win.window.front { border-color: var(--edge); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.24), 0 3px 8px rgba(0, 0, 0, 0.1); }
+.table-win.window > :deep(.app) { flex: 1; min-height: 0; height: auto; overflow: hidden; }
+.win-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  height: 38px;
+  padding: 0 6px 0 12px;
+  border-bottom: 2px solid var(--edge);
+  background: var(--surface);
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+.table-win.window:not(.front) .win-bar { border-bottom-color: var(--line); color: var(--muted-2); }
+.win-tile { font-size: 20px; }
+.win-title { flex: 1; min-width: 0; overflow: hidden; font-weight: 600; letter-spacing: 0.01em; text-overflow: ellipsis; white-space: nowrap; }
+.win-close { display: grid; flex: none; place-items: center; width: 30px; height: 28px; padding: 0; border: none; background: transparent; color: inherit; }
+.win-close:hover { background: var(--hover); }
+.x { position: relative; width: 12px; height: 12px; }
+.x::before, .x::after { content: ''; position: absolute; inset: 5px -1px; background: currentColor; transform: rotate(45deg); }
+.x::after { transform: rotate(-45deg); }
+.mark { flex: none; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; opacity: 0.7; }
+.mark.error { border: none; border-radius: 0; background: var(--red); opacity: 1; }
+.desk-foot {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-height: 45px;
+  padding: 6px 20px;
+  border-top: 2px solid var(--edge);
+}
+.desk-foot .hint { color: var(--muted-2); font-size: 13px; }
+:global(html.desk-dragging), :global(html.desk-dragging *) { user-select: none !important; }
 .shell { display: flex; flex-direction: column; height: 100%; background: var(--bg); }
 header {
   display: flex;

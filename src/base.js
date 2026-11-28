@@ -6,7 +6,7 @@ import { connection, isBase, isTable, keptFiles, keptInPage, listBases, listFile
 import { isSealed, headerInfo } from './sealed.js'
 
 // Keys this version reads and writes; any other key in the file is kept as it is when the base is saved.
-const KNOWN = ['name', 'icon', 'iconColor', 'background', 'welcome', 'tables', 'reports', 'links']
+const KNOWN = ['name', 'icon', 'iconColor', 'background', 'welcome', 'layout', 'tables', 'reports', 'links']
 
 /** The name a base file starts with: its file name without .base.yaml (or .base.enc). */
 export const nameFromKey = (key) => key.split('/').at(-1).replace(/\.base\.(yaml|enc)$/i, '')
@@ -29,7 +29,7 @@ export function tableNameProblem(name, others = []) {
 }
 
 /**
- * A base file's text as { name, icon, iconColor, background, welcome, tables: [{ name, path }], reports: [{ title, query }],
+ * A base file's text as { name, icon, iconColor, background, welcome, layout, tables: [{ name, path }], reports: [{ title, query }],
  * rest }: what isn't valid is left out or made valid (a missing name from the file's, a table given only as a path
  * named after its file, a repeated table name numbered), and rest holds the keys this version doesn't know. Throws
  * when the text isn't YAML or isn't a mapping.
@@ -61,6 +61,8 @@ export function normalBase(raw, key) {
     background: hexColor(raw.background),
     // The demo's welcome popup shows it (Markdown) in place of its own intro; '' for none.
     welcome: typeof raw.welcome === 'string' ? raw.welcome : '',
+    // How the base shows its tables: 'tabs' (the file has no layout:) or 'desktop' (icons, each table in a window).
+    layout: raw.layout === 'desktop' ? 'desktop' : 'tabs',
     tables,
     reports: (Array.isArray(raw.reports) ? raw.reports : [])
       .filter((r) => r && typeof r.query === 'string')
@@ -182,6 +184,7 @@ export const snapshot = (b, tables) =>
     iconColor: b.iconColor,
     background: b.background ?? null,
     welcome: b.welcome ?? '',
+    layout: b.layout === 'desktop' ? 'desktop' : 'tabs',
     tables: tables.map(({ name, path }) => ({ name, path })),
     reports: b.reports.map(({ title, query }) => ({ title, query })),
     links: b.links ?? [],
@@ -208,6 +211,7 @@ export function baseObject(base) {
     iconColor: base.iconColor,
     ...(base.background ? { background: base.background } : {}),
     ...(base.welcome ? { welcome: base.welcome } : {}),
+    ...(base.layout === 'desktop' ? { layout: 'desktop' } : {}),
     tables: base.tables.map(({ name, path }) => ({ name, path })),
     ...(base.reports.length ? { reports: base.reports.map(({ title, query }) => ({ title, query })) } : {}),
     ...(base.links?.length ? { links: base.links.map(([a, b]) => ({ [a.table]: a.field, [b.table]: b.field })) } : {}),

@@ -21,8 +21,13 @@ const props = defineProps({
   columns: { type: Function, required: true },
   // An encrypted base (a .base.enc file): a lock by its name, Decrypt… in place of Encrypt this base….
   sealed: Boolean,
+  // How the base file says to show it ('tabs' or 'desktop'), and how it shows: as tabs on a small screen whatever
+  // the file says (small), without tabs here as a desktop (BaseApp's own header, desktop).
+  layout: { type: String, default: 'tabs' },
+  desktop: Boolean,
+  small: Boolean,
 })
-const emit = defineEmits(['pick', 'edit', 'open-report', 'new-report', 'delete-report', 'move-report', 'open-another', 'close', 'encrypt', 'decrypt'])
+const emit = defineEmits(['layout', 'pick', 'edit', 'open-report', 'new-report', 'delete-report', 'move-report', 'open-another', 'close', 'encrypt', 'decrypt'])
 
 const root = ref(null)
 const list = ref(null)
@@ -105,6 +110,25 @@ watch(() => props.tables.map((t) => t.name).join('\n'), () => nextTick(fit))
           the server the tables point to (Server path images, Markdown and other files), nor the base’s name, icon and colors.</span>
         </p>
         <button class="item" role="menuitem" @click="act('edit')">Edit details…</button>
+        <button
+          v-if="layout === 'desktop'"
+          class="item"
+          role="menuitem"
+          :title="small ? 'Saved in the base: tabs for everyone. This screen shows tabs anyway: desktop needs a wider window' : 'Saved in the base: tabs for everyone who opens it'"
+          @click="act('layout', 'tabs')"
+        >
+          Show as Tabs
+        </button>
+        <button
+          v-else
+          class="item"
+          role="menuitem"
+          :disabled="small"
+          :title="small ? 'Desktop needs a wider window (800 px or more) or a bigger screen' : 'Saved in the base: each table an icon on a desktop, opened in a window, for everyone who opens it'"
+          @click="act('layout', 'desktop')"
+        >
+          Show as Desktop
+        </button>
         <ReportsMenu
           class="reports"
           :reports="base.reports"
@@ -132,8 +156,8 @@ watch(() => props.tables.map((t) => t.name).join('\n'), () => nextTick(fit))
         <button class="item" role="menuitem" @click="act('close')">Close this base</button>
       </div>
     </div>
-    <span class="rule" />
-    <div ref="list" class="tables" role="tablist" aria-label="Tables">
+    <span v-if="!desktop" class="rule" />
+    <div v-if="!desktop" ref="list" class="tables" role="tablist" aria-label="Tables">
       <button
         v-for="t in shown"
         :key="t.id"
@@ -147,7 +171,7 @@ watch(() => props.tables.map((t) => t.name).join('\n'), () => nextTick(fit))
         {{ t.name }}<span v-if="states[t.id] === 'saving' || states[t.id] === 'error'" class="mark" :class="states[t.id]" :title="states[t.id] === 'error' ? 'Not saved' : 'Saving…'" />
       </button>
     </div>
-    <div v-if="hidden.length" class="base-menu">
+    <div v-if="hidden.length && !desktop" class="base-menu">
       <button class="more-tables" :class="{ on: more }" aria-haspopup="true" :aria-expanded="more" @click="toggle('more')">
         {{ hidden.length }} more<span class="caret" />
       </button>

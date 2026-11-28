@@ -41,7 +41,11 @@ function close(refocus = false) {
 }
 
 function onKeydown(e) {
-  if (e.key === 'Escape') return close(true)
+  // Handled: a desktop window it is in (BaseApp) stays open.
+  if (e.key === 'Escape') {
+    if (open.value) e.preventDefault()
+    return close(true)
+  }
   if (e.key === 'Tab') return close()
   const all = items()
   const i = all.indexOf(document.activeElement)

@@ -1,5 +1,5 @@
 <script setup>
-import { ref, shallowRef, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, shallowRef, computed, watch, onMounted, onUnmounted, nextTick, inject } from 'vue'
 import CardPopup, { ROW_TITLE } from './CardPopup.vue'
 import MainImage from './MainImage.vue'
 import { pointerDrag } from '../drag.js'
@@ -40,10 +40,14 @@ const props = defineProps({
   // In a base: the table's name for the popup's title, and how many popups the base stacks on it (CardPopup).
   context: { type: String, default: '' },
   depth: { type: Number, default: 0 },
+  // A base shown as a desktop: a card opens in a window of its own (open-row), not in the popup.
+  windows: Boolean,
 })
 // Customize popup in the card popup changed the title, main content or main image (App's setCard), or its size
-// or zoom (App's setPopupDisplay).
-const emit = defineEmits(['customize', 'display'])
+// or zoom (App's setPopupDisplay); open-row (row): a card opened, with windows.
+const emit = defineEmits(['customize', 'display', 'open-row'])
+// The page's keys that are this table's (App's keyScope): on a desktop, pressed in its window.
+const keyScope = inject('keyScope', null)
 
 // Lines the title has room for; longer values are cut off (fields: see fieldLines).
 const TITLE_LINES = 2
@@ -71,7 +75,18 @@ const LONG_PRESS = 300
 const scroller = ref(null)
 // The row open in the popup, or null. Rows are Tabulator's own: shallow, never wrapped in proxies.
 const open = shallowRef(null)
-// Rows in the order a drag shows them, before it drops; null otherwise.
+/** Open a card: in the popup, or in a window. */
+function show(row) {
+  if (props.windows) emit('open-row', row)
+  else open.value = row
+}
+watch(
+  () => props.windows,
+  (on) => {
+    if (on && open.value) emit('open-row', open.value)
+    if (on) open.value = null
+  }
+)// Rows in the order a drag shows them, before it drops; null otherwise.
 const dragOrder = shallowRef(null)
 const dragging = shallowRef(null)
 // The scroller's scroll position and size, read on scroll and resize.
@@ -368,7 +383,7 @@ function reveal(i) {
 
 // ⌘Z and ⌘Y (or ⇧⌘Z) undo and redo here as in the table, outside text boxes.
 function onUndoKey(e) {
-  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.defaultPrevented) return
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.defaultPrevented || (keyScope && !keyScope(e))) return
   if (e.target.closest?.('input, textarea, select, [contenteditable], .tabulator')) return
   const k = e.key.toLowerCase()
   if (k === 'z') e.shiftKey ? props.api.redo() : props.api.undo()
@@ -408,14 +423,14 @@ function onClick(e, row) {
   if (suppressClick) return
   // A link opens itself.
   if (e.target.closest('a[href]')) return
-  open.value = row
+  show(row)
 }
 
 /** "+ New card" (the tile, or the toolbar's): an empty row at the end, or the beginning, opened in the popup. */
 async function addCard(top = false) {
   const row = await props.api.add(top)
   if (!row) return
-  open.value = row
+  show(row)
   await nextTick()
   reveal(top ? 0 : list.value.length)
 }
@@ -440,7 +455,7 @@ function undoDelete() {
 }
 async function duplicateCard(row) {
   const copy = await props.api.duplicate(row)
-  if (copy) open.value = copy
+  if (copy) show(copy)
 }
 
 // The right-click menu: a Tabulator-styled popup, like the table's row menu.
@@ -464,7 +479,7 @@ function onContextMenu(e, row) {
     })
     root.append(el)
   }
-  item('Open', () => (open.value = row))
+  item('Open', () => show(row))
   item('Duplicate card', () => duplicateCard(row))
   root.append(Object.assign(document.createElement('div'), { className: 'tabulator-menu-separator' }))
   item('Delete card', () => deleteCard(row), 'danger')
@@ -594,7 +609,7 @@ const bindRow = (row) => (el) => el && (el.__row = row)
           @pointerdown="onPointerDown($event, t.row)"
           @click="onClick($event, t.row)"
           @contextmenu="onContextMenu($event, t.row)"
-          @keydown.enter.self="open = t.row"
+          @keydown.enter.self="show(t.row)"
           @pointerenter="showTip($event, t.tip)"
           @pointermove="moveTip"
           @pointerleave="hideTip"
@@ -627,7 +642,7 @@ const bindRow = (row) => (el) => el && (el.__row = row)
           @pointerdown="onPointerDown($event, card.row)"
           @click="onClick($event, card.row)"
           @contextmenu="onContextMenu($event, card.row)"
-          @keydown.enter.self="open = card.row"
+          @keydown.enter.self="show(card.row)"
         >
           <MainImage
             v-if="coverKind"

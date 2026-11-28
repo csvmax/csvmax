@@ -8,12 +8,14 @@ export const canBeImage = (c) => c.kind === 'url' || (c.kind === 'serverpath' &&
 </script>
 
 <script setup>
-import { ref, shallowRef, computed, watch, nextTick, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
+import { ref, shallowRef, computed, watch, nextTick, onMounted, onUnmounted, defineAsyncComponent, inject } from 'vue'
 import { Icon } from '../icons.js'
 import { NO_FILL } from '../pickers.js'
 import { Reader, loadReader } from '../reader.js'
 import { connection, listFiles, readFile, readValue, writeFile, pickPath, pathKey, pathValues, firstValue, isUrlValue, keyProblem, isMarkdownKey } from '../server.js'
 import MainImage from './MainImage.vue'
+import WindowEdges from './WindowEdges.vue'
+import { escCloses } from '../windows.js'
 
 // A Server path field's files under its chip, fetched with the first popup that has one.
 const PathPreview = defineAsyncComponent(() => import('./PathPreview.vue'))
@@ -66,11 +68,20 @@ const props = defineProps({
   depth: { type: Number, default: 0 },
   // Opened on top of another popup.
   stacked: Boolean,
+  // On a base's desktop (BaseApp, windows.js): the row's window, by its key there. It is moved by its header,
+  // resized by its edges, comes to the front when clicked, and leaves the page usable around it; Esc closes it
+  // only when pressed in it. owner: its table's key, for App's ⌘Z there.
+  windowKey: { type: String, default: '' },
+  owner: { type: String, default: '' },
 })
 const emit = defineEmits(['go', 'delete', 'close', 'customize', 'display'])
 
 const dialog = ref(null)
 const textBox = ref(null)
+/** A press on the header, not on its buttons: the window moves with the pointer. */
+function onBarDown(e) {
+  if (props.windowKey && !e.target.closest('button, a, input, select, textarea')) desk.grab(e, props.windowKey)
+}
 // The field being edited, the row it is on, and a text box's text.
 const editing = ref(null)
 let editRow = null
@@ -100,6 +111,17 @@ const image = computed(() => columns.value.find((c) => c.field === props.setting
 const imageText = computed(() => (props.tick, image.value ? props.api.text(props.row, image.value.field) : ''))
 // An image open full size over the popup (its address), or ''.
 const full = ref('')
+const desk = inject('desk', null)
+/** The window's size when it opens: as the popup's Size would draw it, wider with main content or a main image. */
+function windowSize() {
+  const k = { small: 1, medium: 1.2, large: 1.45 }[props.display.size] ?? 1
+  return { w: (main.value ? 1040 : image.value ? 880 : 600) * k, h: (main.value ? 720 : 640) * k }
+}
+watch(
+  () => props.windowKey,
+  (key) => key && desk?.open(key, windowSize()),
+  { immediate: true, flush: 'sync' }
+)
 
 // --- The main content as a server file -------------------------------------
 const mainIsFile = computed(() => main.value?.kind === 'serverpath')
@@ -393,6 +415,11 @@ function go(step) {
 
 function onKey(e) {
   if (e.defaultPrevented || props.depth) return
+  // A window: only the keys pressed in it, and Esc only when nothing in it took it.
+  if (props.windowKey) {
+    if (!dialog.value?.contains(e.target)) return
+    if (e.key === 'Escape' && !full.value && !escCloses(e)) return
+  }
   if (full.value) {
     if (e.key === 'Escape') {
       e.preventDefault()
@@ -438,6 +465,7 @@ onMounted(() => {
   dialog.value?.focus({ preventScroll: true })
 })
 onUnmounted(() => {
+  if (props.windowKey) desk?.close(props.windowKey)
   window.removeEventListener('keydown', onKey)
   window.removeEventListener('resize', resized)
   document.removeEventListener('pointerdown', customizeOutside)
@@ -448,19 +476,23 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="card-popup-backdrop" :class="{ stacked, 'in-stack': stacked || depth > 0 }" :inert="depth > 0" @mousedown.self="close">
+  <Teleport :to="windowKey ? desk.el.value : 'body'">
+    <div class="card-popup-backdrop" :class="{ stacked, 'in-stack': stacked || depth > 0, windowed: !!windowKey }" :inert="depth > 0" @mousedown.self="close">
       <div
         ref="dialog"
         class="card-popup"
-        :class="[`size-${display.size}`, { reader: !!main, 'with-image': !main && !!image }]"
-        :style="{ '--pz': display.zoom, transform: depth ? `translateY(${-36 * depth}px) scale(${1 - 0.06 * depth})` : '' }"
+        :class="[`size-${display.size}`, { reader: !!main, 'with-image': !main && !!image, window: !!windowKey, front: windowKey && desk.front(windowKey) }]"
+        :style="{ '--pz': display.zoom, transform: depth ? `translateY(${-36 * depth}px) scale(${1 - 0.06 * depth})` : '', ...(windowKey ? desk.style(windowKey) : {}) }"
         role="dialog"
-        aria-modal="true"
+        :aria-modal="windowKey ? undefined : 'true'"
         :aria-label="heading"
+        :data-owner="owner || undefined"
         tabindex="-1"
+        @pointerdown.capture="windowKey && desk.raise(windowKey)"
+        @focusin="windowKey && desk.raise(windowKey)"
       >
-        <header>
+        <WindowEdges v-if="windowKey" :win-key="windowKey" />
+        <header @pointerdown="onBarDown">
           <h2><template v-if="context"><span class="context">{{ context }}</span> · </template>{{ heading }}</h2>
           <span class="pos">{{ index >= 0 ? `${(index + 1).toLocaleString()} of ${rows.length.toLocaleString()}` : 'Not shown by the filters' }}</span>
           <button class="nav" :title="`Previous ${noun} (←)`" :aria-label="`Previous ${noun}`" :disabled="index <= 0" @click="go(-1)"><Icon name="chevron-left" /></button>
@@ -704,6 +736,8 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
 .card-popup-backdrop.in-stack { place-items: start center; padding-top: 72px; }
 /* A popup on another one: its lighter backdrop dims the ones under it, a little more per layer (they add up). */
 .card-popup-backdrop.stacked { background: color-mix(in srgb, var(--bg) 35%, transparent); }
+/* A window on a base's desktop: no backdrop, placed by the desk (inline left, top, width, height, z-index). */
+.card-popup-backdrop.windowed { display: contents; }
 .context { color: var(--muted-2); }
 .card-popup {
   display: flex;
@@ -724,6 +758,17 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
 .card-popup.size-medium.reader { width: min(1320px, 100%); height: min(960px, 100%); }
 /* Never smaller than medium, where 92% of the window is less than it. */
 .card-popup.size-large { width: min(max(92vw, 1320px), 100%); height: min(max(92vh, 960px), 100%); max-height: none; }
+/* A window on a base's desktop (windowKey): its box is the desk's, its header the title bar it is moved by. */
+.card-popup.window {
+  position: absolute;
+  max-width: none;
+  max-height: none;
+  border-color: var(--muted);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+.card-popup.window.front { border-color: var(--edge); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.24), 0 3px 8px rgba(0, 0, 0, 0.1); }
+.card-popup.window > header { cursor: move; touch-action: none; user-select: none; }
+.card-popup.window:not(.front) h2 { color: var(--muted-2); }
 /* Zoom: everything in the popup, not its frame (its size is the Size's). */
 .card-popup > :is(header, .content, footer) { zoom: var(--pz, 1); }
 /* Without main content, the main image in a sidebar of its own on the left; with it, on top of the fields. */

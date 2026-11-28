@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, inject } from 'vue'
 import { toYaml } from '../csvy.js'
 
 const props = defineProps({
@@ -69,8 +69,10 @@ watch(
 // ⌘F / ⌘⌥F open the panel even when the editor isn't focused, instead of the
 // browser's own find (which only sees the lines on screen). Inside the editor
 // its keymap handles them.
+// On a desktop, only the Text tab in the window the keys are in (App's keyScope).
+const keyScope = inject('keyScope', null)
 function onKeydown(e) {
-  if (showYaml.value) return
+  if (showYaml.value || (keyScope && !keyScope(e))) return
   if (!editor || !(e.metaKey || e.ctrlKey) || e.code !== 'KeyF') return
   if (e.target.closest?.('.cm-editor')) return
   e.preventDefault()

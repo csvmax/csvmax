@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, shallowRef, watch, nextTick, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
+import { ref, computed, shallowRef, watch, nextTick, onMounted, onUnmounted, defineAsyncComponent, provide, inject } from 'vue'
 import CsvTable from './components/CsvTable.vue'
 import ColumnsMenu from './components/ColumnsMenu.vue'
 import FilterMenu from './components/FilterMenu.vue'
@@ -34,6 +34,7 @@ import * as server from './server.js'
 import { setFavicon, clearFavicon, fileIcon } from './favicon.js'
 import { Icon } from './icons.js'
 import { shiftHeld } from './shift.js'
+import { followIndex } from './windows.js'
 
 // One file open, as the page URL names it (the root URL: the local file), or, in base mode, one table of the open
 // base (BaseApp.vue mounts one of these per table and shows the one picked): its server file, tableKey, which opens
@@ -59,12 +60,23 @@ const props = defineProps({
   baseTables: { type: Array, default: () => [] },
   // In an encrypted base: its file's save state ({ state, error }), which the status bar shows for this table.
   baseSave: { type: Object, default: null },
+  // A base shown as a desktop (BaseApp): this table in a window when active, without the page's header; its rows
+  // and SQL reports open in windows of their own (open-row). front: its window is the one on top.
+  desktop: Boolean,
+  front: Boolean,
 })
 // open-base (key, { create }): open that base (create: a new one, not on the server yet), after this file saved what
 // was waiting. In base mode: tab (the table's view, for the URL), moved (from, to: Rename / Move… or the Gone dialog
 // moved its file), state (saveState), edit-base (Edit details…), open-dialog (Open file) and disconnect; for the
 // base's stacked popups, close-layer (key), go-layer (key, row) and own-row (a row opened here: a new stack).
-const emit = defineEmits(['open-base', 'tab', 'moved', 'state', 'edit-base', 'open-dialog', 'disconnect', 'close-layer', 'go-layer', 'own-row'])
+// In desktop mode: open-row (row), a row opened here, for a window of its own.
+const emit = defineEmits(['open-base', 'tab', 'moved', 'state', 'edit-base', 'open-dialog', 'disconnect', 'close-layer', 'go-layer', 'own-row', 'open-row'])
+// The desktop's windows (BaseApp, windows.js), in base mode.
+const desk = inject('desk', null)
+// In desktop mode several tables show at once: a key the whole page listens for (⌘F in the Text tab, ⌘Z in the
+// Gallery) is this table's when it is pressed in its window, or with nothing focused while its window is on top.
+const appEl = ref(null)
+provide('keyScope', (e) => !props.desktop || !!appEl.value?.contains(e.target) || (e.target === document.body && props.front))
 const inBase = !!props.tableKey
 // A table of an encrypted base (BaseApp, sealed.js): kept in this tab's memory and saved inside the base's encrypted
 // file, never as a file of its own. Nothing of it may go to the server as it is (no Rename, Move, Delete or copies).
@@ -516,6 +528,19 @@ const inGallery = computed(() => tab.value === 'gallery')
 // content and main image, as a card is (Customize popup or cards), Gallery on or off. ← and → step through the
 // rows as the table shows them.
 const openRow = shallowRef(null)
+/** A row opened from the grid: in the row popup, or in a window of its own on a desktop. */
+function openOwnRow(row) {
+  if (props.desktop) emit('open-row', row)
+  else openRow.value = row
+}
+// Shown as a desktop again (the window was widened): the row popup open meanwhile becomes a window.
+watch(
+  () => props.desktop,
+  (on) => {
+    if (on && openRow.value) emit('open-row', openRow.value)
+    if (on) openRow.value = null
+  }
+)
 const shownRows = computed(() => (galleryTick.value, openRow.value && table.value ? table.value.gallery.rows() : []))
 function closeRow() {
   const row = openRow.value
@@ -542,8 +567,11 @@ const layerRows = computed(() => (galleryTick.value, props.layers.length && tabl
 const topRow = () => openRow.value ?? galleryView.value?.openRow() ?? null
 // ⌘Z and ⌘Y (or ⇧⌘Z) undo and redo while the popup has the keys, outside its text boxes, as in the table.
 function onRowUndoKey(e) {
-  // The top popup's table: a stacked one here, or this table's own with none on it.
-  const top = props.layers.some((l) => !l.depth) || (openRow.value && props.active && !props.stackDepth)
+  // The top popup's table: a stacked one here, or this table's own with none on it; on a desktop, the row window
+  // the keys are in.
+  const top = props.desktop
+    ? e.target.closest?.('.card-popup')?.dataset.owner === props.tableKey
+    : props.layers.some((l) => !l.depth) || (openRow.value && props.active && !props.stackDepth)
   if (!top || !(e.metaKey || e.ctrlKey) || e.altKey || e.defaultPrevented) return
   if (e.target.closest?.('input, textarea, select, [contenteditable], .tabulator')) return
   const k = e.key.toLowerCase()
@@ -943,8 +971,13 @@ function sqlColumns() {
 }
 
 function openReport(index) {
-  sqlReport.value = { index }
+  // On a desktop, one window for the table's reports: the report picked shows in it.
+  if (props.desktop) desk?.raise(reportKey)
+  sqlReport.value = { index, n: ++reportsOpened }
 }
+const reportKey = `q:${props.tableKey}`
+let reportsOpened = 0
+watch(sqlReport, (r) => r || desk?.close(reportKey))
 /** The popup's title or query changed: a new report is added with its first change. */
 function saveReport(report) {
   const r = sqlReport.value
@@ -957,6 +990,15 @@ function saveReport(report) {
 function moveReport(from, to) {
   const [r] = reports.value.splice(from, 1)
   reports.value.splice(to, 0, r)
+  followReport(from, to)
+}
+/** The report open in a window (a desktop's, beside the menu) stays the one it shows as the list changes. */
+function followReport(from, to = null) {
+  const r = sqlReport.value
+  if (!r || r.index === null) return
+  const i = followIndex(r.index, from, to)
+  if (i === null) sqlReport.value = null
+  else r.index = i
 }
 
 // The toolbar's Text size: the table's in the Table tab, the Gallery's in the Gallery tab.
@@ -1833,7 +1875,7 @@ onUnmounted(() => {
 // table, asking first when one is stored. Connected, a local table stored is offered for upload over either.
 applyText()
 if (pendingKey.value && server.connection.value) openUrlFile().then(() => !inBase && offerStored())
-else if (pendingKey.value) onMounted(() => connectButton.value.show({ centered: true }))
+else if (pendingKey.value) onMounted(() => connectButton.value?.show({ centered: true }))
 else if (server.connection.value) {
   showOpen()
   offerStored()
@@ -1864,6 +1906,8 @@ defineExpose({
   },
   sqlColumns: () => (serverKey.value ? sqlColumns() : []),
   topRow,
+  // Switching a desktop back to tabs closes every window, this table's SQL report's too.
+  closeReport: () => (sqlReport.value = null),
 })
 
 // --- Links (base mode) ---------------------------------------------------------
@@ -1886,13 +1930,14 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
 
 <template>
   <div
+    ref="appEl"
     class="app"
     @dragenter.prevent="onDragEnter"
     @dragover.prevent
     @dragleave="onDragLeave"
     @drop.prevent="onDrop"
   >
-    <header :inert="!!busy">
+    <header v-if="!desktop" :inert="!!busy">
       <!-- In base mode: the base's menu and its tables (BaseApp). -->
       <slot v-if="inBase" name="header" />
       <template v-else>
@@ -2024,7 +2069,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
                 :columns="sqlColumns"
                 @open="openReport"
                 @new="openReport(null)"
-                @delete="(i) => reports.splice(i, 1)"
+                @delete="(i) => (reports.splice(i, 1), followReport(i))"
                 @move="moveReport"
               />
             </div>
@@ -2195,7 +2240,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
           @rows="galleryTick++"
           @note="showGridNote"
           @filter="addCellFilters"
-          @open="(row) => (openRow = row)"
+          @open="openOwnRow"
           @open-link="openLink"
           @built="onBuilt"
         />
@@ -2230,6 +2275,8 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
             :context="tableName"
             :depth="l.depth"
             :stacked="l.stacked"
+            :window-key="desktop ? `r${l.key}` : ''"
+            :owner="tableKey"
             noun="row"
             @customize="setCard"
             @display="setPopupDisplay"
@@ -2250,8 +2297,10 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
           :display="popupDisplay"
           :context="inBase ? tableName : ''"
           :depth="stackDepth"
+          :windows="desktop"
           @customize="setCard"
           @display="setPopupDisplay"
+          @open-row="(row) => emit('open-row', row)"
         />
         <div v-if="!doc && serverKey" class="empty">
           <p class="lead"><span class="mono">{{ serverKey }}</span> is empty.</p>
@@ -2359,11 +2408,14 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
       <div class="spacer" />
       <span v-if="doc && tab === 'table'" class="hint">Double-click or Enter to edit · Right-click for rows and columns</span>
       <span v-else-if="doc && tab === 'gallery'" class="hint">Click a card to open it · {{ sort ? 'Clear the sort to drag cards' : 'Drag to reorder' }}</span>
-      <ServerConnect ref="connectButton" :inert="!!busy" @disconnect="disconnectServer" />
+      <!-- A desktop has one, at the bottom of the page (BaseApp). -->
+      <ServerConnect v-if="!desktop" ref="connectButton" :inert="!!busy" @disconnect="disconnectServer" />
     </footer>
 
     <SqlDialog
       v-if="sqlReport"
+      :key="`${desktop}:${sqlReport.n}`"
+      :window-key="desktop ? reportKey : ''"
       :source="sqlSource"
       :report="sqlReport.index === null ? null : reports[sqlReport.index]"
       :delimiter="dialect.delimiter || ','"
