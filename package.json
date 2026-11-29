@@ -48,6 +48,7 @@
     "acorn": "^8.19.0",
     "alasql": "4.10.0",
     "comark": "^0.8.1",
+    "entities": "^8.1.0",
     "jexl": "^2.3.0",
     "katex": "^0.18.10",
     "lucide-static": "^1.72.0",

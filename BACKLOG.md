@@ -157,6 +157,13 @@ Remove an item when it is fixed; add new ones as they come up.
   for a deleted file (its versions are kept, but only the API reaches them),
   nor in a base's tables. The preview leaves a CSVY's front matter out and
   shows the first 30 rows.
+- Public Markdown pages (`/p-md/`, `server/pages/`, Highland's renderer):
+  without Highland's page.js, so math, Mermaid diagrams and code colors show
+  as their source; no folder pages (a public folder's `/p/<id>/` is still a
+  404). Each page lists the bucket once to check its relative links. Measured
+  as warm wall time in `wrangler dev`: about 12 ms for a short note (local R2
+  reads included); Highland measured 0.5 ms of CPU for rendering ordinary
+  notes. The copy is the TypeScript with types stripped, copied by hand.
 - MCP `sql_query` (`server/sql/`, Highland's csvmax module as is): on Workers
   Free, 10 ms of CPU fits only small files, as on Highland (its BACKLOG has
   the CPU measurements: a typed CSVY file about 1,000 rows, a plain CSV about

@@ -30,6 +30,9 @@ export class Refused extends Error {
 export const MAX = 10 * 1024 * 1024
 // An encrypted base (*.base.enc) is one file holding a base and all its tables: up to 25 MB, as on Highland.
 export const MAX_ENC = 25 * 1024 * 1024
+// Public Markdown pages (servePage): the files they render, and the largest.
+const MARKDOWN = /\.(md|markdown)$/i
+const MAX_PAGE = 1024 * 1024
 // Thumbnails csvmax makes in the browser (320 px WebP, or JPEG where the browser can't write WebP) for these images.
 export const THUMBABLE = /\.(png|jpe?g|webp|avif|gif|bmp)$/i
 const MAX_THUMB = 128 * 1024
@@ -147,8 +150,8 @@ const CORS = {
  * null for none. binary false: text only (others are a 403, as Highland's binary module off). bases false: no ?bases.
  * cors: send CORS headers to any origin. identify(request): who a request without a known key is ({ key, access,
  * admin? }) or null, as Cloudflare Access's login (access.js). mcp: answer <api>/mcp as an MCP server (mcp.js), the
- * same keys; off where mcp could be a file of its own (npx csvmax's folder). Returns { handle(request, path), servePublic(request, path) }, path being
- * what follows the API's own (or /p/) prefix, as sent.
+ * same keys; off where mcp could be a file of its own (npx csvmax's folder). Returns { handle(request, path), servePublic(request, path),
+ * servePage(request, path) }, path being what follows the API's own (or /p/, /p-md/) prefix, as sent.
  */
 export function createApi({ store, tokens = new Map(), adminToken = '', space = 'files', publicBase = null, binary = true, bases = true, cors = false, identify = null, mcp = false }) {
   const corsed = (res) => {
@@ -220,7 +223,9 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
       if (!all[key]) await store.meta.put('public', (all = { ...all, [key]: randomHex(8) }))
     } else if (request.method !== 'GET') throw new Refused(405, 'Method not allowed')
     const url = linkOf(all, key, base)
-    return json(200, url ? { public: true, url } : { public: false })
+    // A Markdown file's page (servePage): the same link under /p-md/.
+    const page = url && MARKDOWN.test(key) && `${base}-md${url.slice(base.length)}`
+    return json(200, url ? { public: true, url, ...(page && { renderedUrl: page }) } : { public: false })
   }
   async function followLinks(from, to) {
     if (!store.meta) return
@@ -387,25 +392,31 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
     }
   }
 
+  // The key a public link's path (<id>/<path inside a public folder>) reaches, or a 404.
+  async function publicKey(request, path) {
+    if (request.method !== 'GET' && request.method !== 'HEAD') throw new Refused(405, 'Method not allowed')
+    if (!store.meta) throw new Refused(404, 'not found')
+    const [id, ...rest] = path.replace(/^\/+/, '').split('/')
+    const entry = Object.entries(await links()).find(([, v]) => v === id)
+    if (!entry) throw new Refused(404, 'not found')
+    let key = entry[0]
+    if (key.endsWith('/')) {
+      try {
+        key += rest.map(decodeURIComponent).join('/')
+      } catch {
+        throw new Refused(400, 'Not a file path')
+      }
+      await checked(key)
+    }
+    return key
+  }
+
   return {
     handle: (request, path) => answer(() => route(request, path)),
     /** GET /p/<id>/<rest>: a public file, without a token, in a sandbox (its own origin: a public SVG or HTML can't script this one). */
     servePublic: (request, path) =>
       answer(async () => {
-        if (request.method !== 'GET' && request.method !== 'HEAD') throw new Refused(405, 'Method not allowed')
-        if (!store.meta) throw new Refused(404, 'not found')
-        const [id, ...rest] = path.replace(/^\/+/, '').split('/')
-        const entry = Object.entries(await links()).find(([, v]) => v === id)
-        if (!entry) throw new Refused(404, 'not found')
-        let key = entry[0]
-        if (key.endsWith('/')) {
-          try {
-            key += rest.map(decodeURIComponent).join('/')
-          } catch {
-            throw new Refused(400, 'Not a file path')
-          }
-          await checked(key)
-        }
+        const key = await publicKey(request, path)
         const thumb = new URL(request.url).searchParams.has('thumb') && store.thumb && (await store.thumb(key))
         const file = thumb ? { body: thumb.body, type: thumb.type } : await store.get(key)
         if (!file) throw new Refused(404, 'not found')
@@ -414,6 +425,44 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
           'Access-Control-Allow-Origin': '*',
           'Content-Security-Policy': 'sandbox',
           'X-Content-Type-Options': 'nosniff',
+        })
+      }),
+    /**
+     * GET /p-md/<id>/<rest>: a public Markdown file (up to 1 MB) as a plain HTML page (pages/pages.js, Highland's
+     * renderer, loaded only here), through the same link as /p/. Its relative links and images point at what is public
+     * (linked, or in a public folder), and are text otherwise. Sandboxed, without scripts.
+     */
+    servePage: (request, path) =>
+      answer(async () => {
+        const key = await publicKey(request, path)
+        const file = MARKDOWN.test(key) && (await store.get(key))
+        if (!file) throw new Refused(404, 'not found')
+        const bytes = file.body instanceof Uint8Array ? file.body : new Uint8Array(await new Response(file.body).arrayBuffer())
+        if (bytes.length > MAX_PAGE || !isText(bytes)) throw new Refused(404, 'not found')
+        const all = await links()
+        let keys
+        const exists = async (p) => {
+          keys ??= (await store.list()).map((f) => f.key)
+          return keys.some((k) => (p.endsWith('/') ? k.startsWith(p) : k === p))
+        }
+        const urls = async (paths) => {
+          const out = new Map()
+          for (const p of paths) {
+            const url = linkOf(all, p, '/p')
+            if (url && (await exists(p))) out.set(p, url)
+          }
+          return out
+        }
+        const { renderMarkdown } = await import('./pages/pages.js')
+        const html = await renderMarkdown({ path: key, text: new TextDecoder().decode(bytes), uploaded: new Date(file.uploaded ?? Date.now()), source: linkOf(all, key, '/p'), urls })
+        return new Response(html, {
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'public, max-age=60',
+            'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src * data:; base-uri 'none'; form-action 'none'",
+            'X-Content-Type-Options': 'nosniff',
+            'Referrer-Policy': 'no-referrer',
+          },
         })
       }),
   }

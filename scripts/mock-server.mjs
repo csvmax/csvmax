@@ -16,7 +16,7 @@
 //                     Highland's list and the request
 // Thumbnails, as Highland's thumbnails module has them: a seed's .thumbs/<key> is <key>'s thumbnail, GET /<key>?thumb
 // sends it (404 when there is none) and GET / lists <key> with "thumb": true. A write, move or delete of <key> drops it.
-// Public links are served at /p/<id>/…, as on the Worker.
+// Public links are served at /p/<id>/… (a Markdown file's page at /p-md/<id>/…), as on the Worker.
 import { createServer } from 'node:http'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
@@ -70,7 +70,12 @@ createServer(async (req, res) => {
   const request = toRequest(req)
   const path = new URL(request.url).pathname
   // Public links are the test space's (the demo's key is read-only, so it makes none).
-  await send(res, path.startsWith('/p/') ? await spaces.test.servePublic(request, path.slice(3)) : await spaces[space].handle(request, path))
+  const answer = path.startsWith('/p/')
+    ? spaces.test.servePublic(request, path.slice(3))
+    : path.startsWith('/p-md/')
+      ? spaces.test.servePage(request, path.slice(5))
+      : spaces[space].handle(request, path)
+  await send(res, await answer)
 }).listen(port, () =>
   console.log(
     `mock file server on http://localhost:${port} (test-token, read-only-token, admin-token: test; demo-token: demo${options.cors ? '' : '; no CORS'}${options.binary ? '' : '; text only'}${options.bases ? '' : '; no ?bases'}; ${test.files.size} files in test, ${demo.files.size} in demo)`

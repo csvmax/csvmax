@@ -1684,7 +1684,10 @@ R2's free tiers cover personal use.
   bucket. Only this server has it: not `npx csvmax` or the mock.
 - **Everything else** csvmax asks of a server: `GET /?bases`, `?whoami`, and
   public links (**Store public URLs**) served at `/p/<id>/<name>` without a
-  key; thumbnails for S and M cards (made by csvmax in the browser, kept
+  key. A public Markdown file is also a plain page at `/p-md/<id>/<name>`
+  (Highland's renderer: serif, no scripts, so math, diagrams and code show as
+  written), whose relative links and images work only for what is public; the
+  file's `?public` answer gives it as `renderedUrl`. Thumbnails for S and M cards (made by csvmax in the browser, kept
   under `.csvmax/thumbs/`), and **Upload…** is csvmax's own uploader, with
   Optimize images.
 - The API is at `/api/`, and also answers other origins (CORS), so
@@ -1716,7 +1719,8 @@ and no key is asked for:
    self-hosted application for it in Zero Trust → Access → Applications). Cover
    every hostname the Worker answers on, or turn the others off.
 2. Allow the people who may sign in (a policy such as Emails: you@…), and add a
-   Bypass policy for the path `/p/*`, so public links open without a login.
+   Bypass policy for the paths `/p/*` and `/p-md/*`, so public links and
+   Markdown pages open without a login.
 3. In the Worker's Settings → Variables and Secrets, add `ACCESS_TEAM_DOMAIN`
    (`<team>.cloudflareaccess.com`) and `ACCESS_AUD` (the application's
    Application Audience tag, under its Overview), and optionally
@@ -1834,10 +1838,11 @@ SERVER-API.md               the file server API that Connect to your server and 
 server/
   api.js                    that API as one fetch-style handler over a store: files, ?bases, ?whoami, named keys (?keys), public links (/p/)
   mcp.js                    the API as an MCP server at <api>/mcp (the Worker's and the mock's): file tools and sql_query, the same keys
+  pages/                    Highland's public Markdown page renderer (Comark) for /p-md/<id>/…, without its scripts
   sql/                      Highland's csvmax module for sql_query: AlaSQL over CSV/CSVY files (noeval.js runs its generated code in Workers)
   access.js                 Cloudflare Access's login as a key: its JWT checked against the team's keys, emails to admin or read-only
   r2.js, folder.js, memory.js  its stores: an R2 bucket (Cloudflare, with file history), a folder (npx csvmax, .gitignore and hidden files kept out), memory (the mock)
-  worker.js                 the Cloudflare Worker: the app from dist (its headers, the server's <meta>), /api/ on R2, /p/ public links
+  worker.js                 the Cloudflare Worker: the app from dist (its headers, the server's <meta>), /api/ on R2, /p/ public links, /p-md/ Markdown pages
   node.js                   Node's http requests as Requests and Responses, for npx csvmax and the mock
 wrangler.jsonc              the Worker's config: assets, the R2 bucket; .dev.vars.example its secret (ADMIN_TOKEN)
 scripts/mock-server.mjs     a local file server for trying Connect to your server (not part of the build)
