@@ -30,7 +30,7 @@ export class Refused extends Error {
 export const MAX = 10 * 1024 * 1024
 // An encrypted base (*.base.enc) is one file holding a base and all its tables: up to 25 MB, as on Highland.
 export const MAX_ENC = 25 * 1024 * 1024
-// Public Markdown pages (servePage): the files they render, and the largest.
+// Public pages (servePage, folderPage): the Markdown files they render, and the largest.
 const MARKDOWN = /\.(md|markdown)$/i
 const MAX_PAGE = 1024 * 1024
 // Thumbnails csvmax makes in the browser (320 px WebP, or JPEG where the browser can't write WebP) for these images.
@@ -392,31 +392,124 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
     }
   }
 
-  // The key a public link's path (<id>/<path inside a public folder>) reaches, or a 404.
-  async function publicKey(request, path) {
+  // What a public link's path (<id>/<path inside a public folder>) reaches: { key, folder } (folder: { path, id }, the
+  // public folder it is in, or null for a file's own link), key ending in "/" for a folder in one. Else a 404.
+  async function publicTarget(request, path) {
     if (request.method !== 'GET' && request.method !== 'HEAD') throw new Refused(405, 'Method not allowed')
     if (!store.meta) throw new Refused(404, 'not found')
     const [id, ...rest] = path.replace(/^\/+/, '').split('/')
     const entry = Object.entries(await links()).find(([, v]) => v === id)
     if (!entry) throw new Refused(404, 'not found')
     let key = entry[0]
-    if (key.endsWith('/')) {
-      try {
-        key += rest.map(decodeURIComponent).join('/')
-      } catch {
-        throw new Refused(400, 'Not a file path')
-      }
-      await checked(key)
+    if (!key.endsWith('/')) return { key, folder: null }
+    try {
+      key += rest.map(decodeURIComponent).join('/')
+    } catch {
+      throw new Refused(400, 'Not a file path')
     }
-    return key
+    if (key.endsWith('/')) {
+      if (key.length > entry[0].length) await checked(key.slice(0, -1))
+    } else await checked(key)
+    return { key, folder: { path: entry[0], id } }
+  }
+
+  // A public text file for a page (pages/pages.js): { path, text, uploaded, source, urls }, or null when it's missing,
+  // not text or over MAX_PAGE. urls(paths) gives the public URL of each path that is public and there.
+  async function publicDoc(all, key, files) {
+    const file = await store.get(key)
+    if (!file) return null
+    const bytes = file.body instanceof Uint8Array ? file.body : new Uint8Array(await new Response(file.body).arrayBuffer())
+    if (bytes.length > MAX_PAGE || !isText(bytes)) return null
+    const keys = async () => (files ??= await store.list()).map((f) => f.key)
+    const urls = async (paths) => {
+      const out = new Map()
+      for (const p of paths) {
+        const url = linkOf(all, p, '/p')
+        if (url && (await keys()).some((k) => (p.endsWith('/') ? k.startsWith(p) : k === p))) out.set(p, url)
+      }
+      return out
+    }
+    return { path: key, text: new TextDecoder().decode(bytes), uploaded: new Date(file.uploaded ?? Date.now()), source: linkOf(all, key, '/p'), urls }
+  }
+
+  // Highland's folder page (its serveFolder): a folder inside a public folder, its folders then its files, sorted by
+  // ?sort=, with its index.md or README.md above, and every path under the public folder for the page's quick search.
+  async function folderPage(request, { key: target, folder }) {
+    const all = await links()
+    const files = (await store.list()).filter((f) => f.key.startsWith(folder.path))
+    const here = files.filter((f) => f.key.startsWith(target))
+    if (!here.length) throw new Refused(404, 'No such public folder')
+    const pages = await import('./pages/pages.js')
+    const sort = pages.parseSort(new URL(request.url).searchParams.get('sort'))
+    const keep = sort === pages.DEFAULT_SORT ? '' : `?sort=${sort}`
+    const folders = new Map()
+    const inHere = []
+    for (const file of here) {
+      const rest = file.key.slice(target.length)
+      const slash = rest.indexOf('/')
+      const uploaded = new Date(file.uploaded)
+      if (slash < 0) inHere.push({ ...file, uploaded })
+      else {
+        const name = rest.slice(0, slash)
+        const newest = folders.get(name)
+        if (!newest || uploaded > newest) folders.set(name, uploaded)
+      }
+    }
+    const index = ['index.md', 'README.md', 'readme.md'].map((n) => inHere.find((f) => f.key === target + n)).find(Boolean)
+    const inner = (path) => pages.encodePath(path.slice(folder.path.length))
+    const lastName = (path) => path.split('/').at(-2)
+    const segments = target.slice(folder.path.length).split('/').filter(Boolean)
+    const crumbs = [folder.path, ...segments.map((_, i) => folder.path + segments.slice(0, i + 1).join('/') + '/')].map((path) => ({
+      name: lastName(path),
+      href: `/p/${folder.id}/${inner(path)}${keep}`,
+    }))
+    return pages.renderFolder({
+      crumbs,
+      sort,
+      folders: pages.sortEntries([...folders].map(([name, changed]) => ({ name, changed, href: `/p/${folder.id}/${inner(target + name + '/')}${keep}` })), sort),
+      files: pages.sortEntries(
+        inHere.map((f) => ({ name: f.key.slice(target.length), changed: f.uploaded, href: `${MARKDOWN.test(f.key) ? '/p-md' : '/p'}/${folder.id}/${inner(f.key)}` })),
+        sort,
+      ),
+      search: { id: folder.id, paths: files.map((f) => f.key.slice(folder.path.length)) },
+      index: index ? ((await publicDoc(all, index.key, files)) ?? undefined) : undefined,
+    })
+  }
+
+  // Highland's pageHeaders: sandboxed with scripts but not allow-same-origin (an opaque origin, which can't read this
+  // origin's keys), scripts, styles and fonts only from /p-assets/ (pages/, with CORS headers from dist/_headers).
+  const pageHeaders = (request) => {
+    const assets = `${new URL(request.url).origin}/p-assets/`
+    return {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'public, max-age=60',
+      'Content-Security-Policy': [
+        'sandbox allow-scripts',
+        "default-src 'none'",
+        `script-src ${assets}`,
+        `style-src 'unsafe-inline' ${assets}`,
+        `font-src ${assets}`,
+        'img-src * data:',
+        "base-uri 'none'",
+        "form-action 'none'",
+      ].join('; '),
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+    }
   }
 
   return {
     handle: (request, path) => answer(() => route(request, path)),
     /** GET /p/<id>/<rest>: a public file, without a token, in a sandbox (its own origin: a public SVG or HTML can't script this one). */
+    /**
+     * GET /p/<id>/<rest>: a public file, without a token, in a sandbox (its own origin: a public SVG or HTML can't script
+     * this one). A public folder's /p/<id>/, and /p/<id>/<sub>/ in it, is its page (folderPage).
+     */
     servePublic: (request, path) =>
       answer(async () => {
-        const key = await publicKey(request, path)
+        const found = await publicTarget(request, path)
+        if (found.key.endsWith('/')) return new Response(await folderPage(request, found), { headers: pageHeaders(request) })
+        const { key } = found
         const thumb = new URL(request.url).searchParams.has('thumb') && store.thumb && (await store.thumb(key))
         const file = thumb ? { body: thumb.body, type: thumb.type } : await store.get(key)
         if (!file) throw new Refused(404, 'not found')
@@ -428,42 +521,17 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
         })
       }),
     /**
-     * GET /p-md/<id>/<rest>: a public Markdown file (up to 1 MB) as a plain HTML page (pages/pages.js, Highland's
-     * renderer, loaded only here), through the same link as /p/. Its relative links and images point at what is public
-     * (linked, or in a public folder), and are text otherwise. Sandboxed, without scripts.
+     * GET /p-md/<id>/<rest>: a public Markdown file (up to 1 MB) as a page (pages/pages.js, Highland's renderer, loaded
+     * only here), through the same link as /p/. Its relative links and images point at what is public (linked, or in a
+     * public folder), and are text otherwise. Math, diagrams and code are drawn by /p-assets/page.js.
      */
     servePage: (request, path) =>
       answer(async () => {
-        const key = await publicKey(request, path)
-        const file = MARKDOWN.test(key) && (await store.get(key))
-        if (!file) throw new Refused(404, 'not found')
-        const bytes = file.body instanceof Uint8Array ? file.body : new Uint8Array(await new Response(file.body).arrayBuffer())
-        if (bytes.length > MAX_PAGE || !isText(bytes)) throw new Refused(404, 'not found')
-        const all = await links()
-        let keys
-        const exists = async (p) => {
-          keys ??= (await store.list()).map((f) => f.key)
-          return keys.some((k) => (p.endsWith('/') ? k.startsWith(p) : k === p))
-        }
-        const urls = async (paths) => {
-          const out = new Map()
-          for (const p of paths) {
-            const url = linkOf(all, p, '/p')
-            if (url && (await exists(p))) out.set(p, url)
-          }
-          return out
-        }
+        const { key } = await publicTarget(request, path)
+        const doc = MARKDOWN.test(key) && (await publicDoc(await links(), key))
+        if (!doc) throw new Refused(404, 'not found')
         const { renderMarkdown } = await import('./pages/pages.js')
-        const html = await renderMarkdown({ path: key, text: new TextDecoder().decode(bytes), uploaded: new Date(file.uploaded ?? Date.now()), source: linkOf(all, key, '/p'), urls })
-        return new Response(html, {
-          headers: {
-            'Content-Type': 'text/html; charset=utf-8',
-            'Cache-Control': 'public, max-age=60',
-            'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src * data:; base-uri 'none'; form-action 'none'",
-            'X-Content-Type-Options': 'nosniff',
-            'Referrer-Policy': 'no-referrer',
-          },
-        })
+        return new Response(await renderMarkdown(doc), { headers: pageHeaders(request) })
       }),
   }
 }

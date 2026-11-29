@@ -7,8 +7,9 @@
   "assets": {
     "directory": "dist",
     "binding": "ASSETS",
-    // The Worker answers every path but the build's hashed files, so it can add the pages' headers.
-    "run_worker_first": ["/*", "!/app/assets/*"]
+    // The Worker answers every path but the build's hashed files, so it can add the pages' headers. /p-assets/ is the
+    // public pages' scripts (pages/), with their headers from dist/_headers.
+    "run_worker_first": ["/*", "!/app/assets/*", "!/p-assets/*"]
   },
   // Daily at 03:17 UTC: file history older than HISTORY_DAYS (default 30) is deleted.
   "triggers": { "crons": ["17 3 * * *"] },

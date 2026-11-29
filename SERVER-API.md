@@ -57,7 +57,9 @@ Any server with this API works; the URL is yours, csvmax never has one built in.
   (`?public`, a file or a folder with a trailing `/`) are served at
   `/p/<id>/<name>` (a folder's files at `/p/<id>/<path>`) without a key, in a
   CSP sandbox; a Markdown file's (`.md`, `.markdown`, up to 1 MB) is also an
-  HTML page at `/p-md/<id>/…`, its `?public` answer's `renderedUrl`. A link follows its file when it is moved and goes when it is
+  HTML page at `/p-md/<id>/…`, its `?public` answer's `renderedUrl`, and a
+  public folder's `/p/<id>/` (or `/p/<id>/<sub>/`) is a page listing it, as on
+  Highland. A link follows its file when it is moved and goes when it is
   deleted.
 - Only on this repository's Cloudflare server (whoami `modules.history`):
   `GET <url>/<key>?history` lists a file's kept versions, newest first,
@@ -103,7 +105,8 @@ public links as Highland does, and has two read-only keys: `read-only-token`
 for the same space and `demo-token` for a second space, `demo` (its files
 from `DEMO_SEED=<dir>`), whose writes get a 403; `admin-token` is the test
 space's admin key (`?keys`, Manage keys…). Public links are served at
-`/p/<id>/…` (Markdown pages at `/p-md/<id>/…`) as on the Worker. `LOG=1` prints each request
+`/p/<id>/…` (Markdown and folder pages too) as on the Worker; it doesn't serve
+`/p-assets/`, so its pages show math, diagrams and code as their source. `LOG=1` prints each request
 with its method and space, to see what writes. Thumbnails come from the seed
 too: `.thumbs/<key>` in a seed folder is `<key>`'s thumbnail, which `GET /`
 lists with `"thumb": true` and `?thumb` sends; `THUMB_FAIL=<regex>` lists

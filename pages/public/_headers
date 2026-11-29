@@ -1,0 +1,6 @@
+# Read by Workers static assets (not served), from dist/_headers only: the pages build copies it there. The public
+# pages (/p-md/…, public folders) run sandboxed in an opaque origin, so their module scripts, KaTeX's fonts and Shiki's
+# grammars are cross-origin requests with `Origin: null`.
+/p-assets/*
+  Access-Control-Allow-Origin: *
+  X-Content-Type-Options: nosniff

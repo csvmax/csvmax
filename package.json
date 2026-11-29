@@ -23,11 +23,11 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && rm -rf dist/p-assets && vite build --config pages/vite.config.js",
     "preview": "vite preview",
     "firebase-deploy": "vite build && firebase deploy --only hosting:app --project csv-max",
-    "cf:dev": "vite build && npx wrangler@4 dev --port 8788",
-    "cf:deploy": "vite build && npx wrangler@4 deploy",
+    "cf:dev": "npm run build && npx wrangler@4 dev --port 8788",
+    "cf:deploy": "npm run build && npx wrangler@4 deploy",
     "prepack": "mv README.md .repo-readme.md && cp npm/README.md README.md",
     "postpack": "mv .repo-readme.md README.md"
   },
