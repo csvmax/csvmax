@@ -358,6 +358,35 @@ Remove an item when it is fixed; add new ones as they come up.
   rows are under the middle of its own rows area (`reselect`): a menu or
   popover over that spot leaves the key to the page.
 
+## Grouping
+
+- Tabulator's GroupRows is used with three patches in CsvTable (`build`):
+  groups sorted after `generateGroups`, `updateGroupRows` rebuilt with one
+  array (Tabulator's concatenation was quadratic in the number of groups),
+  and `columnCalcs.hasBottomCalcs` asked only about columns with a summary. A
+  Tabulator upgrade needs them looked at again.
+- Collapsed groups are kept by their values' path: renaming a value (a chip
+  option, a cell edit) opens the group it moved to, and the old path is kept
+  in the view (`toggledGroups`) until Collapse all or Expand all, or the
+  grouping changes, clears them.
+- Row numbers count the rows shown, group by group; a collapsed group's rows
+  have no number until it is expanded.
+- An edit to a grouped column moves its row to its new group at once (as an
+  edit to a sorted column re-sorts), unlike filters, which edits don't re-run.
+- A group's + adds the row after the group's last row in the file; with a
+  sort on, it then shows where the sort puts it within the group (last until
+  its first edit, as + Add row's).
+- Grouping by a link or a Server path column groups by the cell's whole value
+  (all its links or paths); Lookup and Rollup columns by their text.
+- Summaries only show under the deepest groups: an outer
+  group's totals aren't shown (Tabulator's GroupRows puts calcs at the last
+  level only).
+- Dropping rows on a group whose level is a formula is refused as a whole,
+  even when another level could be written.
+- The Gallery doesn't group (cards in the groups' order, no headers) and
+  can't drag cards while grouped; Copy as SVG and Copy as Markdown take the
+  rows in the groups' order without headers.
+
 ## Filters
 
 - A "has" / "doesn't have" rule stays as it is when its column stops being a

@@ -3,6 +3,7 @@ import { ref, computed, shallowRef, watch, nextTick, onMounted, onUnmounted, def
 import CsvTable from './components/CsvTable.vue'
 import ColumnsMenu from './components/ColumnsMenu.vue'
 import FilterMenu from './components/FilterMenu.vue'
+import GroupMenu from './components/GroupMenu.vue'
 import DownloadMenu from './components/DownloadMenu.vue'
 import ReportsMenu from './components/ReportsMenu.vue'
 import TextPane from './components/TextPane.vue'
@@ -275,6 +276,15 @@ function validView(v) {
         str(v.columns?.sort?.title) && ['asc', 'desc'].includes(v.columns.sort.dir)
           ? { title: v.columns.sort.title, dir: v.columns.sort.dir }
           : null,
+      // Group by: [{ title, dir }] outermost first, up to three; whether groups start collapsed (Collapse all) and
+      // the groups that are the other way, each as its values from the outermost level in. Older views have none.
+      groups: list(v.columns?.groups)
+        .filter((g) => g && str(g.title) && ['asc', 'desc'].includes(g.dir))
+        .filter((g, i, all) => all.findIndex((x) => x.title === g.title) === i)
+        .slice(0, 3)
+        .map(({ title, dir }) => ({ title, dir })),
+      groupsClosed: v.columns?.groupsClosed === true,
+      toggled: list(v.columns?.toggled).filter((p) => Array.isArray(p) && p.length && p.every(str)),
     },
   }
 }
@@ -322,6 +332,8 @@ const headerHint = ref(savedView.headerHint ?? null)
 const counts = ref(null)
 // { title, dir } of the sorted column, or null in file order.
 const sort = ref(null)
+// The levels the rows are grouped by, [{ field, title, dir }] (CsvTable's group event).
+const groups = ref([])
 // [{ field, title, visible }] for the Hide columns list.
 const columns = ref([])
 // How many Text columns look typed (see CsvTable's type suggestions).
@@ -935,7 +947,7 @@ const settingsNote = computed(() =>
 // Teleport, in this order: the left side's menus first, rightmost first, then Row height (Card size) and Text
 // size, and come back when there is room again. The Gallery tab has fewer items, and shows "⋯ More" only for them.
 const OVERFLOW = {
-  table: ['review', 'reports', 'filter', 'columns', 'copy', 'download', 'rows', 'zoom'],
+  table: ['review', 'reports', 'group', 'filter', 'columns', 'copy', 'download', 'rows', 'zoom'],
   gallery: ['filter', 'customize', 'newcard', 'cards', 'zoom'],
 }
 const overflow = computed(() => OVERFLOW[inGallery.value ? 'gallery' : 'table'])
@@ -959,7 +971,7 @@ const barObserver = new ResizeObserver(() => fitBar())
 onMounted(() => barObserver.observe(bar.value))
 // What changes the toolbar items' widths besides the window's.
 watch(
-  () => [tab.value, !!doc.value, !!sort.value && sort.value.title, suggestionCount.value > 0, copied.value, rules.value.length, columns.value.filter((c) => !c.visible).length, server.connection.value, clearable.value],
+  () => [tab.value, !!doc.value, !!sort.value && sort.value.title, suggestionCount.value > 0, copied.value, rules.value.length, groups.value.map((g) => g.title).join(), columns.value.filter((c) => !c.visible).length, server.connection.value, clearable.value],
   () => nextTick(fitBar)
 )
 
@@ -2126,6 +2138,16 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
             />
           </div>
         </Teleport>
+        <Teleport v-if="!inGallery" defer :to="overflowTo" :disabled="!moved.has('group')">
+          <div class="tb" :class="{ 'in-menu': moved.has('group') }">
+            <GroupMenu
+              :columns="columns.filter((c) => table?.groupable(c.field))"
+              :groups="groups"
+              @set="(list) => table.setGroups(list)"
+              @all="(open) => table.setAllGroups(open)"
+            />
+          </div>
+        </Teleport>
         <template v-if="!inGallery">
           <Teleport defer :to="overflowTo" :disabled="!moved.has('reports')">
             <div class="tb" :class="{ 'in-menu': moved.has('reports') }">
@@ -2300,6 +2322,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
           @change="onTableChange"
           @count="counts = $event"
           @sort="sort = $event"
+          @group="groups = $event"
           @columns="columns = $event"
           @suggestions="suggestionCount = $event"
           @view="onView"

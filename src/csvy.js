@@ -35,6 +35,12 @@ export function toMeta({ filter = '', rules = [], columns: c = {}, reports = [],
     // column: the column's position, counting from 0.
     filters: rules.map(({ column, op, value, join }) => ({ column, op, value, join })),
     sort: c.sort ? { column: c.sort.title, direction: c.sort.dir } : null,
+    // Group by: up to three columns by name, outermost first, each with its groups' order (asc or desc).
+    groupBy: (c.groups ?? []).map(({ title, dir }) => ({ column: title, direction: dir })),
+    // Collapse all was used last: groups start collapsed. toggledGroups are the groups the other way (collapsed
+    // ones, or after Collapse all the expanded ones), each as its values from the outermost level in ('' for (Empty)).
+    allGroupsCollapsed: !!c.groupsClosed,
+    toggledGroups: c.toggled ?? [],
     hidden: c.hidden ?? [],
     frozen: c.frozen ?? null,
     widths: Object.fromEntries(c.widths ?? []),
@@ -105,6 +111,9 @@ export function fromMeta(m) {
         summaries: entries(m.summaries),
         dismissed: m.dismissedSuggestions,
         sort: isMap(m.sort) ? { title: m.sort.column, dir: m.sort.direction } : null,
+        groups: list(m.groupBy).map((g) => (isMap(g) ? { title: g.column, dir: g.direction } : null)),
+        groupsClosed: m.allGroupsCollapsed,
+        toggled: m.toggledGroups,
       },
     },
     settings: { header: m.header, delimiter: m.delimiter, zoom: m.zoom, galleryZoom: m.galleryZoom, popupSize: m.popupSize, popupZoom: m.popupZoom, rowHeight: m.rowHeight },

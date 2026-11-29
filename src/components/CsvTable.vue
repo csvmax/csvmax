@@ -34,6 +34,7 @@ import {
   FilterModule,
   FormatModule,
   FrozenColumnsModule,
+  GroupRowsModule,
   HistoryModule,
   InteractionModule,
   KeybindingsModule,
@@ -82,6 +83,7 @@ Tabulator.registerModule([
   FilterModule,
   FormatModule,
   FrozenColumnsModule,
+  GroupRowsModule,
   HistoryModule,
   InteractionModule,
   KeybindingsModule,
@@ -115,6 +117,8 @@ const CHIP_DEFAULTS = { type: 'chips', multi: false, open: true, options: [] }
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 // Rows past this are left out of Copy as SVG: a picture of more is too big to paste anywhere.
 const SVG_ROWS = 1000
+// Most columns the rows can be grouped by, one inside another.
+const GROUP_LEVELS = 3
 // Width the gutter's drag grip, checkbox and expand icon add to the row numbers, at 100% zoom.
 const GUTTER_CONTROLS = 46
 
@@ -143,7 +147,8 @@ const props = defineProps({
 // filter: Filter this value's rules for a cell, [{ field, op, value }], to add to the column filters.
 // open-link: (table, id, onTop) a link chip clicked, to open that row of the other table in a popup.
 // built: the grid is built (again), for the base's link hub.
-const emit = defineEmits(['change', 'count', 'sort', 'columns', 'view', 'suggestions', 'rows', 'renamed', 'open', 'note', 'filter', 'open-link', 'built'])
+// group: the levels the rows are grouped by now, [{ field, title, dir }] (none: []), for the Group panel.
+const emit = defineEmits(['change', 'count', 'sort', 'group', 'columns', 'view', 'suggestions', 'rows', 'renamed', 'open', 'note', 'filter', 'open-link', 'built'])
 
 const host = ref(null)
 let table = null
@@ -178,6 +183,12 @@ const dismissed = new Set()
 let frozenTo = null
 // { title, dir } of the sorted column, or null for file order. Kept the same way.
 let sortBy = null
+// Group by: [{ title, dir }], outermost level first, kept the same way. Whether groups start collapsed (Collapse
+// all), and the groups that are the other way, each as the JSON of its values' path ([outermost, …, its own]).
+// See Grouping.
+let groupBy = []
+let groupsClosed = false
+const toggled = new Set()
 // Fields in order as last reported, so a move can tell where its column came from.
 let order = []
 // Field → { options, colors } for chips columns (see shownOptions); worked out when first needed
@@ -284,6 +295,10 @@ function restore(view) {
   for (const [title, width] of view?.widths ?? []) widths.set(title, width)
   frozenTo = view?.frozen ?? null
   sortBy = view?.sort ?? null
+  groupBy = (view?.groups ?? []).slice(0, GROUP_LEVELS)
+  groupsClosed = view?.groupsClosed === true
+  toggled.clear()
+  for (const path of view?.toggled ?? []) toggled.add(JSON.stringify(path))
 }
 restore(props.saved)
 
@@ -1419,6 +1434,7 @@ function relabel(deleted = []) {
 function retitle(from, to) {
   if (frozenTo === from) frozenTo = to
   if (sortBy?.title === from) sortBy = { ...sortBy, title: to }
+  groupBy = groupBy.map((g) => (g.title === from ? { ...g, title: to } : g))
   if (hidden.delete(from)) hidden.add(to)
   if (dismissed.delete(from)) dismissed.add(to)
   // In place, so the view keeps its order.
@@ -1466,6 +1482,7 @@ function renameByPosition(from, to) {
   const rename = (name) => (renames.has(name) ? renames.get(name) : name)
   if (frozenTo !== null) frozenTo = rename(frozenTo)
   if (sortBy) sortBy = { ...sortBy, title: rename(sortBy.title) }
+  groupBy = groupBy.map((g) => ({ ...g, title: rename(g.title) }))
   for (const def of formulaDefs) if (def.after !== null) def.after = rename(def.after)
   const changed = new Map([...renames].filter(([a, b]) => a !== b))
   if (formulaDefs.length && changed.size) {
@@ -1490,6 +1507,10 @@ function renameColumn(field, name) {
   retitle(was, name)
   titles.set(field, name)
   retitleHeader(field)
+  if (groupedBy(field)) {
+    grouping = grouping.map((g) => (g.field === field ? { ...g, title: name } : g))
+    applyGrouping()
+  }
   // A column the user sized keeps its width.
   if (!col._column.widthFixed) refit(col)
   table.columnManager.rerenderColumns(true)
@@ -1767,7 +1788,7 @@ function recompute(some = null) {
   }
   // Wrapped rows may have grown or shrunk.
   if (changed && props.lines > 1) table.rowManager.normalizeHeight(true)
-  if (changed && table.getSorters().some((s) => isFormula(s.field))) resortSoon()
+  if (changed && (table.getSorters().some((s) => isFormula(s.field)) || grouping.some((g) => isFormula(g.field)))) resortSoon()
   // Quiet writes don't reach the summaries by themselves.
   table.recalc()
 }
@@ -2138,6 +2159,7 @@ function columnList() {
 }
 
 function emitColumns() {
+  if (table && ready) dropGoneLevels()
   touch()
   suggestLater()
   order = table && ready ? fieldsInOrder() : []
@@ -2155,6 +2177,9 @@ function emitView() {
     frozen: frozenTo,
     summaries: [...summaries],
     sort: sortBy,
+    groups: groupBy,
+    groupsClosed,
+    toggled: [...toggled].map((key) => JSON.parse(key)),
     dismissed: [...dismissed],
   })
 }
@@ -2599,6 +2624,8 @@ function typeChanged(field) {
   if (props.rules.some((r) => r.field === field)) applyFilter()
   const sorters = table.getSorters()
   if (sorters.some((s) => s.field === field)) table.setSort(sorters.map((s) => ({ column: s.field, dir: s.dir })))
+  // A group's value shows as the column's cells do, and a multi-select column groups by its chips.
+  if (groupedBy(field)) regroup()
   // Its summary reads the values anew, and may not apply any more.
   table.recalc()
   emitView()
@@ -2620,7 +2647,7 @@ function writeCells(field, changes, key) {
   }
   if (props.lines > 1) table.rowManager.normalizeHeight(true)
   table.recalc()
-  if (table.getSorters().some((s) => s.field === field)) resortSoon()
+  if (ordersBy(field)) resortSoon()
   suggestLater()
   recheckAuto()
 }
@@ -2915,6 +2942,8 @@ function setSummary(field, fn) {
   else summaries.delete(title)
   setCalc(col._column)
   table.recalc()
+  // Grouped, each group's summary row comes and goes with the groups' rows.
+  regroup()
   // Room for the result, as for the cells; a column the user sized keeps its width.
   if (!col._column.widthFixed) refit(col)
   emitView()
@@ -3408,7 +3437,7 @@ function headerMenu(e, col) {
  * else the selected ones if it landed inside the selection.
  */
 function targetRows(row) {
-  if (checked.has(row._getSelf())) return table.getRows('active').filter((r) => checked.has(r._getSelf()))
+  if (checked.has(row._getSelf())) return viewRows().filter((r) => checked.has(r)).map((r) => r.getComponent())
   const selected = table.getRanges().flatMap((r) => r.getRows())
   return selected.includes(row) ? [...new Set(selected)] : [row]
 }
@@ -3459,7 +3488,8 @@ const blankRow = () => blankRows()[0]
 
 /** Sorted, the row opens in the row popup to fill in: its first edit in the grid would sort it away. A filter doesn't hide it (it isn't pinned, and edits don't re-run filters). */
 async function insertRow(row, above) {
-  const added = await table.addRow(blankRow(), above, row)
+  // Grouped, with its neighbor's group values: it stays next to it.
+  const added = await table.addRow({ ...blankRow(), ...groupValuesOf(row._getSelf()) }, above, row)
   if (sorted) emit('open', added._getSelf())
 }
 
@@ -3545,7 +3575,7 @@ function checkedToCopy() {
   if (!checked.size || !ready) return null
   const active = table.modules.selectRange?.getActiveCell()
   if (active && !checked.has(active.row)) return null
-  const rows = table.rowManager.getRows('active').filter((r) => checked.has(r))
+  const rows = viewRows().filter((r) => checked.has(r))
   return rows.length ? rows : null
 }
 
@@ -3933,11 +3963,11 @@ let pinned = null
 let pinnedFirst = false
 
 /** An empty row first or last in the file (one ⌘Z), shown first or last whatever the filters and sort until its first edit. */
-async function addBlank(top = false) {
-  const data = blankRow()
+async function addBlank(top = false, values = null, after = null) {
+  const data = { ...blankRow(), ...values }
   pinned = data
   pinnedFirst = top
-  const row = await table.addRow(data, top)
+  const row = await table.addRow(data, top, after?.getComponent())
   // Sorted: sort again, so it goes where it is pinned.
   if (sorted) table.setSort(table.getSorters().map((s) => ({ column: s.field, dir: s.dir })))
   return row
@@ -3951,9 +3981,17 @@ async function addBlank(top = false) {
 async function addRow(top = false) {
   if (!table || !ready) return
   const row = await addBlank(top)
+  // Grouped, it lands in the (Empty) groups: filling in a grouped column there would send it to another group.
+  if (grouping.length) return emit('open', row._getSelf())
+  await editAdded(row, top)
+}
+
+/** An added row's first visible cell edited in the grid (a grouped column's last); sorted or filtered, the row popup instead. */
+async function editAdded(row, top) {
   // A rule still waiting for its value (Name contains, empty) filters nothing, so it doesn't count.
   if (sorted || props.filter.trim() || props.rules.some(isActive)) return emit('open', row._getSelf())
-  const field = row.getCells().map((c) => c.getField()).find((f) => writable(f) && table.getColumn(f).isVisible())
+  const fields = row.getCells().map((c) => c.getField()).filter((f) => writable(f) && table.getColumn(f).isVisible())
+  const field = fields.find((f) => !groupedBy(f)) ?? fields[0]
   if (!field) return (pinned = null)
   await table.scrollToRow(row, top ? 'top' : 'bottom', false)
   // Looked up now: a wider row number column rebuilds the rows' cells as the row comes in.
@@ -4144,7 +4182,7 @@ function syncChecked(shown = table?.rowManager.getRows('active')) {
 function toggleRow(row, extend) {
   let rows = [row]
   if (extend && lastChecked && lastChecked !== row) {
-    const order = table.rowManager.getRows('active')
+    const order = viewRows()
     const a = order.indexOf(lastChecked)
     const b = order.indexOf(row)
     if (a > -1 && b > -1) rows = order.slice(Math.min(a, b), Math.max(a, b) + 1)
@@ -4203,8 +4241,9 @@ function onGutterClick(e) {
  * handling (mouse, pen and touch alike) and the edge scrolling.
  */
 function startDrag(e, row) {
-  if (!row || sorted || drag) return
-  const order = table.rowManager.getRows('active')
+  // Grouped, a drop gives rows another group's values, sorted or not.
+  if (!row || (sorted && !grouping.length) || drag) return
+  const order = viewRows()
   const rows = checked.has(row) ? order.filter((r) => checked.has(r)) : [row]
   const d = { row, rows, order, shown: new Set(order), startY: e.clientY, y: e.clientY, active: false, target: null }
   drag = d
@@ -4219,7 +4258,8 @@ function startDrag(e, row) {
     end: () => {
       endDrag()
       if (!d.target) return
-      moveRows(d.rows, d.order, d.target)
+      if (grouping.length) dropInGroup(d.rows, d.order, d.target)
+      else moveRows(d.rows, d.order, d.target)
       // So ⌘Z reaches the table.
       table.rowManager.element.focus({ preventScroll: true })
     },
@@ -4266,10 +4306,29 @@ function trackDrag() {
   const y = Math.min(Math.max(d.y, box.top + 1), box.bottom - 1)
   const hit = document.elementFromPoint(box.left + 4, y)?.closest('.tabulator-row')
   let row = hit && holder.contains(hit) ? rowOfElement.get(hit) : null
+  // Over a group's summary row: the end of that group (its last row, or its header when it is collapsed).
+  let over = hit
+  if (!row && hit?.classList.contains('tabulator-calcs') && holder.contains(hit)) {
+    const shown = table.rowManager.getDisplayRows()
+    const above = shown.slice(0, shown.findIndex((r) => r.element === hit)).findLast((r) => r.type !== 'calc')
+    if (above?.type === 'row') row = above
+    else if (above?.type === 'group') over = above.element
+  }
+  // Over a group's header: into that group, its levels down to it (the rows' places in the file stay).
+  const group = over && !row && holder.contains(over) ? groupOfElement.get(over) : null
+  if (group) {
+    d.target = { group }
+    const rect = hit.getBoundingClientRect()
+    d.line.style.display = ''
+    d.line.style.top = `${rect.bottom - 1}px`
+    d.line.style.left = `${box.left}px`
+    d.line.style.width = `${Math.min(hit.offsetWidth, holder.clientWidth)}px`
+    return
+  }
   let after
   if (row && d.shown.has(row)) {
     const rect = hit.getBoundingClientRect()
-    after = y > rect.top + rect.height / 2
+    after = hit !== row.getElement() || y > rect.top + rect.height / 2
   } else {
     // Below the last row.
     row = d.order.at(-1)
@@ -4302,17 +4361,23 @@ function endDrag() {
  * Put rows (in shown order) above or below the target row. They go next to a
  * row that isn't moving, so rows a filter hides keep their places.
  */
-function moveRows(rows, order, { row, after }) {
+function moveRows(rows, order, target) {
+  const next = movedOrder(rows, order, target)
+  if (next) reorder(next, true)
+}
+
+/** The file's rows with rows moved above or below the target row, as moveRows does; null when nothing moves. */
+function movedOrder(rows, order, { row, after }) {
   const moving = new Set(rows)
   const rest = order.filter((r) => !moving.has(r))
-  if (!rest.length) return
+  if (!rest.length) return null
   const dropAt = order.indexOf(row) + (after ? 1 : 0)
   const at = order.slice(0, dropAt).filter((r) => !moving.has(r)).length
   const shown = [...rest.slice(0, at), ...rows, ...rest.slice(at)]
-  if (shown.every((r, i) => r === order[i])) return
+  if (shown.every((r, i) => r === order[i])) return null
   const all = table.rowManager.rows.filter((r) => !moving.has(r))
   const i = at > 0 ? all.indexOf(rest[at - 1]) + 1 : all.indexOf(rest[0])
-  reorder([...all.slice(0, i), ...rows, ...all.slice(i)], true)
+  return [...all.slice(0, i), ...rows, ...all.slice(i)]
 }
 
 /**
@@ -4767,8 +4832,8 @@ const galleryApi = {
           fixed: isFixed(field),
         }))
       : [],
-  /** The rows the filters pass, in the order shown (sorted, else file order). */
-  rows: () => (table && ready ? table.rowManager.getRows('active').slice() : []),
+  /** The rows the filters pass, in the order shown (sorted, else file order; grouped, group by group). */
+  rows: () => (table && ready ? viewRows().slice() : []),
   undo: () => table?.undo(),
   redo: () => table?.redo(),
   /** A change to how the gallery and popup show (App's setCard) as one step in the history: undo() and redo() replay it. */
@@ -4788,8 +4853,8 @@ const galleryApi = {
     table.rowManager.scrollToRow(row, 'nearest', false).catch(() => {})
     table.rowManager.element.focus({ preventScroll: true })
   },
-  /** Whether the shown rows are sorted: cards can't be dragged then. */
-  sorted: () => sorted,
+  /** Whether the shown rows are sorted or grouped: cards can't be dragged then (their order is the sort's or the groups'). */
+  sorted: () => sorted || grouping.length > 0,
   /**
    * A cell as the grid shows it: chips, typed text, rendered Markdown, a link, a formula's result, in a
    * .card-value box marked .cell-invalid with the reason as its title. lines is the room it has. In a popup
@@ -4840,8 +4905,8 @@ const galleryApi = {
   },
   /** Move a row before or after another shown one, as a row drag does; hidden rows keep their places. */
   move(row, target) {
-    if (!table || sorted) return
-    moveRows([row], table.rowManager.getRows('active'), target)
+    if (!table || sorted || grouping.length) return
+    moveRows([row], viewRows(), target)
   },
   /** Delete a card's row: one ⌘Z puts it back in its place. */
   delete(row) {
@@ -4863,6 +4928,283 @@ const galleryApi = {
   },
 }
 
+// --- Grouping ------------------------------------------------------------
+//
+// Group by up to GROUP_LEVELS columns, one inside another, with Tabulator's GroupRows: a group per distinct cell
+// text (trimmed; a multi-select chips cell by its exact combination of chips, "A, B", as Airtable does), empty
+// cells in an "(Empty)" group, always last. Groups are sorted by their values the way the column sorts, A→Z or
+// Z→A per level; rows inside keep the table's sort (or file order), and the filters apply before grouping. A
+// header shows the column's name, the value as its cells show it and the row count, and (when every level can be
+// written) a + that adds a row with the group's values. A click on a header collapses or expands it; the view
+// keeps the default (groupsClosed: Collapse all) and the groups that are the other way (toggled). Summaries show
+// under each group too. Dragging rows into another group writes its values into them (one step), refused for a
+// level that can't be written (a formula, lookup or rollup, an auto-number, a link).
+
+// The levels as fields now: [{ field, title, dir }].
+let grouping = []
+// A group header's element → its group (Tabulator's), for clicks and drops on it.
+let groupOfElement = new WeakMap()
+
+const groupedBy = (field) => grouping.some((g) => g.field === field)
+/** Whether a change to a column's cells can move rows: it is sorted or grouped by. */
+const ordersBy = (field) => groupedBy(field) || (!!table && table.getSorters().some((s) => s.field === field))
+
+/** The group a row's cell puts it in: its text trimmed, a multi-select chips cell's chips as they show, '' for empty. */
+function groupKey(field, data) {
+  const text = String(data[field] ?? '')
+  if (!text.trim()) return ''
+  if (multiChips(field)) return joinParts(chipParts(text, true))
+  if (isLink(field)) return joinLinks(linkValues(text))
+  return text.trim()
+}
+
+/** Why rows can't be given a value of this column by moving them into its group, or ''. */
+function fixedWhy(field) {
+  if (isFormula(field)) return `${titles.get(field)} is worked out`
+  if (isAuto(field)) return `${titles.get(field)} is numbered by csvmax`
+  if (isLink(field)) return `${titles.get(field)} is a link: pick its rows in the cell`
+  return ''
+}
+
+const firstRowOf = (group) => (group.groupList.length ? firstRowOf(group.groupList[0]) : group.rows[0])
+
+/** A level's groups in its order, (Empty) last whichever way; then the levels inside each. */
+function sortGroups(list, level) {
+  const g = grouping[level]
+  if (!g) return
+  const sign = g.dir === 'desc' ? -1 : 1
+  const type = typeOf(g.field)
+  const formula = isFormula(g.field) && formulaLib
+  const value = (group) => results.get(firstRowOf(group)?.data)?.[g.field] ?? null
+  // A chips column's groups in its options' order (a combination by its chips' places, one by one), as Airtable's
+  // single and multiple selects; values that aren't options after them, A→Z.
+  const place = isChips(g.field) ? new Map(shownOptions(table, g.field).options.map((o, i) => [chipKey(o.name), i])) : null
+  const places = (key) => chipParts(key, multiChips(g.field)).map((v) => place.get(chipKey(v)) ?? Infinity)
+  const byPlace = (a, b) => {
+    const x = places(a.key)
+    const y = places(b.key)
+    for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i] === Infinity ? 1 : y[i] === Infinity ? -1 : x[i] - y[i]
+    return x.length - y.length || collator.compare(a.key, b.key)
+  }
+  const compare = (a, b) =>
+    formula ? formulaLib.compare(value(a), value(b), 'asc')
+    : place ? byPlace(a, b)
+    : type ? types.compare(a.key, b.key, type)
+    : collator.compare(a.key, b.key)
+  list.sort((a, b) => (a.key === '') - (b.key === '') || sign * compare(a, b))
+  for (const x of list) if (x.groupList.length) sortGroups(x.groupList, level + 1)
+}
+
+/** A group header: the column's name, the value as its cells show it (or "(Empty)"), the count and a +. Built as text. */
+const groupHeader = (level) => (value, count, data, component) => {
+  const group = component._getSelf()
+  groupOfElement.set(group.element, group)
+  // Tabulator's own look for group rows (red spans, a gray band) is dropped for the app's (table.css .csv-group).
+  group.element.classList.replace('tabulator-group', 'csv-group')
+  const { field, title } = grouping[level] ?? {}
+  const head = document.createElement('span')
+  head.className = 'group-head'
+  const name = document.createElement('span')
+  name.className = 'group-name'
+  name.textContent = title ?? ''
+  const shown = document.createElement('span')
+  shown.className = 'group-value'
+  if (value === '' || field === undefined) {
+    shown.classList.add('group-empty')
+    shown.textContent = '(Empty)'
+  } else {
+    const text = shownCell(field, value)
+    const node = valueNode(table, field, text, 1)
+    if (node) shown.append(node)
+    else shown.textContent = text
+  }
+  const n = document.createElement('span')
+  n.className = 'group-count'
+  n.textContent = `${count.toLocaleString()} ${count === 1 ? 'row' : 'rows'}`
+  head.append(name, shown, n)
+  if (grouping.every((g) => !fixedWhy(g.field))) {
+    const add = document.createElement('button')
+    add.type = 'button'
+    add.className = 'group-add'
+    add.title = 'Add a row to this group'
+    add.setAttribute('aria-label', 'Add a row to this group')
+    add.innerHTML = icon('plus')
+    head.append(add)
+  }
+  return head
+}
+
+/** Whether a group shows its rows: the default, unless it was toggled the other way. */
+const groupOpen = (value, count, data, component) => toggled.has(JSON.stringify(component._getSelf().getPath())) === groupsClosed
+
+/** The rows the filters pass, in the order the view shows them: group by group when grouped (collapsed ones too). */
+function viewRows() {
+  if (!grouping.length || !table.options.groupBy) return table.rowManager.getRows('active')
+  const out = []
+  const walk = (list) => {
+    for (const g of list) {
+      if (g.groupList.length) walk(g.groupList)
+      else for (const r of g.rows) out.push(r)
+    }
+  }
+  walk(table.modules.groupRows.groupList)
+  return out
+}
+
+/** Run a change to which rows show (grouping, collapsing), keeping the selected cell on its row if it still shows. */
+function keepingRows(change) {
+  const ranges = table.modules.selectRange
+  const active = ready ? ranges?.getActiveCell() : null
+  change()
+  if (!active) return
+  if (table.rowManager.getDisplayRows().includes(active.row)) ranges.resetRanges().setBounds(active, undefined, true)
+  else selectNothing(ranges)
+}
+
+/** Group by grouping as it is now (or not at all), and tell App. */
+function applyGrouping() {
+  if (!table || !ready) return
+  const o = table.options
+  o.groupHeader = grouping.map((_, i) => groupHeader(i))
+  o.groupStartOpen = grouping.map(() => groupOpen)
+  keepingRows(() => table.setGroupBy(grouping.length ? grouping.map((g) => (data) => groupKey(g.field, data)) : false))
+  host.value.classList.toggle('grouped', grouping.length > 0)
+  host.value.classList.toggle('rows-movable', !sorted || grouping.length > 0)
+  emit('group', grouping.map(({ field, title, dir }) => ({ field, title, dir })))
+}
+
+/** Group again from the rows as they are: a grouped column's cells changed, or what a header shows. */
+function regroup() {
+  if (!table || !ready || !grouping.length) return
+  keepingRows(() => table.modules.groupRows.refreshData(true))
+}
+
+/** The levels from the Group panel, [{ field, dir }]: another column, order or set of them starts every group open. */
+function setGroups(list) {
+  if (!table || !ready) return
+  const next = list
+    .filter((g) => titles.has(g.field) && !isButton(g.field))
+    .slice(0, GROUP_LEVELS)
+    .map((g) => ({ field: g.field, title: titles.get(g.field), dir: g.dir === 'desc' ? 'desc' : 'asc' }))
+  if (next.map((g) => g.field).join() !== grouping.map((g) => g.field).join()) {
+    groupsClosed = false
+    toggled.clear()
+  }
+  grouping = next
+  groupBy = grouping.map(({ title, dir }) => ({ title, dir }))
+  applyGrouping()
+  emitView()
+}
+
+/** The view's levels as fields of this build, once it is built; ones whose column is gone are left out. */
+function restoreGrouping() {
+  const byTitle = new Map(fieldsInOrder().map((f) => [titles.get(f), f]))
+  grouping = groupBy.filter((g) => byTitle.has(g.title) && !isButton(byTitle.get(g.title))).map((g) => ({ field: byTitle.get(g.title), title: g.title, dir: g.dir === 'desc' ? 'desc' : 'asc' }))
+  if (grouping.length) applyGrouping()
+  else emit('group', [])
+}
+
+/** A column grouped by is gone (deleted, an add undone) or became a Button column: its level goes with it. */
+function dropGoneLevels() {
+  if (grouping.some((g) => !titles.has(g.field) || isButton(g.field))) setGroups(grouping)
+}
+
+/** Collapse or expand a group from its header. */
+function toggleGroup(group) {
+  keepingRows(() => group.toggleVisibility())
+  const key = JSON.stringify(group.getPath())
+  if (group.visible === groupsClosed) toggled.add(key)
+  else toggled.delete(key)
+  emitView()
+}
+
+/** Collapse all or Expand all, at every level. */
+function setAllGroups(open) {
+  if (!table || !ready || !grouping.length) return
+  groupsClosed = !open
+  toggled.clear()
+  const walk = (list) => {
+    for (const g of list) {
+      g.visible = open
+      walk(g.groupList)
+    }
+  }
+  walk(table.modules.groupRows.groupList)
+  regroup()
+  emitView()
+}
+
+/** A click on a group header: its + adds a row to it, anywhere else collapses or expands it. */
+function onGroupClick(e) {
+  const el = e.target.closest?.('.csv-group')
+  const group = el && host.value.contains(el) ? groupOfElement.get(el) : null
+  if (!group) return
+  e.stopPropagation()
+  if (e.target.closest('.group-add')) addToGroup(group)
+  else toggleGroup(group)
+}
+
+/** A group's values by field, [field, value] for each level down to it. */
+const levelValues = (group) => group.getPath().map((value, i) => [grouping[i].field, value])
+
+/** The values to give a row inserted next to row so it stays in row's group (the levels that can be written). */
+function groupValuesOf(row) {
+  const group = grouping.length ? row.modules.group : null
+  return group ? Object.fromEntries(levelValues(group).filter(([f]) => writable(f))) : null
+}
+
+/** A group's +: a row with its values (after its last row in the file), its parents opened, edited as + Add row does. */
+async function addToGroup(group) {
+  if (!table || !ready) return
+  for (let g = group; g; g = g.parent || null) {
+    if (g.visible === true) continue
+    g.visible = true
+    const key = JSON.stringify(g.getPath())
+    if (groupsClosed) toggled.add(key)
+    else toggled.delete(key)
+  }
+  emitView()
+  const rows = group.getRows(false, true)
+  const row = await addBlank(false, Object.fromEntries(levelValues(group)), rows.at(-1) ?? null)
+  await editAdded(row, false)
+}
+
+/**
+ * Rows dropped into another group (on one of its rows, or its header): its values go into their cells, and unless
+ * sorted they move there in the file as a drag in an ungrouped table does, all as one step. Refused, with a note,
+ * when a level that differs can't be written.
+ */
+function dropInGroup(rows, order, target) {
+  const group = target.group ?? target.row?.modules.group
+  if (!group) return
+  const writes = []
+  for (const [field, value] of levelValues(group)) {
+    for (const row of rows) if (groupKey(field, row.data) !== value) writes.push({ row, field, text: value })
+  }
+  const fixed = writes.find((w) => fixedWhy(w.field))
+  if (fixed) return emit('note', `Can’t move ${rows.length > 1 ? 'these rows' : 'this row'} there: ${fixedWhy(fixed.field)}`)
+  const was = new Map(table.rowManager.rows.map((r, i) => [r, i]))
+  const next = !sorted && target.row ? movedOrder(rows, order, target) : null
+  const changes = writeRows(writes)
+  if (next) reorder(next)
+  if (!changes.length && !next) return
+  table.modules.history.action('groupMove', rows[0], { changes, from: next ? next.map((r) => was.get(r)) : null })
+  regroup()
+  const n = changes.length
+  if (n) emit('note', `Moved ${n === 1 ? 'a row' : `${n.toLocaleString()} rows`} to ${group.getPath().map((v) => v || '(Empty)').join(' › ')}`)
+}
+
+HistoryModule.undoers.groupMove = function (action) {
+  for (const c of action.data.changes) c.row.updateData(c.from)
+  if (action.data.from) HistoryModule.undoers.rowOrder.call(this, action)
+  regroup()
+}
+HistoryModule.redoers.groupMove = function (action) {
+  if (action.data.from) HistoryModule.redoers.rowOrder.call(this, action)
+  for (const c of action.data.changes) c.row.updateData(c.to)
+  regroup()
+}
+
 // --- Table ---------------------------------------------------------------
 
 // Tabulator sorts only when asked, so a sorted view would keep an edited row
@@ -4872,7 +5214,7 @@ const galleryApi = {
 // and so the CSV, never changes.
 let resortTimer
 function resortSoon() {
-  if (!sorted) return
+  if (!sorted && !grouping.length) return
   clearTimeout(resortTimer)
   resortTimer = setTimeout(resort)
 }
@@ -4882,11 +5224,12 @@ function resort() {
   // An editor would be torn down by the redraw; wait for it to close.
   if (table.modules.edit?.currentCell) return (resortTimer = setTimeout(resort, 200))
   const sorters = table.getSorters()
-  if (!sorters.length) return
+  if (!sorters.length && !grouping.length) return
   const ranges = table.modules.selectRange
   const active = ranges?.getActiveCell()
   const before = table.rowManager.getDisplayRows()
-  table.setSort(sorters.map((s) => ({ column: s.field, dir: s.dir })))
+  if (sorters.length) table.setSort(sorters.map((s) => ({ column: s.field, dir: s.dir })))
+  else table.modules.groupRows.refreshData(true)
   const after = table.rowManager.getDisplayRows()
   if (!active || after.every((row, i) => row === before[i])) return
   // A selection is kept by position; move it to where its cell's row went.
@@ -5125,7 +5468,7 @@ function toSvg() {
   const cols = table.getColumns().filter((c) => titles.has(c.getField()) && c.isVisible())
   if (!cols.length) return null
   const fields = cols.map((c) => c.getField())
-  const all = table.getData('active')
+  const all = viewRows().map((r) => r.data)
   // Markdown cells as the text they show, the syntax gone.
   const shown = fields.map((f) => (markdownLib && isMarkdown(f) ? markdownLib.plain : null))
   const raw = all.slice(0, SVG_ROWS)
@@ -5265,12 +5608,15 @@ function build() {
   selectAll = null
   sorted = false
   pinned = null
+  grouping = []
+  groupOfElement = new WeakMap()
   adding.value = null
   answerPaste(null)
   host.value.classList.remove('has-checked')
   host.value.classList.add('rows-movable')
   const doc = props.doc
   if (!doc) {
+    emit('group', [])
     emit('suggestions', 0)
     emit('count', null)
     emit('sort', null)
@@ -5345,8 +5691,33 @@ function build() {
     history: true,
     // Select a column by its header, then drag it.
     movableColumns: true,
+    // Grouping (see Grouping): off until a view asks for it. Summaries under each group as well as the table's,
+    // collapsed groups' too; a click anywhere on a header toggles it (onGroupClick), so Tabulator's arrow doesn't.
+    groupBy: false,
+    columnCalcs: 'both',
+    groupClosedShowCalcs: true,
+    groupToggleElement: false,
   })
   replaysOf.set(table, replays)
+
+  // Groups come in their levels' order, not that of their first rows; and the rows shown are put together with
+  // one array (Tabulator concatenated each group's onto all before it, slow for thousands of groups).
+  const groupRows = table.modules.groupRows
+  const generateGroups = groupRows.generateGroups
+  groupRows.generateGroups = function (rows) {
+    generateGroups.call(this, rows)
+    sortGroups(this.groupList, 0)
+  }
+  groupRows.updateGroupRows = function (force) {
+    const output = []
+    if (this.blockRedraw) return output
+    for (const group of this.groupList) for (const row of group.getHeadersAndRows()) output.push(row)
+    if (force) this.refreshData(true)
+    return output
+  }
+  // A group's summary row only when some column has a summary: the gutter's blank calc is the table's only.
+  const calcs = table.modules.columnCalcs
+  calcs.hasBottomCalcs = () => calcs.botCalcs.some((c) => titles.has(c.getField()))
 
   // Rows and columns being deleted: their cells' edits leave the history (see clearComponentHistory).
   table.eventBus.subscribe('row-deleting', (row) => goneRows.add(row))
@@ -5416,6 +5787,7 @@ function build() {
     const sortField = sortBy && fieldsInOrder().find((f) => titles.get(f) === sortBy.title)
     if (sortField) table.setSort(sortField, sortBy.dir)
     applyFilter()
+    restoreGrouping()
     report()
     emitColumns()
     syncChecked()
@@ -5439,7 +5811,7 @@ function build() {
   // Every way a cell of the file changes, and every way a row arrives, including undo.
   table.eventBus.subscribe('cell-value-changed', (cell) => {
     if (!isFormula(cell.column.getField())) markDirty(cell.row)
-    if (table.getSorters().some((s) => s.field === cell.column.getField())) resortSoon()
+    if (ordersBy(cell.column.getField())) resortSoon()
   })
   table.eventBus.subscribe('row-added', markDirty)
   // Any cell's text, edited or worked out, and any change to which rows show and in what order.
@@ -5468,7 +5840,7 @@ function build() {
   table.on('dataSorted', (sorters) => {
     const s = sorters[0]
     sorted = !!s
-    host.value.classList.toggle('rows-movable', !sorted)
+    host.value.classList.toggle('rows-movable', !sorted || grouping.length > 0)
     const next = s ? { title: titles.get(s.field) ?? '', dir: s.dir } : null
     emit('sort', next)
     // Until built, a sort is the one being restored.
@@ -5531,6 +5903,7 @@ onMounted(() => {
   document.addEventListener('copy', onCopyEvent, true)
   for (const type of ['pointerdown', 'mousedown', 'touchstart']) host.value.addEventListener(type, onGutterPress, true)
   host.value.addEventListener('click', onGutterClick, true)
+  host.value.addEventListener('click', onGroupClick)
   // A double-click on a link chip in a cell is two clicks on it (its row opens), not an edit under the popup.
   host.value.addEventListener('dblclick', (e) => e.target.closest?.('.tabulator-cell .link-chip[data-link]') && e.stopPropagation(), true)
   document.addEventListener('pointerdown', clickAway)
@@ -5571,7 +5944,7 @@ defineExpose({
     if (!table || !ready) return []
     const fields = table.getColumns().filter((c) => titles.has(c.getField()) && c.isVisible()).map((c) => c.getField())
     if (!fields.length) return []
-    const body = table.getData('active').map((d) => fields.map((f) => String(d[f] ?? '')))
+    const body = viewRows().map(({ data: d }) => fields.map((f) => String(d[f] ?? '')))
     return props.doc.header ? [fields.map((f) => titles.get(f)), ...body] : body
   },
   /**
@@ -5586,7 +5959,7 @@ defineExpose({
     const fields = view ? table.getColumns().filter((c) => titles.has(c.getField()) && c.isVisible()).map((c) => c.getField()) : fieldsInOrder()
     const all = table.rowManager.rows
     const index = new Map(all.map((r, i) => [r, i]))
-    const rows = !withRows ? [] : view ? table.rowManager.getRows('active') : all
+    const rows = !withRows ? [] : view ? viewRows() : all
     const text = (r, f) => (isFormula(f) && results.get(r.data)?.[f] instanceof Error ? '' : String(r.data[f] ?? ''))
     return {
       view,
@@ -5615,7 +5988,7 @@ defineExpose({
     const fields = table.getColumns().filter((c) => titles.has(c.getField()) && c.isVisible()).map((c) => c.getField())
     if (!fields.length) return null
     const links = fields.map((f) => isUrl(f) || isEmail(f))
-    const rows = table.getData('active').map((d) => fields.map((f, i) => (isButton(f) ? buttonMarkdown(f, d) : links[i] ? markdownLink(d[f] ?? '') : shownCell(f, d[f] ?? ''))))
+    const rows = viewRows().map(({ data: d }) => fields.map((f, i) => (isButton(f) ? buttonMarkdown(f, d) : links[i] ? markdownLink(d[f] ?? '') : shownCell(f, d[f] ?? ''))))
     const right = fields.map((f, i) => isNumberColumn(f, rows.map((r) => r[i])))
     return { text: markdownTable(fields.map((f) => titles.get(f)), rows, right), rows: rows.length }
   },
@@ -5647,6 +6020,12 @@ defineExpose({
     }
   },
   reviewSuggestions,
+  /** Group by these levels, [{ field, dir }] outermost first ([]: not grouped). */
+  setGroups: (list) => setGroups(list),
+  /** Whether rows can be grouped by a column: not a Button column (its text is the button's target). */
+  groupable: (field) => !!table && titles.has(field) && !isButton(field),
+  /** Collapse all (false) or Expand all (true). */
+  setAllGroups: (open) => setAllGroups(open),
   undo: () => table?.undo(),
   redo: () => table?.redo(),
 })

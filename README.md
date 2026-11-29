@@ -279,7 +279,8 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   in their order. As with columns, the file
   itself changes and ⌘Z undoes it. The header row always stays first. With a
   filter on, the rows it hides keep their places. Rows can't be dragged while
-  the table is sorted: clear the sort to go back to file order first.
+  the table is sorted (clear the sort to go back to file order first), except
+  into another group while grouped (see Group).
 - **Move columns** by dragging their headers: click a header to select the
   column, then drag it. The file itself changes: the Text tab, the download and
   the saved copy all follow the new order. ⌘Z undoes a move like any edit.
@@ -694,6 +695,33 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   uses "is", its one chip), and typed and formula cells by the text they show.
   A filter that already applies to every row shown isn't added twice. Like
   other filter changes it isn't undone with ⌘Z.
+- **Group** rows by a column's values, from the toolbar button next to Filter
+  (Table tab): pick a field, then up to two more for groups inside groups.
+  Each level orders its groups A → Z or Z → A by the column's values (numbers
+  as numbers, dates by date, a Chips column in its options' order); levels
+  are reordered by their grip or arrows and removed with ×. A group's header
+  shows the column, the value as its cells show it (chips, dates, amounts…)
+  and how many rows it has; empty cells are one **(Empty)** group, always
+  last. A multi-select Chips cell is grouped by its exact combination of
+  chips (`design, docs` is one group, `docs` another), as Airtable does. The
+  sort, the quick filter and the column filters still apply, inside each
+  group; summaries show under each group (a collapsed one too) as well as for
+  the whole table. A click on a header collapses or expands the group;
+  **Collapse all** and **Expand all** are in the Group panel. The grouping and
+  the collapsed groups are part of the view (kept with the file, and in CSVY).
+  A header's **+** adds a row with that group's values at every level (at the
+  end of the group, in the file after its last row) and edits its first cell,
+  or opens it in the row popup with a sort or filter on, as "+ Add row" does;
+  "+ Add row" itself, while grouped, opens the new row in the popup (it starts
+  in the (Empty) groups). Insert row above or below gives the new row its
+  neighbor's group values. Dragging rows (by their grip, checked rows
+  together) onto a row or header of another group writes that group's values
+  into them and, unless sorted, puts them there in the file: one ⌘Z. Grouping
+  by a formula, lookup, rollup, auto-number or link column is allowed, but a
+  drag that would change one is refused (the status bar says why), and its
+  headers have no +. Button columns aren't offered (their text is the
+  button's target). The Gallery doesn't group: its cards follow the groups'
+  order and can't be dragged while grouped.
 - **SQL reports**: saved queries over the file with
   [AlaSQL](https://alasql.org). The SQL reports dropdown lists them by title;
   clicking one opens the SQL popup with its query and runs it. "New report"
@@ -776,7 +804,8 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   every row in file order and every column, hidden ones too, with nothing from
   the view (no formula columns, summaries or settings). **Current view** saves
   the table as shown to `<name>-view.csv`: only the rows the quick filter and
-  column filters pass, in the current sort order, and only the visible columns,
+  column filters pass, in the current sort order (grouped, group by group,
+  collapsed groups' rows included, without the headers), and only the visible columns,
   in the order shown, formula columns included as their cells show them
   (formatted, or the error code). Hidden columns and the summary row are left
   out. Both keep the file's delimiter and line endings, and cells are written
@@ -790,7 +819,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   (`zoom`, `galleryZoom`; a file with only `zoom` sets both), the card
   popup's size and zoom (`popupSize`: small, medium or large, `popupZoom`;
   a file without them leaves them as they are), row height, the quick filter and column
-  filters, the sort, hidden, frozen and sized columns, field types (with
+  filters, the sort, the grouping and its collapsed groups, hidden, frozen and sized columns, field types (with
   their settings: formats, chips' mode and values, formulas with their place
   and format), summaries, dismissed type suggestions, a dismissed Header row hint
   (`headerHintDismissed`), SQL reports, Gallery
@@ -798,7 +827,8 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   `showOnlyMainImage`; a `title` of `{ rowNumber: true }` is Row number,
   which older versions read as no title chosen) and
   the last tab used. The YAML has a `version` and readable keys
-  (`quickFilter`, `filters`, `sort`, `hidden`, `frozen`, `widths`, `types`,
+  (`quickFilter`, `filters`, `sort`, `groupBy`, `allGroupsCollapsed`,
+  `toggledGroups`, `hidden`, `frozen`, `widths`, `types`,
   `summaries`, `dismissedSuggestions`, `reports`, `gallery`, `tab`…); column
   settings are keyed by column name, column filters by position counting from
   0 (each with `op`, `value` and `join`: `and`, `or`, or `all` for an All of
@@ -1345,7 +1375,8 @@ three places:
   table, `null` for a base-level app; `param` and `row`, the Button's parameter
   and its row's values with `$id`, `null` unless a Button opened it),
   `tables()` (columns with csvmax's types), `rows(table, { view, values })` (as
-  the table's view shows them, filters, sort and hidden columns applied, or
+  the table's view shows them, filters, sort and hidden columns applied, in
+  the groups' order while grouped (collapsed groups' rows too, no headers), or
   every row; typed values as SQL reports read them, or the cells' text; the
   table can be left out in a view), `sql(query)` (the base's SQL engine and
   tables), `openRow(table, row)` (the row popup, or a row window on a desktop),
