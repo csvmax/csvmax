@@ -9,8 +9,12 @@
 // document takes on its parent's too). The app's frame posts to csvmax's window (parent.parent), and csvmax tells its
 // messages from others' by their source: the outer frame's first child.
 
-/** The bridge's protocol version, csvmax.version in an app. A message of another version is ignored. */
-export const PROTOCOL = 1
+/**
+ * The bridge's protocol version, csvmax.version in an app. A message of another version is ignored (the helper below
+ * is always csvmax's own, so both sides have the same). 2: csvmax.context, and rows() and openRow() without a table
+ * name read the context's table.
+ */
+export const PROTOCOL = 2
 
 /** Where an app may load scripts, styles and fonts from (and nothing else from anywhere). */
 export const CDNS = ['https://cdn.jsdelivr.net', 'https://unpkg.com', 'https://cdnjs.cloudflare.com']
@@ -292,8 +296,15 @@ function helper() {
     tables: function () {
       return call('tables')
     },
+    context: init.context,
     rows: function (table, options) {
+      // rows(options) and rows() in a view: the table it shows.
+      if (typeof table !== 'string') {
+        options = table
+        table = init.context.table
+      }
       var o = options || {}
+      if (typeof table !== 'string') return Promise.reject(new Error('csvmax.rows: name a table. This app is in the header, not a view of one (csvmax.context.table is null).'))
       return call('rows', { table: table, view: o.view !== false, values: o.values !== false }).then(function (r) {
         var names = r.columns.map(function (c) {
           return c.name
@@ -307,6 +318,11 @@ function helper() {
       })
     },
     openRow: function (table, row) {
+      // openRow(row) in a view: a row of the table it shows.
+      if (typeof table !== 'string' && arguments.length < 2) {
+        row = table
+        table = init.context.table
+      }
       var id = typeof row === 'number' ? row : row && row.$id
       return call('openRow', { table: table, id: id })
     },
@@ -336,7 +352,8 @@ const scriptJson = (x) => JSON.stringify(x).replace(/</g, '\\u003c').replace(/\u
 
 /**
  * The app's page: its HTML with the policy, the theme's defaults and the csvmax global put first, right after its
- * doctype (before it, the page would be in quirks mode). init: { version, app: { name }, base: { name }, theme }.
+ * doctype (before it, the page would be in quirks mode). init: { version, app: { name }, base: { name }, context: {
+ * table }, theme }: context.table the table a view shows, null for an app in the header.
  */
 export function appDocument(html, init) {
   html = withoutHints(html)
@@ -407,6 +424,8 @@ export function appNameProblem(name, others = []) {
   if (!n) return 'An app needs a name.'
   if (/[/\\:*?"<>|\u0000-\u001f]/.test(n)) return `“${n}”: an app’s name is its file’s name, so it can’t hold / \\ : * ? " < > or |.`
   if (others.some((o) => o.trim().toLowerCase() === n.toLowerCase())) return `There is an app called “${n}” already.`
+  // A view's name is its view switcher's label, and the URL's view=.
+  if (['table', 'gallery', 'text'].includes(n.toLowerCase())) return `“${n}” is one of the table’s own views: pick another name.`
   return ''
 }
 

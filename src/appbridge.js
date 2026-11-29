@@ -3,6 +3,7 @@
 // no call changes anything. The SQL engine (sql.js) loads with the first call that needs it.
 import { columnNames } from './csv.js'
 import { isCsvy } from './server.js'
+import { PROTOCOL } from './apps.js'
 
 const sqlLib = () => import('./sql.js')
 
@@ -18,6 +19,7 @@ export function createBridge(base) {
   const frames = new Set()
 
   function tableNamed(name) {
+    if (typeof name !== 'string') throw new Error('Name a table: this app is in the header, not a view of one (csvmax.context.table is null).')
     const t = base.tables().find((x) => x.name === name)
     if (!t) throw new Error(`There is no table ${JSON.stringify(name)} in this base. Tables: ${base.tables().map((x) => x.name).join(', ') || 'none'}.`)
     if (!isCsvy(t.path)) throw new Error(`${t.path} isn’t a CSVY file: bases hold CSVY files.`)
@@ -92,7 +94,7 @@ export function createBridge(base) {
       return {
         /** An app's call: its answer, or a throw with the message the app gets. */
         async call(method, args) {
-          if (!Object.prototype.hasOwnProperty.call(METHODS, method)) throw new Error(`csvmax has no ${JSON.stringify(method)} (protocol 1: tables, rows, sql, openRow).`)
+          if (!Object.prototype.hasOwnProperty.call(METHODS, method)) throw new Error(`csvmax has no ${JSON.stringify(method)} (protocol ${PROTOCOL}: tables, rows, sql, openRow).`)
           return METHODS[method](args ?? {})
         },
         leave() {

@@ -1273,32 +1273,55 @@ types:
 
 An **app** is an HTML page that shows a base's tables: a chart, a dashboard, a
 board, a calendar. It is a `<Name>.app.html` file on the server, listed in the
-base file under `apps:`; csvmax shows each one as a tab after the tables, or on
-a desktop as an icon after the tables' that opens a window (Minimize, Maximize,
-×, moved and resized as a table's; a click anywhere in the app brings it to the
-front). Apps are **read-only** for now.
+base file under `apps:`. Apps are **read-only** for now. Each app is one of two
+kinds:
 
-- **Making one**: the base's menu → **Apps** → **New app…** takes a name and
-  the HTML, writes `<Name>.app.html` next to the base file and adds it to the
-  base. **Copy prompt for AI** (in the Apps menu and in the dialog) copies the
-  guide below with the base's tables and their column types: paste it into any
-  AI assistant, describe the app, and paste the HTML it writes back. **Edit**
-  changes an app's name (its file is renamed with it) and HTML; the arrows
-  reorder; × takes it out of the base (its file stays on the server).
+- **Base-level** (the default): a button in the header, left of Full screen,
+  that shows the app in place of the table (no table tab looks picked, the
+  button looks pressed; a table's tab goes back). One app is a button with its
+  icon and name; two or three are icon buttons (the name as tooltip); more are
+  the first two and a dropdown with the rest. An app picked from that dropdown
+  moves to the first place (the first goes second, the second into the
+  dropdown) for this page only: a reload brings the base's order back. On a
+  small screen they all fold into one dropdown. On a desktop there are no
+  buttons: the apps are icons before the tables', each opening a window as big
+  as a table's (Minimize, Maximize, ×, moved and resized as a table's; a click
+  anywhere in the app brings it to the front).
+- **A view of tables** (`viewOf`): a view in each of those tables' view
+  switchers, after Table and Gallery, Text always last, shown in place of the
+  grid (also in a table's window on a desktop). With one such view a table
+  keeps its buttons (Table | Gallery | Kanban | Text); with two or more the
+  whole switcher is one dropdown showing the view now. The app is told which
+  table it shows (`csvmax.context.table`), so one app can be a view of
+  several tables. The view picked is remembered as any view is: in the URL
+  (`?table=Orders&view=Kanban`) and in the table's CSVY (`tab: Kanban`).
+
+- **Managing them**: the base's menu → **Edit details…** → **Apps** (the
+  dialog's tabs are Details, Tables and Apps): each app's name, icon and place
+  (In the header, or View of tables with the tables picked), its order (the
+  arrows), **Edit HTML…**, **New app…** (a name and the HTML; its file goes next
+  to the base file), **Copy prompt for AI** (the guide below with the base's
+  tables and their column types: paste it into any AI assistant, describe the
+  app, and paste the HTML it writes back) and × (takes it out of the base; its
+  file stays on the server). Nothing is written until Save; a renamed app's
+  file is renamed with it, and a table renamed in the same dialog is renamed in
+  `viewOf`.
 - **The guide**, [How to build a csvmax app](https://csvmax.com/app/apps-guide.md)
   (`public/apps-guide.md`), is the single description of the file, the `apps:`
   entry, the bridge API and the sandbox, written for people and for AI agents
   that write the files to the server themselves (Highland's MCP).
-- **The bridge**: each app gets a `csvmax` object (protocol version 1):
+- **The bridge**: each app gets a `csvmax` object (protocol version 2):
+  `context` (`{ table }`: the table a view shows, `null` for a base-level app),
   `tables()` (columns with csvmax's types), `rows(table, { view, values })` (as
   the table's view shows them, filters, sort and hidden columns applied, or
-  every row; typed values as SQL reports read them, or the cells' text),
-  `sql(query)` (the base's SQL engine and tables), `openRow(table, row)` (the
-  row popup, or a row window on a desktop), `on('change' | 'theme', fn)` (a
-  table's data or view changed: a burst of edits is one event, a quarter second
-  after the last, at least once a second while it goes on, and only while the
-  app shows; light / dark switched) and `theme` (the mode and the
-  main colors, also as `--csvmax-*` CSS variables).
+  every row; typed values as SQL reports read them, or the cells' text; the
+  table can be left out in a view), `sql(query)` (the base's SQL engine and
+  tables), `openRow(table, row)` (the row popup, or a row window on a desktop),
+  `on('change' | 'theme', fn)` (a table's data or view changed: a burst of
+  edits is one event, a quarter second after the last, at least once a second
+  while it goes on, and only while the app shows; light / dark switched) and
+  `theme` (the mode and the main colors, also as `--csvmax-*` CSS variables).
+  Version 2 only adds to version 1, so apps written for it keep working.
 - **The sandbox**: an app runs in a frame with `sandbox="allow-scripts"` (its own
   opaque origin: no csvmax storage, server token or passphrase) inside a second
   one that holds its Content Security Policy: no `fetch`, WebSockets, beacons,
@@ -1307,17 +1330,20 @@ front). Apps are **read-only** for now.
   Google Fonts too). The helper also takes out WebRTC and resource hints
   (`<link rel="preconnect">`…), which no CSP covers. Talk is by `postMessage`
   only, and csvmax answers only the app's own frame.
-- **Encrypted bases** keep their apps inside the `.base.enc` file, never as
-  plain files: New app… puts the HTML there, Encrypt this base… moves a plain
-  base's apps in (and offers their files for deletion with the rest), and
-  Decrypt… writes them out as `.app.html` files again.
+- **Encrypted bases** keep their apps (and their places) inside the `.base.enc`
+  file, never as plain files: New app… puts the HTML there, Encrypt this base…
+  moves a plain base's apps in (and offers their files for deletion with the
+  rest), and Decrypt… writes them out as `.app.html` files again.
 
 ```yaml
-apps:                        # in the base file, in tab and icon order
-  - name: Sales chart        # the tab's and window's title; defaults to the file's name
+apps:                        # in the base file, in button, view and icon order
+  - name: Sales chart        # the button's and window's title; defaults to the file's name
     path: sales/Sales chart.app.html
     icon: chart-pie          # optional: any Lucide icon name; defaults to app-window
   - sales/Board.app.html     # a path alone is named after its file
+  - name: Kanban             # a view of tables (not Table, Gallery or Text)
+    path: sales/Kanban.app.html
+    viewOf: [Orders, Customers]  # or one name; none of the base's tables: base-level
 ```
 
 `edits: true` on an entry is kept and reserved for editing from apps, which
@@ -1686,14 +1712,15 @@ src/
     DownloadMenu.vue        the Download and Copy as dropdowns: one item per option (App.vue's DOWNLOADS, COPIES), each with a note
     BaseHeader.vue          base mode's header: icon and name with the base's menu (Show as Desktop / Tabs), a tab per table, "N more"
     WindowControls.vue      a desktop window's Minimize and Maximize / Restore buttons
-    AppFrame.vue            a base's app in its sandboxed frames, answering its calls (appbridge.js)
-    AppsMenu.vue            the base's Apps menu: open, edit, reorder and take out apps, New app…, Copy prompt for AI
-    AppDialog.vue           New app… and an app's Edit: its name and HTML, with Copy prompt for AI
+    AppFrame.vue            a base's app in its sandboxed frames, answering its calls (appbridge.js), told its table as a view
+    AppButtons.vue          the header's base-level apps: a named button, icon buttons, or two and a dropdown; one dropdown on a small screen
+    PickMenu.vue            the dropdown the header's apps and the view switcher share: pick one, the one shown checked
+    AppDialog.vue           Edit details' New app… and Edit HTML…: an app's name and HTML, with Copy prompt for AI
     WindowEdges.vue         a desktop window's edges and corners, dragged to resize it
-    BaseDetails.vue         Edit details…: name, icon search, icon color, background, tables (lazy)
+    BaseDetails.vue         Edit details… (lazy): Details (name, icon search, icon color, background), Tables, Apps (name, icon, order, place, HTML)
     BaseList.vue            the Open file dialog's Bases (lazy)
     BaseIcon.vue            a base's icon on its tile
-    ViewSwitch.vue          base mode's Table | Gallery | Text
+    ViewSwitch.vue          base mode's Table | Gallery | <apps that are views> | Text; one dropdown with two or more apps
     FullscreenButton.vue    the header's Full screen button, beside the theme toggle
     DemoBadge.vue           the header's About this demo (the welcome popup) and Exit demo buttons in demo mode
     DemoWelcome.vue         the demo's welcome popup, and its picker of bases (no base open, or Open another base… in a base)

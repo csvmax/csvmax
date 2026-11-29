@@ -2,16 +2,28 @@
 
 A csvmax **app** is one HTML file that shows the tables of a csvmax **base**:
 a chart, a dashboard, a kanban board, a calendar, a map, a printable list.
-csvmax runs it in a sandboxed frame, next to the base's tables (a tab in tabs
-mode, a window on the base's desktop), and hands it the tables' data through a
+csvmax runs it in a sandboxed frame and hands it the tables' data through a
 small JavaScript object, `csvmax`, that is already defined when the app's own
 scripts run.
 
+An app is one of two kinds, set by its entry in the base file:
+
+- **Base-level** (no `viewOf`): a button in the base's header, left of Full
+  screen, that shows the app in place of the table (on the base's desktop, an
+  icon before the tables' and a window). It isn't tied to one table: it names
+  the tables it reads.
+- **A view of tables** (`viewOf: [Orders]`, one table or several): a view in
+  each of those tables' view switchers, next to Table, Gallery and Text, shown
+  in place of the table's grid. csvmax tells it which table it is showing in
+  `csvmax.context.table`, so one app can serve several tables (a kanban board
+  for any table with a Status column).
+
 This guide is for people and for AI agents. It is the text csvmax copies
-with **Apps → Copy prompt for AI**, and it is published at
+with **Copy prompt for AI** (the base's menu → Edit details… → Apps), and it is
+published at
 <https://csvmax.com/app/apps-guide.md>.
 
-Apps are **read-only** for now (protocol version 1): an app can read the
+Apps are **read-only** for now (protocol version 2): an app can read the
 tables, run SQL over them, follow their changes and open a row in csvmax, but
 it can't change anything. Editing from apps comes later.
 
@@ -24,7 +36,7 @@ it can't change anything. Editing from apps comes later.
   inline `<style>` and `<script>`. Everything it needs is in the file, apart
   from libraries loaded from the CDNs listed below.
 - The base file (`<Name>.base.yaml`) lists its apps under `apps:`, in the
-  order their tabs and icons show:
+  order their buttons, views and icons show:
 
   ```yaml
   name: Sales
@@ -34,19 +46,27 @@ it can't change anything. Editing from apps comes later.
     - name: Customers
       path: sales/customers.csvy
   apps:
-    - name: Sales chart            # the tab's and window's title
+    - name: Sales chart            # its button's tooltip and window's title
       path: sales/Sales chart.app.html
       icon: chart-pie              # optional: any Lucide icon name (lucide.dev/icons)
     - sales/Board.app.html         # a path alone is named after its file (Board)
+    - name: Kanban                 # a view of tables: in their view switchers
+      path: sales/Kanban.app.html
+      icon: kanban
+      viewOf: [Orders, Customers]  # table names as in tables:; one name alone works too
   ```
 
   Paths are full paths from the server's root and must end in `.app.html`.
+  Without `viewOf` (or when it names none of the base's tables) an app is
+  base-level. A view's name is its label in the view switcher, so it can't be
+  Table, Gallery or Text. Renaming a table in csvmax renames it in `viewOf`.
   `edits: true` on an entry is reserved for the editing API to come; it
   changes nothing yet.
-- **In csvmax**: the base's menu → **Apps** → **New app…** asks for a name and
-  the HTML (paste it), writes the file next to the base file and adds it to
-  `apps:`. The same menu edits an app's name and HTML, reorders apps and
-  removes them from the base (the file stays on the server).
+- **In csvmax**: the base's menu → **Edit details…** → **Apps**: each app's
+  name, icon and place (In the header, or View of tables with the tables
+  picked), its order (the arrows), **Edit HTML…**, **New app…** (a name and the
+  HTML; its file is written next to the base file) and × to take it out of the
+  base (the file stays on the server). Nothing is written until Save.
 - **As an agent writing files directly** (Highland's MCP `write_file` /
   `edit_file`, or the file server's `POST`): write the `.app.html` file, then
   add its entry to the base file's `apps:` list (keep the rest of the base
@@ -57,7 +77,7 @@ it can't change anything. Editing from apps comes later.
 - **Encrypted bases** (`<Name>.base.enc`) keep their apps inside the encrypted
   file, never as plain files on the server. An agent can't add one (the file
   is encrypted in the browser and any change to it breaks it): make the app in
-  csvmax, Apps → New app…, and paste the HTML there.
+  csvmax, Edit details… → Apps → New app…, and paste the HTML there.
 
 ## The sandbox
 
@@ -90,22 +110,37 @@ anywhere.
 Defined before the app's first script; every method returns a Promise.
 
 ```js
-csvmax.version      // 1, the protocol version
+csvmax.version      // 2, the protocol version
 csvmax.app          // { name }: this app's name
 csvmax.base         // { name }: the base's name
 csvmax.theme        // { mode: 'light' | 'dark', colors: { bg, surface, ink, … } }
-csvmax.canEdit      // false (read-only in version 1)
+csvmax.context      // { table }: the table this view shows, or null for a base-level app
+csvmax.canEdit      // false (read-only for now)
 
 await csvmax.tables()                    // the base's tables and their columns
+await csvmax.rows()                      // in a view: the rows of csvmax.context.table
 await csvmax.rows('Orders')              // a table's rows as its view shows them
 await csvmax.rows('Orders', { view: false })   // every row, in file order, every column
 await csvmax.rows('Orders', { values: false }) // cells as their text instead of values
 await csvmax.sql('SELECT [Region], SUM([Total]) AS amount FROM [Orders] GROUP BY [Region]')
 await csvmax.openRow('Orders', row)      // open a row in csvmax (a row from rows(), or its $id)
+await csvmax.openRow(row)                // in a view: a row of csvmax.context.table
 csvmax.on('change', ({ table, data, view }) => redraw())   // a table changed
 csvmax.on('theme', (theme) => restyle(theme))              // light / dark switched
 csvmax.off('change', fn)                 // or call the function on() returned
 ```
+
+### `csvmax.context`
+
+`{ table }`: in a view of tables, the name of the table it is showing now (the
+same app shown for another table is another frame, with that table's name);
+`null` for a base-level app. Without a table name, `rows()`, `rows({ view:
+false })` and `openRow(row)` read this table (a base-level app gets an error:
+it has to name one). Listen to `change` events for this table:
+`csvmax.on('change', (e) => e.table === csvmax.context.table && draw())`.
+
+Protocol 1 (before views) had no `context`: an app written for it still works,
+as a base-level app.
 
 ### `csvmax.tables()`
 
@@ -119,6 +154,9 @@ a Chips column's `multi` and `options` with their colors…), or `null` for
 plain Text. `hidden`: the column is hidden in the table's view.
 
 ### `csvmax.rows(table, { view = true, values = true })`
+
+`table` can be left out in a view of tables (`rows()`, `rows({ view: false })`):
+it is `csvmax.context.table` then.
 
 Resolves to `{ table, view, columns, rows }`.
 
@@ -174,7 +212,7 @@ row isn't there any more.
   have (filters, sort, hidden columns, and edits too). Read what you show again
   and redraw. Events are throttled: a burst of changes to a table is one event,
   sent a quarter second after the last of them (and at least once a second
-  while they go on); an app that isn't shown (another tab, a minimized window) gets them once it shows
+  while they go on); an app that isn't shown (another table or view, a minimized window) gets them once it shows
   again. A table that is still loading when the app starts sends a `change`
   when it has loaded, so an app that redraws on `change` needs no retries.
 - **`theme`**: the user switched light / dark (or the base's background
@@ -245,6 +283,21 @@ a row opens it in csvmax.
 </html>
 ```
 
+A view of tables reads the table it shows instead of naming one: the same
+file works as a view of Orders and of Customers.
+
+```html
+<script>
+  async function draw() {
+    const { columns, rows } = await csvmax.rows()       // csvmax.context.table's view
+    document.getElementById('title').textContent = `${csvmax.context.table}: ${rows.length} rows`
+    // … draw rows, keyed by columns[i].name
+  }
+  csvmax.on('change', (e) => e.table === csvmax.context.table && draw())
+  draw()
+</script>
+```
+
 ## Checklist for an agent
 
 1. Find the base file and read its tables and their columns (names and types).
@@ -254,8 +307,11 @@ a row opens it in csvmax.
    for totals and joins. Use exact table and column names.
 4. Redraw on `change` and `theme`; use the `--csvmax-*` colors.
 5. Handle empty tables, blank (`null`) cells and errors (show the message).
-6. Add `{ name, path }` to the base file's `apps:` (plain bases only; for an
-   encrypted base, give the HTML to the user to paste in Apps → New app…).
+6. Decide its place: base-level, or a view of some tables (`viewOf`, then read
+   `csvmax.context.table` rather than a fixed name).
+7. Add `{ name, path }` (and `icon`, `viewOf`) to the base file's `apps:`
+   (plain bases only; for an encrypted base, give the HTML to the user to paste
+   in Edit details… → Apps → New app…).
 
 When replying with an app for a user to paste, reply with only the complete
 HTML file.

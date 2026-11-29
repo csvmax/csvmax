@@ -146,9 +146,15 @@ Task: <describe what you want>
 
 /**
  * A base's Copy prompt for AI for an app: the guide (public/apps-guide.md, as csvmax.com serves it) and the base's
- * tables after it, [{ name, columns }] as baseSqlPrompt takes them.
+ * tables after it, [{ name, columns }] as baseSqlPrompt takes them; views, the tables the app is a view of (by name),
+ * says where it shows: [] for the header.
  */
-export function appPrompt(guide, baseName, tables, samples = true) {
+/** Where an app shows, for its prompt: views are the tables it is a view of. */
+const placement = (views) =>
+  views.length
+    ? `It is a view of the table${views.length > 1 ? 's' : ''} ${views.map((v) => JSON.stringify(v)).join(', ')} (\`viewOf\` in the base file): csvmax shows it in ${views.length > 1 ? 'each of their view switchers' : 'its view switcher'} and tells it which table it shows as \`csvmax.context.table\`, so read that table with \`csvmax.rows()\` (no name) and redraw on \`change\` events for it.`
+    : 'It is a base-level app (no `viewOf`): a button in the base\'s header, not tied to one table.'
+export function appPrompt(guide, baseName, tables, samples = true, views = []) {
   const list = tables
     .map((t) => `Table ${JSON.stringify(t.name)}:\n${columnList(t.columns, samples).join('\n') || '- (no columns)'}`)
     .join('\n\n')
@@ -156,7 +162,7 @@ export function appPrompt(guide, baseName, tables, samples = true) {
 
 ---
 
-Write a csvmax app for the base ${JSON.stringify(baseName)}. Its tables, with each column's csvmax type (in brackets: how SQL and csvmax.rows' values read it):
+Write a csvmax app for the base ${JSON.stringify(baseName)}. ${placement(views)} Its tables, with each column's csvmax type (in brackets: how SQL and csvmax.rows' values read it):
 
 ${list || '(The base has no tables yet.)'}
 

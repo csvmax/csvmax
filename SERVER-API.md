@@ -118,7 +118,7 @@ together.
   reports, links, unknown keys kept) without `tables` and `apps`; each table is
   its id (stable across renames, for merging), its name and its whole CSVY
   text, view settings included. `apps` (optional, absent in files written
-  before apps) is `[{"id", "name", "icon"?, "edits"?, "html"}]`: each app's
+  before apps) is `[{"id", "name", "icon"?, "viewOf"?, "edits"?, "html"}]`: each app's
   whole HTML, in the base's order.
 
 ## Apps (`*.app.html`)

@@ -64,6 +64,11 @@ const props = defineProps({
   // and SQL reports open in windows of their own (open-row). front: its window is the one on top.
   desktop: Boolean,
   front: Boolean,
+  // In base mode: the base's apps that are views of this table ([{ name, path, icon }], BaseApp), in its view switcher
+  // between Gallery and Text, each shown in the view slot (BaseApp's AppFrame) as its view; a view's tab is its name.
+  // iconColor: the base's, for their icons.
+  views: { type: Array, default: () => [] },
+  iconColor: { type: String, default: '#1f49a6' },
 })
 // open-base (key, { create }): open that base (create: a new one, not on the server yet), after this file saved what
 // was waiting. In base mode: tab (the table's view, for the URL), moved (from, to: Rename / Move… or the Gone dialog
@@ -155,8 +160,10 @@ const save = (key, value) => {
   }
 }
 
-// The page URL's server file and tab (?view=gallery or text; none for Table), or null at the root URL.
-const urlFile = inBase ? { key: props.tableKey, tab: TABS.includes(props.tableTab) ? props.tableTab : null } : props.blank ? null : (() => {
+/** Whether t names one of this table's views that are apps (a base's; never in single-file mode). */
+const isView = (t) => inBase && typeof t === 'string' && !TABS.includes(t) && props.views.some((v) => v.name === t)
+// The page URL's server file and tab (?view=gallery or text; none for Table; in a base, an app's name), or null at the root URL.
+const urlFile = inBase ? { key: props.tableKey, tab: TABS.includes(props.tableTab) || isView(props.tableTab) ? props.tableTab : null } : props.blank ? null : (() => {
   const key = server.keyFromPath(location.pathname)
   const view = new URLSearchParams(location.search).get('view')
   return key === null ? null : { key, tab: TABS.includes(view) ? view : 'table' }
@@ -222,8 +229,9 @@ function validView(v) {
   const list = (x) => (Array.isArray(x) ? x : [])
   return {
     filter: str(v.filter) ? v.filter : '',
-    // The tab last used on this file, or null for none yet. Older views have none.
-    tab: TABS.includes(v.tab) ? v.tab : null,
+    // The tab last used on this file, or null for none yet. Older views have none. In a base it can be an app that is
+    // a view of the table, by its name (tabFor checks it is one).
+    tab: TABS.includes(v.tab) || (inBase && str(v.tab) && v.tab.trim()) ? v.tab : null,
     // The Header row hint was dismissed for this first row (rowKey of it), or null. Older views have none.
     headerHint: str(v.headerHint) ? v.headerHint : null,
     // Gallery view: on, the cards' title column (or ROW_NUMBER), the fields they show in order (null: every visible
@@ -294,6 +302,7 @@ const edited = ref(false)
 function tabFor(view) {
   const last = load(TAB_KEY)
   const t = view.tab ?? (TABS.includes(last) ? last : 'table')
+  if (!TABS.includes(t)) return isView(t) ? t : 'table'
   return t === 'gallery' && !view.gallery?.on ? 'table' : t
 }
 // A server file's URL says its tab once it opens; until then, the Table tab's page says what it waits for.
@@ -464,7 +473,8 @@ function saveView() {
 }
 watch([filter, rules, reports, gallery, headerHint], saveView, { deep: true })
 watch(tab, (t) => {
-  save(TAB_KEY, t)
+  // An app's view is the base's, not one any other file has.
+  if (TABS.includes(t)) save(TAB_KEY, t)
   saveView()
   emit('tab', t)
 })
@@ -531,6 +541,21 @@ function onRenamed(pairs) {
   })
 }
 const inGallery = computed(() => tab.value === 'gallery')
+
+// --- Apps as views (base mode) ------------------------------------------------
+// An app shown as this table's view: over the grid (built under it, as under the Gallery, so the app reads the view),
+// with the view switcher alone on the toolbar. Its frame stays once opened, so switching back keeps its state.
+const appView = computed(() => inBase && !TABS.includes(tab.value))
+const openedViews = ref([])
+watch(tab, (t) => !TABS.includes(t) && !openedViews.value.includes(t) && (openedViews.value = [...openedViews.value, t]), { immediate: true })
+// A view that is gone (the app taken out, renamed, or no longer a view of this table): its frame goes, and the Table shows.
+watch(
+  () => props.views.map((v) => v.name).join('\n'),
+  () => {
+    openedViews.value = openedViews.value.filter(isView)
+    if (appView.value && !isView(tab.value)) showTab('table')
+  }
+)
 
 // A table row open in the card popup (its expand icon, Expand row, or Shift+Space), or null: titled, with main
 // content and main image, as a card is (Customize popup or cards), Gallery on or off. ← and → step through the
@@ -1984,6 +2009,8 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
       </template>
       <div class="spacer" />
       <DemoBadge />
+      <!-- In base mode: the base's apps (BaseApp's AppButtons), left of Full screen. -->
+      <slot v-if="inBase" name="apps" />
       <FullscreenButton />
       <button
         class="theme"
@@ -2015,7 +2042,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
       @show-table="showTab('table')"
     >
       <template v-if="inBase" #start>
-        <ViewSwitch :tab="tab" :gallery="gallery.on" @pick="showTab" />
+        <ViewSwitch :tab="tab" :gallery="gallery.on" :views="views" :color="iconColor" @pick="showTab" />
         <span class="div" />
       </template>
     </TextPane>
@@ -2025,11 +2052,13 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
         <!-- Left: the file and its menus; they move into "⋯ More" first when the bar runs out of room. -->
         <!-- A base's tables are opened from the header; its toolbar switches the table's view instead. -->
         <template v-if="inBase">
-          <ViewSwitch :tab="tab" :gallery="gallery.on" @pick="showTab" />
+          <ViewSwitch :tab="tab" :gallery="gallery.on" :views="views" :color="iconColor" @pick="showTab" />
           <!-- The Gallery has no Download or Copy as: the divider after them parts it from Undo already. -->
-          <span v-if="!inGallery" class="div" />
+          <span v-if="!inGallery && !appView" class="div" />
         </template>
-        <button v-else @click="openPicker">{{ openLabel }}</button>
+        <!-- An app's view has the view switcher alone: the table's tools are for the table. -->
+        <template v-if="!appView">
+        <button v-if="!inBase" @click="openPicker">{{ openLabel }}</button>
         <button v-if="clearable && !inGallery" title="Empty the table: it is deleted from this browser" @click="clearLocal">Clear</button>
         <template v-if="!inGallery">
           <Teleport defer :to="overflowTo" :disabled="!moved.has('download')">
@@ -2254,6 +2283,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
             </div>
           </div>
         </Teleport>
+        </template>
       </div>
 
       <div class="body">
@@ -2339,6 +2369,9 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
           @display="setPopupDisplay"
           @open-row="(row) => emit('open-row', row)"
         />
+        <div v-for="v in openedViews" v-show="tab === v" :key="v" class="app-view">
+          <slot name="view" :view="v" :shown="active && tab === v" />
+        </div>
         <div v-if="!doc && serverKey" class="empty">
           <p class="lead"><span class="mono">{{ serverKey }}</span> is empty.</p>
           <p>Paste CSV text, or type it in the Text tab. It saves to the server as you edit.</p>
@@ -2780,6 +2813,8 @@ button.more-item .changed::before { content: ''; display: inline-block; width: 7
   min-height: 0;
   background: var(--surface);
 }
+/* An app as the table's view: over the grid, as the Gallery is. */
+.app-view { position: absolute; inset: 0; z-index: 20; background: var(--bg); }
 .empty {
   position: absolute;
   inset: 0;

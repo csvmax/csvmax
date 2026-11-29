@@ -500,7 +500,7 @@ Remove an item when it is fixed; add new ones as they come up.
 
 ## Apps in bases
 
-- **Editing from apps (next batch)**: the bridge is read-only (protocol 1,
+- **Editing from apps (next batch)**: the bridge is read-only (protocol 2,
   `csvmax.canEdit` false). Planned: calls to set a cell, add and delete rows,
   as steps in the table's undo history, only for an `apps:` entry with
   `edits: true` (read and kept already, gating nothing yet), then
@@ -511,9 +511,25 @@ Remove an item when it is fixed; add new ones as they come up.
   app for every table, read by it or not.
 - A table an app read as its view stays laid out (its grid built, offstage)
   for the rest of the page's life, as a linked table does.
-- Apps' windows and the app tab shown aren't remembered: the URL names only a
-  table, so a reload with an app shown opens the first table (or the desktop
-  without the window).
+- A base-level app's window, and the base-level app shown in tabs, aren't
+  remembered: the URL names only a table and its view, so a reload with one
+  shown opens the table (or the desktop without the window). A view app is
+  remembered as the table's view (URL `view=<name>`, the CSVY's `tab:`).
+- A view app has no view state of its own in csvmax (the bridge has no storage
+  call, and the sandbox has no `localStorage`): what it shows (a board's
+  grouping, a chart's range) starts over with each page load. Its frame per
+  table is kept while the base is open.
+- A view's name is its key in the URL and the CSVY's `tab:`: renaming the app
+  (or opening the table from another base) leaves a saved `tab:` that names no
+  view, and the table opens on Table. `viewOf` follows a table renamed in Edit
+  details, not one renamed by editing the base file elsewhere.
+- The header's app buttons are tried at 1, 3 and 5 apps; they don't shrink with
+  the table tabs, so a narrow window with many tables puts more of them in
+  "N more". The session order (an app picked from the dropdown goes first) is
+  forgotten whenever the base's base-level apps change.
+- Edit details' Apps tab writes the apps' files on Save before the base file:
+  a failure partway (a name taken, offline) leaves the files written so far
+  on the server, outside the base until the next Save.
 - An app file changed elsewhere (an agent rewrote it) loads again when the page
   gets the focus back, which reloads its frame (its state starts over). In an
   encrypted base, the apps are one list when two tabs' changes are merged:
@@ -534,8 +550,9 @@ Remove an item when it is fixed; add new ones as they come up.
 - `alert`, `confirm`, `prompt`, `localStorage` and downloads don't work in an
   app (the sandbox); the guide says so.
 - The Open file dialog lists `.app.html` files as any other file.
-- A rename in an app's Edit moves its file within its folder; New app… always
-  writes next to the base file (another folder only by editing the base file).
+- A rename in Edit details' Apps tab moves the app's file within its folder;
+  New app… always writes next to the base file (another folder only by
+  editing the base file).
 
 ## Links between a base's tables
 

@@ -5,8 +5,9 @@ import { NO_FILL } from '../pickers.js'
 import { appNameProblem, readGuide } from '../apps.js'
 import { appPrompt } from '../prompts.js'
 
-// New app… and an app's Edit: its name and its HTML (pasted from an AI assistant, or written by hand), with Copy
-// prompt for AI for a new one. Save calls action, which writes it (and throws saying why not).
+// Edit details' New app… and Edit HTML…: an app's name and its HTML (pasted from an AI assistant, or written by hand),
+// with Copy prompt for AI. Done calls action, which keeps it in Edit details until its Save writes it (and throws
+// saying why not).
 const props = defineProps({
   // The app edited, { name, path }, with its html; null for a new one.
   app: { type: Object, default: null },
@@ -18,7 +19,9 @@ const props = defineProps({
   baseName: { type: String, default: '' },
   // () → [{ name, columns }] for the prompt.
   columns: { type: Function, required: true },
-  // async ({ name, html }): saves; throws saying why not.
+  // The tables the app is a view of, by name ([] for an app in the header), for the prompt.
+  views: { type: Array, default: () => [] },
+  // async ({ name, html }): keeps it; throws saying why not.
   action: { type: Function, required: true },
 })
 const emit = defineEmits(['close'])
@@ -51,7 +54,7 @@ async function submit() {
     await props.action({ name: name.value.trim().replace(/\s+/g, ' '), html: html.value })
     dialog.value.close()
   } catch (e) {
-    error.value = `Not saved: ${e.message}.`
+    error.value = `${e.message}.`
   } finally {
     busy.value = false
   }
@@ -76,15 +79,15 @@ onMounted(() => dialog.value.showModal())
       </label>
       <p class="note">
         Runs sandboxed: it sees the base's tables only through <code>csvmax</code>, can't reach the network (libraries from
-        jsDelivr, unpkg and cdnjs aside) and can't change anything yet.
+        jsDelivr, unpkg and cdnjs aside) and can't change anything yet. Written when you save Edit details.
         <a href="apps-guide.md" target="_blank" rel="noopener">How to build an app</a>
       </p>
       <button type="button" class="prompt-toggle" :aria-expanded="!!promptColumns" @click="togglePrompt">Copy prompt for AI</button>
-      <AiPrompt v-if="promptColumns" :build="(samples) => appPrompt(guide, baseName, promptColumns, samples)" @close="promptColumns = null" />
+      <AiPrompt v-if="promptColumns" :build="(samples) => appPrompt(guide, baseName, promptColumns, samples, views)" @close="promptColumns = null" />
       <p v-if="error" class="error" role="alert"><span class="dot" />{{ error }}</p>
       <div class="actions">
         <button type="button" @click="dialog.close()">Cancel</button>
-        <button type="submit" class="primary" :disabled="busy">{{ busy ? 'Saving…' : app ? 'Save' : 'Add app' }}</button>
+        <button type="submit" class="primary" :disabled="busy">{{ app ? 'Done' : 'Add app' }}</button>
       </div>
     </form>
   </dialog>
