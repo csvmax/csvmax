@@ -1573,6 +1573,8 @@ watch(tables, (list) => {
 .win-title { flex: 1; min-width: 0; overflow: hidden; font-weight: 600; letter-spacing: 0.01em; text-overflow: ellipsis; white-space: nowrap; }
 .win-close { display: grid; flex: none; place-items: center; width: 30px; height: 28px; padding: 0; border: none; background: transparent; color: inherit; }
 .win-close:hover { background: var(--hover); }
+/* Minimize and Maximize sit flush against the ×, as one group: cancel the bar's gap between them. */
+.win-controls + .win-close { margin-left: -9px; }
 .x { position: relative; width: 12px; height: 12px; }
 .x::before, .x::after { content: ''; position: absolute; inset: 5px -1px; background: currentColor; transform: rotate(45deg); }
 .x::after { transform: rotate(-45deg); }

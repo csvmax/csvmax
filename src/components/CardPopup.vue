@@ -859,6 +859,7 @@ header button {
 header button:hover:not(:disabled) { background: var(--hover); border-color: var(--edge); }
 header button:disabled { color: var(--muted); cursor: default; }
 header .close { border: none; }
+.win-controls + .close { margin-left: -6px; }
 .x { position: relative; width: 12px; height: 12px; }
 .x::before, .x::after {
   content: '';

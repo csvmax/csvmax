@@ -554,6 +554,7 @@ const plural = (n, word) => `${n.toLocaleString()} ${n === 1 ? word : `${word}s`
 h2 { margin: 0; white-space: nowrap; font-size: 17px; font-weight: 600; letter-spacing: 0.02em; }
 .note { margin: 0 20px 10px; color: var(--muted-2); font-size: 13px; }
 code { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12px; padding: 0 4px; background: var(--hover); }
+.win-controls + .close { margin-left: -14px; }
 .close {
   align-self: center;
   display: grid;

@@ -11,11 +11,11 @@ const max = computed(() => !!desk.wins[props.winKey]?.max)
 <template>
   <span class="win-controls" :style="{ '--w': `${size[0]}px`, '--h': `${size[1]}px` }">
     <button type="button" aria-label="Minimize" title="Minimize" @click="desk.minimize(winKey)">
-      <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 9.5h9" /></svg>
+      <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 6h9" /></svg>
     </button>
     <button v-if="maximize" type="button" :aria-label="max ? 'Restore' : 'Maximize'" :title="max ? 'Restore' : 'Maximize'" @click="desk.toggleMax(winKey)">
-      <svg v-if="max" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 3.5V1h7.5v7.5H8.5" /><rect x="1" y="3.5" width="7.5" height="7.5" /></svg>
-      <svg v-else viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" /></svg>
+      <svg v-if="max" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 4V1.5h6.5V8H8" /><rect x="1.5" y="4" width="6.5" height="6.5" /></svg>
+      <svg v-else viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" /></svg>
     </button>
   </span>
 </template>
@@ -33,5 +33,5 @@ button {
   color: inherit;
 }
 button:hover { background: var(--hover); }
-svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 </style>
