@@ -250,6 +250,8 @@ button { border: none; background: transparent; color: var(--ink); font: inherit
 .recent .row { padding-left: 10px; }
 /* A file's Rename, Move and Delete: at the row's end while it is hovered or focused (always on touch screens). */
 .item { display: flex; align-items: center; }
+/* The row gives way to the actions: its name shortens with … instead of the list scrolling sideways. */
+.item > .row { flex: 1; min-width: 0; }
 .item:hover, .item:focus-within { background: var(--hover); }
 .item .row:hover, .item .row:focus-visible { background: none; }
 .acts { display: none; flex: none; gap: 2px; padding-right: 6px; }
