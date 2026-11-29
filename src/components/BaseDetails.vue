@@ -18,8 +18,8 @@ import { appPrompt } from '../prompts.js'
 // Edit details…: everything in the base file. Its name, icon (a suggested one, or any Lucide icon found by search),
 // the icon's color and the page's background (a palette, or any #rrggbb; the dark theme's are worked out), and its
 // tables: each a name and a CSVY file on the server, added and changed with the path picker or created here
-// (New table…), reordered and taken out; and its apps: each a name, an icon, its place (in the header, or a view of
-// some of the tables), its HTML (Edit HTML…, New app…), reordered and taken out. Three tabs: Details, Tables, Apps.
+// (New table…), reordered and taken out; and its apps: each a name, an icon, its place (in the header, a view of
+// some of the tables, or on demand: opened only by Button fields), its HTML (Edit HTML…, New app…), reordered and taken out. Three tabs: Details, Tables, Apps.
 // Nothing is written until Save, which writes the apps' files and the base file (action) and closes; what goes wrong
 // shows here.
 const props = defineProps({
@@ -28,12 +28,12 @@ const props = defineProps({
   tables: { type: Array, required: true },
   baseKey: { type: String, required: true },
   // async ({ name, icon, iconColor, background, tables, apps }): saves; throws saying why not. apps: [{ path ('' for a
-  // new one), name, icon, viewOf (table names), edits, html (null when unchanged) }] (BaseApp applyApps).
+  // new one), name, icon, viewOf (table names), onDemand, edits, html (null when unchanged) }] (BaseApp applyApps).
   action: { type: Function, required: true },
   // An encrypted base: its tables are inside its file. Add tables… copies CSVY files from the server into it, New
   // table… makes an empty one there (a table to add is { id: null, path: '', from: its server file or none }).
   sealed: Boolean,
-  // The base's apps ([{ name, path, icon?, viewOf?, edits? }]), readHtml (app) → its HTML, columns () → [{ name,
+  // The base's apps ([{ name, path, icon?, viewOf?, onDemand?, edits? }]), readHtml (app) → its HTML, columns () → [{ name,
   // columns }] for Copy prompt for AI.
   apps: { type: Array, default: () => [] },
   readHtml: { type: Function, default: null },
@@ -142,11 +142,11 @@ function move(i, by, list = tables.value) {
 
 // --- Apps ------------------------------------------------------------------
 // Each { key, path ('' for a new one), name, icon ('' for the default), kind ('base': in the header; 'view': a view of
-// the tables in views, by key), edits, html (null until edited here) }.
+// the tables in views, by key; 'demand': on demand, opened only by Button fields), edits, html (null until edited here) }.
 const apps = ref(
   props.apps.map((a) => {
     const views = (a.viewOf ?? []).map((n) => tables.value.find((t) => t.name === n)?.key).filter(Boolean)
-    return { key: nextKey++, path: a.path, name: a.name, icon: a.icon ?? '', kind: views.length ? 'view' : 'base', views, edits: !!a.edits, html: null }
+    return { key: nextKey++, path: a.path, name: a.name, icon: a.icon ?? '', kind: a.onDemand ? 'demand' : views.length ? 'view' : 'base', views, edits: !!a.edits, html: null }
   })
 )
 // Edit HTML… and New app…: { app (null for a new one), html } while AppDialog is up.
@@ -267,6 +267,7 @@ async function submit() {
         name: a.name.trim().replace(/\s+/g, ' '),
         icon: a.icon || undefined,
         viewOf: a.kind === 'view' ? viewNames(a) : [],
+        onDemand: a.kind === 'demand',
         edits: a.edits,
         html: a.html,
       })),
@@ -429,7 +430,7 @@ onMounted(() => dialog.value.showModal())
         </fieldset>
 
         <fieldset v-if="section === 'apps'" class="field">
-          <legend>Apps <span class="muted">— HTML pages that show the tables: in the header, or as a view of some tables</span></legend>
+          <legend>Apps <span class="muted">— HTML pages that show the tables: in the header, as a view of some tables, or on demand</span></legend>
           <ol v-if="apps.length" class="apps">
             <li v-for="(a, i) in apps" :key="a.key" class="app">
               <div class="table">
@@ -452,6 +453,7 @@ onMounted(() => dialog.value.showModal())
                 <select v-model="a.kind" class="place" :aria-label="`Where ${a.name} shows`">
                   <option value="base">In the header</option>
                   <option value="view">View of tables</option>
+                  <option value="demand">On demand</option>
                 </select>
                 <span class="where muted" :title="a.path && !sealed ? a.path : undefined">
                   <template v-if="!a.path">new{{ sealed ? ', inside the base' : '' }}</template>
@@ -516,7 +518,8 @@ onMounted(() => dialog.value.showModal())
           <AiPrompt v-if="promptColumns" :build="(samples) => appPrompt(guide, name, promptColumns, samples)" @close="promptColumns = null" />
           <p class="muted note">
             In the header: a button left of Full screen (an icon on a desktop). A view of tables: in each of those tables'
-            Table | Gallery | Text switcher, before Text. Files are written when you Save{{ sealed ? ', inside the encrypted base' : '' }}.
+            Table | Gallery | Text switcher, before Text. On demand: nowhere on its own; a table's Button field opens it for
+            a row. Files are written when you Save{{ sealed ? ', inside the encrypted base' : '' }}.
           </p>
         </fieldset>
       </div>
@@ -536,6 +539,7 @@ onMounted(() => dialog.value.showModal())
     :base-name="name"
     :columns="columns"
     :views="appEdit.app?.kind === 'view' ? viewNames(appEdit.app) : []"
+    :on-demand="appEdit.app?.kind === 'demand'"
     :action="doneApp"
     @close="appEdit = null"
   />

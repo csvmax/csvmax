@@ -112,6 +112,15 @@ export function createBridge(base) {
         schedule(f)
       }
     },
+    /**
+     * One row of a table as rows() gives it, for an app a Button field opens (its csvmax.context.row): { columns: the
+     * names, values: typed as rows() has them, id: its $id }, or null when the table has no such row.
+     */
+    async row(table, id) {
+      const r = await rows({ table, view: false })
+      const i = r.ids.indexOf(id)
+      return i < 0 ? null : { columns: r.columns.map((c) => c.name), values: r.rows[i], id }
+    },
     /** Every frame hears ev (the theme) now. */
     broadcast(event, detail) {
       for (const f of frames) f.send({ type: 'event', event, detail })

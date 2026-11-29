@@ -32,6 +32,7 @@ import WindowControls from './components/WindowControls.vue'
 import WindowEdges from './components/WindowEdges.vue'
 import { createDesk, escCloses, followIndex } from './windows.js'
 import AppFrame from './components/AppFrame.vue'
+import DeskScope from './components/DeskScope.vue'
 import AppButtons from './components/AppButtons.vue'
 import { createBridge } from './appbridge.js'
 import { themeNow } from './apps.js'
@@ -152,6 +153,7 @@ function closeAll() {
   sqlReport.value = null
   for (const app of apps.values()) app.closeReport()
   openedApps.value = new Set(activeApp.value ? [activeApp.value] : [])
+  for (const b of buttonApps.value) closeButtonApp(b)
 }
 
 // Show as Desktop / Show as Tabs (the base's menu): saved in the base file, for everyone who opens it. Back to tabs
@@ -358,10 +360,10 @@ async function contentNow(b = base.value, list = tables.value) {
     apps: await Promise.all((b.apps ?? []).map(async (a) => ({ id: aidOf(a.path), ...appFields(a), html: await server.readFile(a.path) }))),
   })
 }
-// An encrypted base's apps are in the vault too, as <base key>#<id>.app.html; the content has each as { id, name, icon?, edits?, html }.
+// An encrypted base's apps are in the vault too, as <base key>#<id>.app.html; the content has each as { id, name, icon?, viewOf? or onDemand?, edits?, html }.
 const appVaultKey = (id) => `${props.baseKey}#${id}.app.html`
 const aidOf = (path) => path.slice(props.baseKey.length + 1, -'.app.html'.length)
-const appFields = (a) => ({ name: a.name, ...(a.icon ? { icon: a.icon } : {}), ...(a.viewOf?.length ? { viewOf: [...a.viewOf] } : {}), ...(a.edits ? { edits: true } : {}) })
+const appFields = (a) => ({ name: a.name, ...(a.icon ? { icon: a.icon } : {}), ...(a.onDemand ? { onDemand: true } : a.viewOf?.length ? { viewOf: [...a.viewOf] } : {}), ...(a.edits ? { edits: true } : {}) })
 /** A decrypted file's content as contentNow gives it: names and fields made valid as readBase does, ids too. */
 function normalContent(c) {
   const ids = new Set()
@@ -377,12 +379,12 @@ function normalContent(c) {
     .map((a) => {
       const id = typeof a.id === 'string' && /^[\w-]{1,40}$/.test(a.id) && !ids.has(a.id) ? a.id : newTableId()
       ids.add(id)
-      return { id, name: typeof a.name === 'string' ? a.name : '', icon: a.icon, viewOf: a.viewOf, edits: a.edits, html: a.html }
+      return { id, name: typeof a.name === 'string' ? a.name : '', icon: a.icon, viewOf: a.viewOf, onDemand: a.onDemand, edits: a.edits, html: a.html }
     })
   const raw = {
     ...(c.base && typeof c.base === 'object' ? c.base : {}),
     tables: list.map((t) => ({ name: t.name || 'Table', path: vaultKey(t.id) })),
-    apps: appList.map((a) => ({ name: a.name.trim() || 'App', path: appVaultKey(a.id), icon: a.icon, viewOf: a.viewOf, edits: a.edits })),
+    apps: appList.map((a) => ({ name: a.name.trim() || 'App', path: appVaultKey(a.id), icon: a.icon, viewOf: a.viewOf, onDemand: a.onDemand, edits: a.edits })),
   }
   const { tables: named, apps: namedApps, ...fields } = normalBase(raw, props.baseKey)
   const { tables: _, apps: _a, ...obj } = baseObject({ ...fields, tables: [], apps: [] })
@@ -878,6 +880,10 @@ function contextOf(t) {
       wanted.value.delete(other)
       return copy(pair)
     },
+    /** The base's apps a Button field can open: [{ name, place: 'demand' | 'header' | 'view' }], on-demand ones first in the picker. */
+    apps: () => baseApps.value.map((a) => ({ name: a.name, place: a.onDemand ? 'demand' : appViews(a, tableNames.value).length ? 'view' : 'header' })),
+    /** A Button field pressed: the app it names, for its row (openButtonApp). */
+    openApp: (request) => openButtonApp(id, request),
     addColumn: (other, column) => hub.api(other)?.addColumn(column),
     dropColumn: (other, column) => hub.api(other)?.dropColumn(column) ?? null,
     putColumn: (other, out) => hub.api(other)?.putColumn(out),
@@ -1038,8 +1044,8 @@ const noData = () => ({ columns: [], rows: [], types: [] })
 // answers their calls from the tables' Apps and tells them of the tables' changes. Edit details' Apps tab manages them.
 const baseApps = computed(() => base.value?.apps ?? [])
 const tableNames = computed(() => tables.value.map((t) => t.name))
-/** The base-level apps: views of none of the base's tables. */
-const levelApps = computed(() => baseApps.value.filter((a) => !appViews(a, tableNames.value).length))
+/** The base-level apps: views of none of the base's tables, and not on demand. */
+const levelApps = computed(() => baseApps.value.filter((a) => !a.onDemand && !appViews(a, tableNames.value).length))
 /** The apps that are views of table t, in the base's order. */
 const viewsOf = (t) => baseApps.value.filter((a) => appViews(a, tableNames.value).includes(t.name))
 // The header's order of the base-level apps for this page (paths): one picked from the dropdown of the rest goes first,
@@ -1197,7 +1203,7 @@ async function applyApps(list) {
   let files = null
   const put = (path, html, entry) => (appHtml.value = { ...appHtml.value, [path]: { html, error: '', stamp: sealedBase ? '' : stampOf(entry) } })
   for (const a of list) {
-    const fields = { name: a.name, icon: a.icon, viewOf: a.viewOf, edits: a.edits }
+    const fields = { name: a.name, icon: a.icon, viewOf: a.viewOf, onDemand: a.onDemand, edits: a.edits }
     let path = a.path
     if (!path) {
       if (sealedBase) {
@@ -1234,6 +1240,75 @@ async function applyApps(list) {
   }
   return out
 }
+
+// --- Apps a Button field opens ------------------------------------------------------
+// A table's Button field with Open app (CsvTable compileButton) opens one of the base's apps for a row: on a desktop
+// a window on it, in tabs a popup on a layer over the page (popupDesk), which leaves the page usable so another row's
+// button opens another one beside it. Each knows its table, row, parameter and the row's values when it opened
+// (csvmax.context's table, param and row); the same button of the same row brings its own back to the front instead
+// of opening another. Its frame stays mounted while it is open (its state with it) and goes when it closes. Any app of
+// the base can be opened so; On demand is the place for the ones only buttons open.
+const popupDesk = createDesk()
+// [{ key, path: the app's, tableId, row (Tabulator's), column: the Button's, param, data: { columns, values, id } }].
+// Shallow: rows are compared by identity.
+const buttonApps = shallowRef([])
+let nextButtonApp = 1
+const buttonDesk = () => (desktop.value ? desk : popupDesk)
+const POPUP = { w: 760, h: 540 }
+/** Where a popup's box goes: as big as POPUP, the first one in the middle of the page. */
+function popupBox() {
+  const el = popupDesk.el.value
+  const W = el?.clientWidth || innerWidth
+  const H = el?.clientHeight || innerHeight
+  return { ...POPUP, start: { x: Math.max(16, Math.round((W - POPUP.w) / 2) - 30), y: Math.max(16, Math.round((H - POPUP.h) / 2) - 30) } }
+}
+const buttonBox = () => (desktop.value ? { w: 760, h: 540 } : popupBox())
+const buttonApp = (b) => baseApps.value.find((a) => a.path === b.path) ?? null
+/** A Button pressed in table id's row: request is { app: its name, param, row, id: its place in the file, column }. */
+async function openButtonApp(id, { app: name, param, row, id: rowId, column }) {
+  const t = tables.value.find((x) => x.id === id)
+  const a = baseApps.value.find((x) => x.name === name)
+  if (!t || !a) return
+  const open = buttonApps.value.find((b) => b.path === a.path && b.tableId === id && b.row === row && b.column === column)
+  if (open) return void buttonDesk().restore(open.key)
+  loadApp(a)
+  let data = null
+  try {
+    data = await bridge.row(t.name, rowId)
+  } catch {}
+  const key = `b${nextButtonApp++}`
+  buttonApps.value = [...buttonApps.value, { key, path: a.path, tableId: id, row, column, param, data }]
+  const d = buttonDesk()
+  d.open(key, buttonBox())
+  d.label(key, `${a.name} · ${param}`, a.icon || 'app-window')
+}
+function closeButtonApp(b) {
+  buttonDesk().close(b.key)
+  buttonApps.value = buttonApps.value.filter((x) => x !== b)
+}
+function onButtonAppKey(e, b) {
+  if (!escCloses(e)) return
+  e.preventDefault()
+  closeButtonApp(b)
+}
+// Between a desktop and tabs (a small screen, or the layout): each one open gets a box on the other desk, as it was if
+// it had one there.
+watch(desktop, () => {
+  const d = buttonDesk()
+  for (const b of buttonApps.value)
+    if (!d.has(b.key)) {
+      d.open(b.key, buttonBox())
+      d.label(b.key, `${buttonApp(b)?.name ?? ''} · ${b.param}`, buttonApp(b)?.icon || 'app-window')
+    }
+})
+// One whose app or table left the base closes.
+watch(
+  () => [baseApps.value.map((a) => a.path).join('\n'), tables.value.map((t) => t.id).join(',')],
+  () => {
+    const gone = buttonApps.value.filter((b) => !buttonApp(b) || !tables.value.some((t) => t.id === b.tableId))
+    for (const b of gone) closeButtonApp(b)
+  }
+)
 
 // --- Open, close, disconnect ---------------------------------------------------
 const openDialog = ref(false)
@@ -1613,6 +1688,50 @@ watch(tables, (list) => {
             />
           </div>
         </section>
+        <!-- Apps Button fields opened: windows on a desktop, popups on a layer over the page in tabs. -->
+        <DeskScope :desk="desktop ? desk : popupDesk">
+          <div :ref="(el) => (popupDesk.el.value = el)" :class="desktop ? 'button-apps' : 'popup-layer'">
+            <section
+              v-for="b in buttonApps"
+              v-show="buttonDesk().visible(b.key)"
+              :key="b.key"
+              class="table-win app-win window button-app"
+              :class="{ front: buttonDesk().front(b.key), max: buttonDesk().wins[b.key]?.max }"
+              :style="buttonDesk().style(b.key)"
+              role="dialog"
+              :aria-label="`${buttonApp(b)?.name} · ${b.param}`"
+              tabindex="-1"
+              :data-win="b.key"
+              @pointerdown.capture="buttonDesk().raise(b.key)"
+              @focusin="buttonDesk().raise(b.key)"
+              @keydown="onButtonAppKey($event, b)"
+            >
+              <WindowEdges v-if="!buttonDesk().wins[b.key]?.max" :win-key="b.key" />
+              <div class="win-bar" @pointerdown="!$event.target.closest('button') && buttonDesk().grab($event, b.key)" @dblclick="!$event.target.closest('button') && buttonDesk().toggleMax(b.key)">
+                <BaseIcon :icon="buttonApp(b)?.icon || 'app-window'" :color="base.iconColor" class="win-tile" />
+                <span class="win-title">{{ buttonApp(b)?.name }} <span class="win-param">· {{ b.param }}</span></span>
+                <WindowControls v-if="desktop" :win-key="b.key" maximize />
+                <button class="win-close" :aria-label="`Close ${buttonApp(b)?.name}`" title="Close (Esc)" @click="closeButtonApp(b)"><span class="x" /></button>
+              </div>
+              <div class="app-body">
+                <AppFrame
+                  v-if="buttonApp(b)"
+                  :app="buttonApp(b)"
+                  :html="appHtml[b.path]?.html ?? null"
+                  :error="appHtml[b.path]?.error ?? ''"
+                  :base-name="base.name"
+                  :table="tables.find((t) => t.id === b.tableId)?.name ?? ''"
+                  :param="b.param"
+                  :row="b.data"
+                  :shown="buttonDesk().visible(b.key)"
+                  @press="buttonDesk().raise(b.key)"
+                  @retry="loadApp(buttonApp(b), true)"
+                  @edit="details = 'apps'"
+                />
+              </div>
+            </section>
+          </div>
+        </DeskScope>
         <div v-if="desktop && desk.docked().length" ref="dock" class="dock" role="list" aria-label="Minimized windows">
           <div v-for="key in desk.docked()" :key="key" role="listitem">
             <button class="dock-bar" :title="`${desk.wins[key].title} — restore`" @click="desk.restore(key)">
@@ -2008,6 +2127,12 @@ watch(tables, (list) => {
 /* An app: its frame under its title bar (a window) or the base's header (a tab). */
 .app-win { display: flex; flex-direction: column; background: var(--bg); }
 .app-body { position: relative; flex: 1; min-height: 0; }
+/* Apps Button fields opened: on a desktop its windows (the wrapper takes no part in their stacking); in tabs a layer
+   over the page, over the row popup (so a button pressed there shows its app) and under dialogs; only its popups take presses. */
+.button-apps { display: contents; }
+.popup-layer { position: absolute; inset: 0; z-index: 9050; overflow: hidden; pointer-events: none; }
+.popup-layer > .button-app { pointer-events: auto; }
+.win-param { color: var(--muted-2); font-weight: 400; }
 header {
   display: flex;
   align-items: flex-end;

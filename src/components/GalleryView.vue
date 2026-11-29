@@ -192,7 +192,7 @@ function cardOf(row) {
         field,
         lines,
         name: titles.value.get(field) || 'Untitled',
-        node: props.api.text(row, field) ? props.api.value(row, field, lines) : null,
+        node: props.api.shows(row, field) ? props.api.value(row, field, lines) : null,
       }
     }),
   }

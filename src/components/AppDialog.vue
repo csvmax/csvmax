@@ -21,6 +21,8 @@ const props = defineProps({
   columns: { type: Function, required: true },
   // The tables the app is a view of, by name ([] for an app in the header), for the prompt.
   views: { type: Array, default: () => [] },
+  // An on-demand app: opened by Button fields only (its prompt says so).
+  onDemand: Boolean,
   // async ({ name, html }): keeps it; throws saying why not.
   action: { type: Function, required: true },
 })
@@ -83,7 +85,7 @@ onMounted(() => dialog.value.showModal())
         <a href="apps-guide.md" target="_blank" rel="noopener">How to build an app</a>
       </p>
       <button type="button" class="prompt-toggle" :aria-expanded="!!promptColumns" @click="togglePrompt">Copy prompt for AI</button>
-      <AiPrompt v-if="promptColumns" :build="(samples) => appPrompt(guide, baseName, promptColumns, samples, views)" @close="promptColumns = null" />
+      <AiPrompt v-if="promptColumns" :build="(samples) => appPrompt(guide, baseName, promptColumns, samples, views, onDemand)" @close="promptColumns = null" />
       <p v-if="error" class="error" role="alert"><span class="dot" />{{ error }}</p>
       <div class="actions">
         <button type="button" @click="dialog.close()">Cancel</button>

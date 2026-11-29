@@ -308,7 +308,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   - Number: **Number**, **Currency**, **Percent**, **Auto-number**.
   - Date & time: **Date**, **Date & time**, **Time**.
   - **Duration**.
-  - Computed: **Formula**.
+  - Computed: **Formula**, **Button**.
   - Links (a base's CSVY tables only): **Link**, **Lookup**, **Rollup** (see
     [Links between tables](#links-between-tables)).
 
@@ -587,6 +587,25 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   out by the formula instead), and a Formula column turned any other type
   writes the results it shows into a real column of the file. Either is one
   step ⌘Z undoes.
+- **Button columns**: Insert ▸ Button column… in a header's right-click menu
+  (or Button… in the **+** column), or Field settings → Button, adds a button
+  to every row, worked out per row like a formula and, like one, not in the
+  file. Its **label** is fixed text (Open, Track) or a formula per row (`"Track
+  " & {Order}`, the fixed text when it gives nothing). Its **action** is
+  **Open URL** (a formula's result, read as a URL column reads a link: a bare
+  `example.com` gets https://, opened in a new browser tab) or, in a base's
+  table, **Open app** (one of the base's apps, given a parameter: a formula's
+  result, or by default the table's name and the row's first cell, `Orders:
+  1042`; see [Apps](#apps)). A row whose URL or parameter formula is empty or
+  fails gets a grayed-out button whose tooltip says why. Buttons show in the
+  grid, the row popup (and row windows) and on Gallery cards; a press on one
+  never edits the cell or opens the card. Each cell's text is the button's
+  target (its URL or parameter): that is what filters, sorting, Current view
+  downloads, SQL and `csvmax.rows()` see. Copy as Markdown writes an Open URL
+  button as `[label](URL)` and an Open app one as its label; Copy as SVG draws
+  the label. The column is stored with the view (CSVY `types:`) as `{ type:
+  button, label, labelFormula?, action: url | app, url | app and param?,
+  after }`, and renaming a column its formulas use rewrites them.
 - **Copy prompt for AI**, in a formula's Field settings, the SQL popup and
   the SQL reports dropdown, shows a read-only box with a prompt for any AI assistant and
   copies it; nothing is sent anywhere. The formula prompt explains the formula
@@ -1273,8 +1292,8 @@ types:
 
 An **app** is an HTML page that shows a base's tables: a chart, a dashboard, a
 board, a calendar. It is a `<Name>.app.html` file on the server, listed in the
-base file under `apps:`. Apps are **read-only** for now. Each app is one of two
-kinds:
+base file under `apps:`. Apps are **read-only** for now. Each app has one of
+three places:
 
 - **Base-level** (the default): a button in the header, left of Full screen,
   that shows the app in place of the table (no table tab looks picked, the
@@ -1295,10 +1314,21 @@ kinds:
   table it shows (`csvmax.context.table`), so one app can be a view of
   several tables. The view picked is remembered as any view is: in the URL
   (`?table=Orders&view=Kanban`) and in the table's CSVY (`tab: Kanban`).
+- **On demand** (`onDemand: true`): shown nowhere on its own; a table's
+  [Button column](#features) with Open app opens it for a row, in a popup over
+  the page (tabs) or a window on the desktop, with its title bar naming the app
+  and the parameter. The page around a popup stays usable, so another row's
+  button opens another popup beside it; the same row's same button brings its
+  own popup back to the front instead. The app is told the table, the
+  parameter and the row's values as `csvmax.rows()` gives them
+  (`csvmax.context.table`, `.param`, `.row`). A button can open any app of the
+  base, a header or view app too (in its own popup, with that context); On
+  demand is for the ones only buttons open, and the Button's app list shows
+  them first.
 
 - **Managing them**: the base's menu → **Edit details…** → **Apps** (the
   dialog's tabs are Details, Tables and Apps): each app's name, icon and place
-  (In the header, or View of tables with the tables picked), its order (the
+  (In the header, View of tables with the tables picked, or On demand), its order (the
   arrows), **Edit HTML…**, **New app…** (a name and the HTML; its file goes next
   to the base file), **Copy prompt for AI** (the guide below with the base's
   tables and their column types: paste it into any AI assistant, describe the
@@ -1310,8 +1340,10 @@ kinds:
   (`public/apps-guide.md`), is the single description of the file, the `apps:`
   entry, the bridge API and the sandbox, written for people and for AI agents
   that write the files to the server themselves (Highland's MCP).
-- **The bridge**: each app gets a `csvmax` object (protocol version 2):
-  `context` (`{ table }`: the table a view shows, `null` for a base-level app),
+- **The bridge**: each app gets a `csvmax` object (protocol version 3):
+  `context` (`{ table, param, row }`: the table a view shows or the Button's
+  table, `null` for a base-level app; `param` and `row`, the Button's parameter
+  and its row's values with `$id`, `null` unless a Button opened it),
   `tables()` (columns with csvmax's types), `rows(table, { view, values })` (as
   the table's view shows them, filters, sort and hidden columns applied, or
   every row; typed values as SQL reports read them, or the cells' text; the
@@ -1321,7 +1353,7 @@ kinds:
   edits is one event, a quarter second after the last, at least once a second
   while it goes on, and only while the app shows; light / dark switched) and
   `theme` (the mode and the main colors, also as `--csvmax-*` CSS variables).
-  Version 2 only adds to version 1, so apps written for it keep working.
+  Each version only adds to the one before, so apps written for 1 or 2 keep working.
 - **The sandbox**: an app runs in a frame with `sandbox="allow-scripts"` (its own
   opaque origin: no csvmax storage, server token or passphrase) inside a second
   one that holds its Content Security Policy: no `fetch`, WebSockets, beacons,
@@ -1344,6 +1376,9 @@ apps:                        # in the base file, in button, view and icon order
   - name: Kanban             # a view of tables (not Table, Gallery or Text)
     path: sales/Kanban.app.html
     viewOf: [Orders, Customers]  # or one name; none of the base's tables: base-level
+  - name: Order card         # on demand: opened only by Button columns
+    path: sales/Order card.app.html
+    onDemand: true           # then viewOf is left out
 ```
 
 `edits: true` on an entry is kept and reserved for editing from apps, which
@@ -1708,11 +1743,13 @@ src/
     SuggestionsDialog.vue   the Review suggestions dialog: suggested types per column, apply or dismiss
     FormatFields.vue        the type sidebar with icons, and a type's format settings with an example
     FormulaFields.vue       Formula settings in it: formula, hint, examples, preview with error count, result format
+    ButtonFields.vue        Button settings in it: label (text or formula), Open URL or Open app with its app and parameter, the first rows' buttons
     ColumnsMenu.vue         the Hide columns dropdown
     DownloadMenu.vue        the Download and Copy as dropdowns: one item per option (App.vue's DOWNLOADS, COPIES), each with a note
     BaseHeader.vue          base mode's header: icon and name with the base's menu (Show as Desktop / Tabs), a tab per table, "N more"
     WindowControls.vue      a desktop window's Minimize and Maximize / Restore buttons
-    AppFrame.vue            a base's app in its sandboxed frames, answering its calls (appbridge.js), told its table as a view
+    AppFrame.vue            a base's app in its sandboxed frames, answering its calls (appbridge.js), told its table as a view, or a Button's table, param and row
+    DeskScope.vue           provides a desk (windows.js) to what is in it: Button-opened apps' popups in tabs have one of their own
     AppButtons.vue          the header's base-level apps: a named button, icon buttons, or two and a dropdown; one dropdown on a small screen
     PickMenu.vue            the dropdown the header's apps and the view switcher share: pick one, the one shown checked
     AppDialog.vue           Edit details' New app… and Edit HTML…: an app's name and HTML, with Copy prompt for AI

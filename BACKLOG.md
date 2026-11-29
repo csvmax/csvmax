@@ -500,7 +500,7 @@ Remove an item when it is fixed; add new ones as they come up.
 
 ## Apps in bases
 
-- **Editing from apps (next batch)**: the bridge is read-only (protocol 2,
+- **Editing from apps (next batch)**: the bridge is read-only (protocol 3,
   `csvmax.canEdit` false). Planned: calls to set a cell, add and delete rows,
   as steps in the table's undo history, only for an `apps:` entry with
   `edits: true` (read and kept already, gating nothing yet), then
@@ -553,6 +553,27 @@ Remove an item when it is fixed; add new ones as they come up.
 - A rename in Edit details' Apps tab moves the app's file within its folder;
   New app… always writes next to the base file (another folder only by
   editing the base file).
+
+## Button columns and on-demand apps
+
+- An app a Button opened gets its row (`csvmax.context.row`) as it was when the
+  button was pressed: an edit to the row afterwards doesn't update it (the app
+  can read `rows({ view: false })` again on `change`).
+- "The same row's button raises its popup" goes by the grid's row object: after
+  the table is rebuilt (Header row toggled, the file changed elsewhere and
+  loaded again) the same row's button opens a second popup.
+- Popups and windows apps were opened in by buttons aren't remembered: a reload
+  closes them, as it does every desktop window.
+- In tabs, those popups have no Minimize or Maximize (only × and Esc) and no
+  dock; they stay over the page when another table is picked.
+- A Button can open a header or view app too: it is another frame, with the
+  Button's context, beside the one in the header or the view switcher.
+- The default parameter is the table's name and the row's first cell
+  (`Orders: 1042`); two rows with the same first cell give the same parameter.
+- Copy as SVG draws a button as its label in plain text; Current view downloads
+  and SQL give its target (URL or parameter), not its label.
+- A Button's Open app in a table opened outside its base is grayed out (its
+  tooltip says to open the base); its CSVY keeps the app's name.
 
 ## Links between a base's tables
 

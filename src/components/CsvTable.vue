@@ -220,14 +220,50 @@ let markdownLoad = null
  * the link column it reads through, the other table's column and the rollup's function.
  */
 const linkedDef = (name, { type, link, field, fn = null, after = null, showDecimals = null }) => ({ name, kind: type, link, field, fn, formula: '', format: null, after, showDecimals })
-/** A computed column's entry: a formula's, or a lookup's or rollup's. */
+/**
+ * A Button column's def (types.js columnType's button): worked out per row as a formula is (compileButton), its
+ * settings (label, labelFormula, action, url, app, param) in button.
+ */
+function buttonDef(name, entry) {
+  const { type, after, ...button } = types.columnType({ ...entry, type: 'button' })
+  return { name, kind: 'button', button, formula: '', format: null, after }
+}
+/** A Button column's entry as the view keeps it: only what its label and action use. */
+const buttonEntry = ({ button: b, after }) => ({
+  type: 'button',
+  label: b.label,
+  ...(b.labelFormula !== null ? { labelFormula: b.labelFormula } : {}),
+  action: b.action,
+  ...(b.action === 'app' ? { app: b.app, ...(b.param.trim() ? { param: b.param } : {}) } : { url: b.url }),
+  after,
+})
+/** A computed column's def for its entry (a formula's, a lookup's, a rollup's or a button's), named name. */
+const defOf = (name, entry) =>
+  entry.type === 'formula'
+    ? { name, formula: entry.formula, format: entry.format ?? null, after: entry.after ?? null }
+    : entry.type === 'button'
+      ? buttonDef(name, entry)
+      : linkedDef(name, entry)
+/** A computed column's entry: a formula's, or a lookup's, rollup's or button's. */
 const defEntry = (def) =>
   def.kind === 'lookup'
     ? { type: 'lookup', link: def.link, field: def.field, after: def.after }
     : def.kind === 'rollup'
       ? { type: 'rollup', link: def.link, field: def.field, fn: def.fn, after: def.after, ...(def.showDecimals === null ? {} : { showDecimals: def.showDecimals }) }
-      : { type: 'formula', formula: def.formula, format: def.format ?? null, after: def.after }
-const isComputed = (entry) => ['formula', 'lookup', 'rollup'].includes(entry?.type)
+      : def.kind === 'button'
+        ? buttonEntry(def)
+        : { type: 'formula', formula: def.formula, format: def.format ?? null, after: def.after }
+const isComputed = (entry) => ['formula', 'lookup', 'rollup', 'button'].includes(entry?.type)
+/** Whether a computed column's def reads another table through a link (a lookup or a rollup). */
+const isLinked = (def) => def.kind === 'lookup' || def.kind === 'rollup'
+/** Every formula's text, for an undo to put back as it was (a Button's settings, which hold its formulas, too). */
+const formulaTexts = () => formulaDefs.map((d) => [d, d.formula, d.button ? { ...d.button } : null])
+function putTexts(texts) {
+  for (const [d, text, button] of texts) {
+    d.formula = text
+    if (button) d.button = button
+  }
+}
 
 function restore(view) {
   // Another file: its widths are its own, never moved over from this one's columns.
@@ -242,8 +278,7 @@ function restore(view) {
   for (const [title, fn] of view?.summaries ?? []) summaries.set(title, fn)
   formulaDefs = []
   for (const [title, entry] of view?.types ?? []) {
-    if (entry.type === 'formula') formulaDefs.push({ name: title, formula: entry.formula, format: entry.format ?? null, after: entry.after ?? null })
-    else if (entry.type === 'lookup' || entry.type === 'rollup') formulaDefs.push(linkedDef(title, entry))
+    if (isComputed(entry)) formulaDefs.push(defOf(title, entry))
     else kinds.set(title, entry)
   }
   for (const [title, width] of view?.widths ?? []) widths.set(title, width)
@@ -290,6 +325,7 @@ const isLong = (field) => typeName(field) === 'longtext'
 const isServerPath = (field) => typeName(field) === 'serverpath'
 const isAuto = (field) => typeName(field) === 'autonumber'
 const isLink = (field) => typeName(field) === 'link'
+const isButton = (field) => typeName(field) === 'button'
 /** A link column's other side, { field, table, other }, while the table is in its base; null where it only shows. */
 const pairOf = (field) => (props.links && isLink(field) ? props.links.linksOf().find((l) => l.field === titles.get(field)) ?? null : null)
 /** Whether the table is in a link pair: its first column names its rows there, so it stays first. */
@@ -1262,6 +1298,8 @@ function column(field) {
     variableHeight: true,
     // Both look the mode up on each call, so toggling it needs no new definition.
     formatter(cell, params, onRendered) {
+      // A Button column's cells are its buttons.
+      if (isButton(field)) return buttonNode(field, cell.getRow()._getSelf())
       const value = String(cell.getValue() ?? '')
       cell.getElement().classList.toggle('cell-invalid', !!cellProblem(field, value))
       const text = shownCell(field, value)
@@ -1319,6 +1357,8 @@ function formulaColumn(field) {
 /** Numbers as numbers, dates by time, text in natural order, errors and blanks last; see formula.js compare. */
 function formulaSorter(a, b, aRow, bRow, col, dir) {
   const field = col.getField()
+  // A Button column by its targets (its cells' text), blanks last.
+  if (isButton(field)) return !a !== !b ? (!a ? 1 : -1) * (dir === 'asc' ? 1 : -1) : collator.compare(a ?? '', b ?? '')
   const value = (row) => results.get(row._getSelf().data)?.[field] ?? null
   return formulaLib ? formulaLib.compare(value(aRow), value(bRow), dir) : collator.compare(a ?? '', b ?? '')
 }
@@ -1479,7 +1519,7 @@ async function deleteColumn(col, record = true, keepRefs = false) {
   const field = col.getField()
   if (record && linked() && field === csvFields()[0]) return emit('note', FIRST_STAYS)
   if (!isFormula(field)) {
-    const texts = formulaDefs.map((d) => [d, d.formula])
+    const texts = formulaTexts()
     const out = await removeColumn(field)
     if (record) table.modules.history.action('columnDelete', col._column, { out, texts })
     if (record) focusGrid()
@@ -1506,7 +1546,7 @@ async function deleteColumn(col, record = true, keepRefs = false) {
     width: widths.get(title),
     summary: summaries.get(title),
     hidden: hidden.has(title),
-    texts: formulaDefs.map((d) => [d, d.formula]),
+    texts: formulaTexts(),
   }
   widths.delete(title)
   summaries.delete(title)
@@ -1532,7 +1572,7 @@ async function restoreFormula(step) {
   if (step.width) widths.set(title, step.width)
   if (step.summary) summaries.set(title, step.summary)
   if (step.hidden) hidden.add(title)
-  for (const [d, text] of step.texts) d.formula = text
+  putTexts(step.texts)
   const field = `f${nextField++}`
   // A redo deletes the column it is now.
   step.field = field
@@ -1582,7 +1622,13 @@ function loadFormulaLib() {
 /** Point formulas at renamed columns: renames maps old name → new, names are the file's column names before. */
 function renameFormulaRefs(renames, names) {
   if (!renames.size || !formulaLib) return
-  for (const def of formulaDefs) def.formula = formulaLib.renameRefs(def.formula, renames, names)
+  const rename = (text) => formulaLib.renameRefs(text, renames, names)
+  for (const def of formulaDefs) {
+    def.formula = rename(def.formula)
+    // A Button's formulas: its label's, its URL's, its parameter's.
+    const b = def.button
+    if (def.kind === 'button') Object.assign(b, { labelFormula: b.labelFormula === null ? null : rename(b.labelFormula), url: rename(b.url), param: b.param.trim() ? rename(b.param) : b.param })
+  }
 }
 
 /**
@@ -1635,7 +1681,7 @@ function usesFormula(field, target, seen = new Set()) {
 
 /** A row's inputs for a formula: file cells as formulaInput reads them, other formula columns as their results. */
 const inputsOf = (inputs, data) =>
-  inputs.map((x) => (isFormula(x) ? results.get(data)?.[x] ?? null : formulaInput(x, data[x])))
+  inputs.map((x) => (isButton(x) ? String(data[x] ?? '') : isFormula(x) ? results.get(data)?.[x] ?? null : formulaInput(x, data[x])))
 
 /** Read every formula again against the column names, then work out every row. */
 async function refreshFormulas() {
@@ -1645,8 +1691,8 @@ async function refreshFormulas() {
   if (!formulaLib || t !== table || !ready) return
   const { fields, names } = refFields()
   for (const f of formulas.values()) {
-    f.compiled = f.def.kind ? compileLinked(f.def, names) : formulaLib.compile(f.def.formula, names)
-    f.format = f.def.kind ? props.links?.formatOf(f.def) ?? null : null
+    f.compiled = f.def.kind === 'button' ? compileButton(f.def, names) : f.def.kind ? compileLinked(f.def, names) : formulaLib.compile(f.def.formula, names)
+    f.format = isLinked(f.def) ? props.links?.formatOf(f.def) ?? null : null
     f.inputs = (f.compiled.refs ?? []).map((i) => fields[i])
   }
   orderFormulas()
@@ -1689,11 +1735,19 @@ function recompute(some = null) {
     let res = results.get(data)
     if (!res) results.set(data, (res = {}))
     for (const [field, f] of list) {
-      const value = f.compiled.error ?? f.compiled.evaluate(inputsOf(f.inputs, data))
+      const value = f.compiled.error ?? f.compiled.evaluate(inputsOf(f.inputs, data), data)
+      const was = res[field]
       res[field] = value
-      const text = f.format ? rollupText(value, f.format) : showResult(value, f.def.format)
+      // A Button's cell holds its target (its URL or parameter), what exports, filters and SQL see; it shows its label.
+      const text = value instanceof ButtonValue ? value.target : f.format ? rollupText(value, f.format) : showResult(value, f.def.format)
       if (value instanceof Error && !f.problems.has(text)) f.problems.set(text, value.message)
-      if (data[field] === text) continue
+      // A button whose label or state changed with its target the same is drawn again all the same.
+      const redraw = value instanceof ButtonValue && !(was instanceof ButtonValue && was.label === value.label && was.why === value.why && was.href === value.href)
+      if (data[field] === text) {
+        const cell = redraw && row.cells.find((c) => c.column.getField() === field)
+        if (cell?.loaded) cell.layoutElement()
+        continue
+      }
       changed = true
       const cell = row.cells.find((c) => c.column.getField() === field)
       if (cell) cell.setValueActual(text)
@@ -1790,7 +1844,7 @@ async function saveNewFormula({ name, entry }) {
   if (!table || !d) return
   const fields = fieldsInOrder()
   const anchor = fields.indexOf(d.anchor)
-  const def = entry.type === 'formula' ? { name, formula: entry.formula, format: entry.format, after: null } : linkedDef(name, entry)
+  const def = defOf(name, { ...entry, after: null })
   const field = await addFormulaAt(def, anchor < 0 ? fields.length : anchor + 1)
   table.modules.history.action('formulaAdd', table.getColumn(field)._column, { field })
   // Its cells have values from the start, so refreshFormulas sizes it to them (and its name), not NEW_WIDTH.
@@ -1810,8 +1864,9 @@ async function updateFormula(field, { name, entry }) {
     def.name = name
     retitleHeader(field)
   }
+  delete def.button
   if (entry.type === 'formula') Object.assign(def, { kind: undefined, formula: entry.formula, format: entry.format })
-  else Object.assign(def, linkedDef(def.name, entry), { after: def.after })
+  else Object.assign(def, defOf(def.name, entry), { after: def.after })
   await refreshFormulas()
   const col = table.getColumn(field)
   if (col && !col._column.widthFixed) refit(col)
@@ -1896,20 +1951,20 @@ HistoryModule.undoers.columnDelete = async ({ data }) => {
   if (titles.has(data.out.field)) return
   await putColumn(data.out)
   // After putColumn: without a header row it renames references as it gives out letters.
-  for (const [d, text] of data.texts) d.formula = text
+  putTexts(data.texts)
   emitView()
   refreshFormulas()
 }
 HistoryModule.redoers.columnDelete = async ({ data }) => {
   if (!titles.has(data.out.field)) return
-  data.texts = formulaDefs.map((d) => [d, d.formula])
+  data.texts = formulaTexts()
   data.out = await removeColumn(data.out.field)
 }
 
 /** A file column becomes a formula column of the same name, in its place. */
 async function dataToFormula(field, { name, entry }) {
   const data = await takeOutColumn(field)
-  data.def = entry.type === 'formula' ? { name, formula: entry.formula, format: entry.format, after: null } : linkedDef(name, entry)
+  data.def = defOf(name, { ...entry, after: null })
   data.formulaField = await addFormulaAt(data.def, data.index)
   columnsChanged()
   table.modules.history.action('toFormula', table.getColumn(data.formulaField)._column, data)
@@ -1998,6 +2053,20 @@ function previewFormula(formula, format = null) {
     scanned: scanned.length,
     rows: table.rowManager.rows.length,
   }
+}
+
+/** A Button's first rows, for the dialog: [{ label, target, why }] for the first rows shown. Null until formula.js is loaded. */
+function previewButton(entry) {
+  if (!formulaReady.value || !table || !ready) return null
+  const { fields, names } = refFields()
+  const compiled = compileButton(buttonDef('', entry), names)
+  const self = fieldDialog.value?.field ?? null
+  const inputs = compiled.refs.map((i) => fields[i])
+  const why = self && inputs.includes(self) ? 'A button can’t use its own column' : buttonAppProblem(entry)
+  return table.rowManager.getRows('active').slice(0, 4).map((r) => {
+    const v = compiled.evaluate(inputsOf(inputs, r.data), r.data)
+    return { label: v.label, target: v.target, why: why || v.why }
+  })
 }
 
 /**
@@ -3324,10 +3393,11 @@ function headerMenu(e, col) {
         { label: 'Column left', action: () => insertColumn(col, true) },
         { label: 'Column right', action: () => insertColumn(col, false) },
         { label: 'Formula column…', action: () => newFormula(col) },
+        { label: 'Button column…', action: () => newFormula(col, 'Button', 'button') },
       ],
     },
     { separator: true },
-    { label: isFormula(field) ? 'Delete formula column' : 'Delete column', action: () => deleteColumn(col) },
+    { label: isButton(field) ? 'Delete button column' : isFormula(field) ? 'Delete formula column' : 'Delete column', action: () => deleteColumn(col) },
   ])
 }
 
@@ -3923,7 +3993,7 @@ function openAddColumn(e) {
 async function addColumnEnd({ name, kind }) {
   adding.value = null
   if (!table || !ready) return
-  if (kind === 'formula' || types.LINK_TYPES.includes(kind)) return newFormula(undefined, name, kind)
+  if (kind === 'formula' || kind === 'button' || types.LINK_TYPES.includes(kind)) return newFormula(undefined, name, kind)
   const field = addTitle(props.doc.header ? name : '')
   const type = types.defaultEntry(kind)
   await addAt(field, type)
@@ -4417,6 +4487,8 @@ function linkInfo() {
     columnsOf: (t) => links.columnsOf(t),
     prepare: (t) => links.prepare(t),
     links: links.linksOf().map(({ field: f, table: t }) => ({ field: f, table: t })),
+    // The base's apps a Button can open: [{ name, place: 'header' | 'view' | 'demand' }].
+    apps: links.apps(),
     first: field === csvFields()[0],
     preview(t) {
       if (!field) return { count: 0, samples: [] }
@@ -4455,6 +4527,121 @@ function compileLinked(def, names) {
       return v && typeof v === 'object' ? new formulaLib.FormulaError(v.error, v.message) : v
     },
   }
+}
+
+// --- Buttons ---------------------------------------------------------------
+//
+// A Button column (types.js columnType's button) is worked out per row as formula columns are, and like them it isn't
+// in the file. Each row's ButtonValue: its label (the column's fixed text, or a formula's result) and its target,
+// what a click acts on: the URL an Open URL button opens in a new tab (a formula's result, as a URL column reads it),
+// or the parameter an Open app button gives its app (a formula's result; by default the table's name and the row's
+// first cell, "Orders: 1042"). The cell's text is the target, so filters, sorting, Current view, SQL and apps see it;
+// it shows as a button (buttonNode), grayed out with why when there is nothing to act on.
+class ButtonValue {
+  constructor(label, target, href, why) {
+    Object.assign(this, { label, target, href, why })
+  }
+}
+const OPEN = 'Open'
+/** A Button column's work per row: { refs, evaluate(inputs, data) → ButtonValue }, as formula.js compile gives one. */
+function compileButton(def, names) {
+  const b = def.button
+  const refs = []
+  const add = (source) => {
+    const c = formulaLib.compile(source, names)
+    for (const r of c.refs ?? []) if (!refs.includes(r)) refs.push(r)
+    return c
+  }
+  const label = b.labelFormula !== null ? add(b.labelFormula) : null
+  const app = b.action === 'app'
+  // An Open app button without a parameter formula gives its table's name and the row's first cell.
+  const target = app && !b.param.trim() ? null : add(app ? b.param : b.url)
+  const first = csvFields()[0] ?? null
+  const run = (c, inputs) => c.error ?? c.evaluate(c.refs.map((r) => inputs[refs.indexOf(r)]))
+  const what = app ? 'parameter' : 'URL'
+  return {
+    refs,
+    evaluate(inputs, data) {
+      let text = b.label.trim() || OPEN
+      let why = ''
+      if (label) {
+        const v = run(label, inputs)
+        if (v instanceof Error) why = `Its label formula gives ${formulaLib.display(v)}: ${v.message}`
+        else text = formulaLib.display(v).trim() || text
+      }
+      let out = ''
+      if (target) {
+        const v = run(target, inputs)
+        if (v instanceof Error) why ||= `Its ${what} formula gives ${formulaLib.display(v)}: ${v.message}`
+        else out = formulaLib.display(v).trim()
+        if (!out && !why) why = `Its ${what} formula gives nothing for this row`
+      } else {
+        const cell = first && data ? String(data[first] ?? '').trim() : ''
+        out = cell ? `${props.links?.name || 'Table'}: ${cell}` : ''
+        if (!out) why = 'The row’s first cell is empty, so there is no parameter for the app'
+      }
+      const href = app || !out ? '' : linkOf(out) ?? ''
+      if (!app && out && !href) why ||= `Not a link: “${out}”`
+      return new ButtonValue(text, out, href, why)
+    },
+  }
+}
+/** Why a Button column's app can't open, whatever the row: outside its base, or no such app there; else ''. */
+function buttonAppProblem(b) {
+  if (b.action !== 'app') return ''
+  if (!props.links) return 'Open app works in this table’s base: open the base to use it'
+  if (!b.app) return 'No app picked (Field settings)'
+  if (!props.links.apps().some((a) => a.name === b.app)) return `This base has no app “${b.app}” (Edit details → Apps)`
+  return ''
+}
+/**
+ * A Button cell: a button with the row's label that opens its URL or app (pressButton), or grayed out with why in its
+ * title. In the grid, a card and the row popup alike. Built as text: labels are untrusted.
+ */
+function buttonNode(field, row) {
+  const v = results.get(row.data)?.[field]
+  const b = formulas.get(field)?.def.button
+  const el = document.createElement('button')
+  el.type = 'button'
+  el.className = 'cell-button'
+  if (!b) return el
+  const why = !v ? 'Working it out…' : v instanceof Error ? v.message : v.why || buttonAppProblem(b)
+  el.textContent = v instanceof ButtonValue ? v.label : b.label.trim() || OPEN
+  if (why) {
+    el.classList.add('off')
+    el.setAttribute('aria-disabled', 'true')
+    el.title = why
+  } else el.title = b.action === 'app' ? `Open ${b.app} for ${v.target}` : `Open ${v.href} in a new tab`
+  // Not the cell's own click: no card opens or starts a drag (whose pointer capture would take the click), no field
+  // starts editing, no range is selected.
+  for (const type of ['pointerdown', 'mousedown']) el.addEventListener(type, (e) => e.stopPropagation())
+  el.addEventListener('click', (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    if (!why) pressButton(field, row)
+  })
+  return el
+}
+/** A Button cell's label (its row's data), for Copy as SVG and Markdown. */
+function buttonLabel(field, data) {
+  const v = results.get(data)?.[field]
+  return v instanceof ButtonValue ? v.label : formulas.get(field)?.def.button.label.trim() || OPEN
+}
+/** A Button cell in Copy as Markdown: an Open URL button as [label](URL), an Open app one (or one grayed out) as its label. */
+function buttonMarkdown(field, data) {
+  const v = results.get(data)?.[field]
+  const label = buttonLabel(field, data)
+  if (!(v instanceof ButtonValue) || !v.href || v.why) return label
+  const href = /[()<>\s]/.test(v.href) ? `<${v.href.replace(/[<>]/g, encodeURIComponent)}>` : v.href
+  return `[${label.replace(/[\\[\]]/g, '\\$&')}](${href})`
+}
+/** A Button pressed: its URL in a new tab, or its app in a popup (a window on a desktop) for the row. */
+function pressButton(field, row) {
+  const v = results.get(row.data)?.[field]
+  const b = formulas.get(field)?.def.button
+  if (!(v instanceof ButtonValue) || v.why || !b || buttonAppProblem(b)) return
+  if (b.action !== 'app') return void window.open(v.href, '_blank', 'noopener,noreferrer')
+  props.links.openApp({ app: b.app, param: v.target, row, id: table.rowManager.rows.indexOf(row), column: titles.get(field) })
 }
 
 /**
@@ -4591,6 +4778,8 @@ const galleryApi = {
   /** Whether a row is still in the table (an undo can take an added one away). */
   has: (row) => !!table && table.rowManager.rows.includes(row),
   text: (row, field) => String(row.data[field] ?? ''),
+  /** Whether a field has something to show for a row: text, or a Button (grayed out ones too). */
+  shows: (row, field) => isButton(field) || String(row.data[field] ?? '') !== '',
   /** The number a row shows in the row-number column. */
   position: (row) => row.position,
   /** Scroll a row into view in the table and give the table the keys back (the card popup closed on it). */
@@ -4622,7 +4811,8 @@ const galleryApi = {
     if (popup && text && isLink(field)) {
       node = linksNode(field, text, lines, editable ? without(linkValues, joinLinks) : null)
       node.addEventListener('click', (e) => openLinkChip(e, field, true))
-    } else if (editable && text && multiChips(field)) node = chipsNode(table, field, text, lines, without((t) => chipParts(t, true), joinParts))
+    } else if (isButton(field)) node = buttonNode(field, row)
+    else if (editable && text && multiChips(field)) node = chipsNode(table, field, text, lines, without((t) => chipParts(t, true), joinParts))
     else node = valueNode(table, field, shownCell(field, text), lines)
     if (node) box.append(node)
     else box.textContent = shownCell(field, text)
@@ -4940,7 +5130,8 @@ function toSvg() {
   const shown = fields.map((f) => (markdownLib && isMarkdown(f) ? markdownLib.plain : null))
   const raw = all.slice(0, SVG_ROWS)
   // As cells show them: Markdown without its syntax, numbers rounded to Show decimals.
-  const rows = raw.map((d) => fields.map((f, i) => (shown[i] ? shown[i](d[f] ?? '') : shownCell(f, d[f] ?? ''))))
+  // A Button as its label.
+  const rows = raw.map((d) => fields.map((f, i) => (isButton(f) ? buttonLabel(f, d) : shown[i] ? shown[i](d[f] ?? '') : shownCell(f, d[f] ?? ''))))
 
   const root = getComputedStyle(document.documentElement)
   const color = (name) => root.getPropertyValue(`--${name}`).trim()
@@ -5424,7 +5615,7 @@ defineExpose({
     const fields = table.getColumns().filter((c) => titles.has(c.getField()) && c.isVisible()).map((c) => c.getField())
     if (!fields.length) return null
     const links = fields.map((f) => isUrl(f) || isEmail(f))
-    const rows = table.getData('active').map((d) => fields.map((f, i) => (links[i] ? markdownLink(d[f] ?? '') : shownCell(f, d[f] ?? ''))))
+    const rows = table.getData('active').map((d) => fields.map((f, i) => (isButton(f) ? buttonMarkdown(f, d) : links[i] ? markdownLink(d[f] ?? '') : shownCell(f, d[f] ?? ''))))
     const right = fields.map((f, i) => isNumberColumn(f, rows.map((r) => r[i])))
     return { text: markdownTable(fields.map((f) => titles.get(f)), rows, right), rows: rows.length }
   },
@@ -5494,6 +5685,8 @@ defineExpose({
     :formula-ready="formulaReady"
     :preview-formula="previewFormula"
     :examples="formulaExamples"
+    :preview-button="previewButton"
+    :button-apps="props.links ? props.links.apps() : null"
     @load-formulas="loadFormulaLib"
     @save="saveField"
     @close="fieldDialog = null"

@@ -6,7 +6,7 @@ csvmax runs it in a sandboxed frame and hands it the tables' data through a
 small JavaScript object, `csvmax`, that is already defined when the app's own
 scripts run.
 
-An app is one of two kinds, set by its entry in the base file:
+An app has one of three places, set by its entry in the base file:
 
 - **Base-level** (no `viewOf`): a button in the base's header, left of Full
   screen, that shows the app in place of the table (on the base's desktop, an
@@ -17,13 +17,21 @@ An app is one of two kinds, set by its entry in the base file:
   in place of the table's grid. csvmax tells it which table it is showing in
   `csvmax.context.table`, so one app can serve several tables (a kanban board
   for any table with a Status column).
+- **On demand** (`onDemand: true`): shown nowhere on its own. A table's
+  **Button** column with the action Open app opens it for one row, in a popup
+  over the page (a window on the base's desktop). csvmax tells it the table,
+  the button's parameter and the row: `csvmax.context.table`,
+  `csvmax.context.param` and `csvmax.context.row`. Each row's button opens its
+  own popup, so several can be open at once; pressing the same row's button
+  again brings its popup back to the front. Typical uses: an order card, a
+  printable label, a map of one address, a detail view of one record.
 
 This guide is for people and for AI agents. It is the text csvmax copies
 with **Copy prompt for AI** (the base's menu → Edit details… → Apps), and it is
 published at
 <https://csvmax.com/app/apps-guide.md>.
 
-Apps are **read-only** for now (protocol version 2): an app can read the
+Apps are **read-only** for now (protocol version 3): an app can read the
 tables, run SQL over them, follow their changes and open a row in csvmax, but
 it can't change anything. Editing from apps comes later.
 
@@ -54,17 +62,20 @@ it can't change anything. Editing from apps comes later.
       path: sales/Kanban.app.html
       icon: kanban
       viewOf: [Orders, Customers]  # table names as in tables:; one name alone works too
+  - name: Order card             # on demand: opened only by Button columns
+    path: sales/Order card.app.html
+    onDemand: true               # viewOf is left out then
   ```
 
   Paths are full paths from the server's root and must end in `.app.html`.
-  Without `viewOf` (or when it names none of the base's tables) an app is
-  base-level. A view's name is its label in the view switcher, so it can't be
+  Without `viewOf` or `onDemand` (or when `viewOf` names none of the base's
+  tables) an app is base-level. `onDemand: true` wins over `viewOf`. A view's name is its label in the view switcher, so it can't be
   Table, Gallery or Text. Renaming a table in csvmax renames it in `viewOf`.
   `edits: true` on an entry is reserved for the editing API to come; it
   changes nothing yet.
 - **In csvmax**: the base's menu → **Edit details…** → **Apps**: each app's
-  name, icon and place (In the header, or View of tables with the tables
-  picked), its order (the arrows), **Edit HTML…**, **New app…** (a name and the
+  name, icon and place (In the header, View of tables with the tables
+  picked, or On demand), its order (the arrows), **Edit HTML…**, **New app…** (a name and the
   HTML; its file is written next to the base file) and × to take it out of the
   base (the file stays on the server). Nothing is written until Save.
 - **As an agent writing files directly** (Highland's MCP `write_file` /
@@ -110,11 +121,11 @@ anywhere.
 Defined before the app's first script; every method returns a Promise.
 
 ```js
-csvmax.version      // 2, the protocol version
+csvmax.version      // 3, the protocol version
 csvmax.app          // { name }: this app's name
 csvmax.base         // { name }: the base's name
 csvmax.theme        // { mode: 'light' | 'dark', colors: { bg, surface, ink, … } }
-csvmax.context      // { table }: the table this view shows, or null for a base-level app
+csvmax.context      // { table, param, row }: see below
 csvmax.canEdit      // false (read-only for now)
 
 await csvmax.tables()                    // the base's tables and their columns
@@ -132,15 +143,32 @@ csvmax.off('change', fn)                 // or call the function on() returned
 
 ### `csvmax.context`
 
-`{ table }`: in a view of tables, the name of the table it is showing now (the
-same app shown for another table is another frame, with that table's name);
-`null` for a base-level app. Without a table name, `rows()`, `rows({ view:
+`{ table, param, row }`.
+
+- **`table`**: in a view of tables, the name of the table it is showing now (the
+  same app shown for another table is another frame, with that table's name);
+  in an app a Button opened, the table of that Button's row; `null` for a
+  base-level app.
+- **`param`**: in an app a Button opened, the Button's parameter, as text: the
+  result of its parameter formula, or by default the table's name and the
+  row's first cell (`"Orders: 1042"`). `null` otherwise.
+- **`row`**: in an app a Button opened, that row as `csvmax.rows()` gives a row
+  (`values: true`, every column, hidden ones and formula columns too: an
+  object keyed by column name, with its `$id`), as it was when the button was
+  pressed. `null` otherwise. Read it again with `csvmax.rows({ view: false })`
+  and its `$id` after a `change` event if the app must follow edits; open it in
+  csvmax with `csvmax.openRow(csvmax.context.row)`.
+
+Without a table name, `rows()`, `rows({ view:
 false })` and `openRow(row)` read this table (a base-level app gets an error:
 it has to name one). Listen to `change` events for this table:
 `csvmax.on('change', (e) => e.table === csvmax.context.table && draw())`.
 
-Protocol 1 (before views) had no `context`: an app written for it still works,
-as a base-level app.
+Protocol 1 (before views) had no `context`, protocol 2 no `param` and `row`:
+apps written for them still work.
+
+A Button column's own cells (type `button`) hold its target as text: the URL
+an Open URL button opens, or the parameter an Open app button gives.
 
 ### `csvmax.tables()`
 
@@ -148,7 +176,7 @@ as a base-level app.
 tables only), in the base's order. `type` is the column's csvmax type:
 `text`, `longtext`, `markdown`, `url`, `email`, `chips`, `serverpath`,
 `number`, `currency`, `percent`, `autonumber`, `date`, `datetime`, `time`,
-`duration`, `formula`, `link`, `lookup` or `rollup`. `settings` is the type's
+`duration`, `formula`, `button`, `link`, `lookup` or `rollup`. `settings` is the type's
 settings as the CSVY file has them (a date's `pattern`, a currency's `symbol`,
 a Chips column's `multi` and `options` with their colors…), or `null` for
 plain Text. `hidden`: the column is hidden in the table's view.
@@ -298,6 +326,24 @@ file works as a view of Orders and of Customers.
 </script>
 ```
 
+An on-demand app starts from the row a Button gave it:
+
+```html
+<script>
+  const { table, param, row } = csvmax.context
+  if (!row) document.body.textContent = 'Open this app with a Button column (Open app).'
+  else {
+    document.getElementById('title').textContent = `${table} · ${param}`
+    document.getElementById('total').textContent = row['Total'] ?? '—'
+    document.getElementById('open').onclick = () => csvmax.openRow(row)
+  }
+</script>
+```
+
+To make one: Edit details… → Apps, place **On demand**; then in the table,
+Field settings → **Button** (or Insert ▸ Button column…), action **Open app**,
+pick the app, and optionally a parameter formula.
+
 ## Checklist for an agent
 
 1. Find the base file and read its tables and their columns (names and types).
@@ -307,9 +353,11 @@ file works as a view of Orders and of Customers.
    for totals and joins. Use exact table and column names.
 4. Redraw on `change` and `theme`; use the `--csvmax-*` colors.
 5. Handle empty tables, blank (`null`) cells and errors (show the message).
-6. Decide its place: base-level, or a view of some tables (`viewOf`, then read
-   `csvmax.context.table` rather than a fixed name).
-7. Add `{ name, path }` (and `icon`, `viewOf`) to the base file's `apps:`
+6. Decide its place: base-level, a view of some tables (`viewOf`, then read
+   `csvmax.context.table` rather than a fixed name), or on demand
+   (`onDemand: true`, then start from `csvmax.context.row` and `param`, and
+   tell the user to add a Button column with Open app to open it).
+7. Add `{ name, path }` (and `icon`, `viewOf` or `onDemand`) to the base file's `apps:`
    (plain bases only; for an encrypted base, give the HTML to the user to paste
    in Edit details… → Apps → New app…).
 

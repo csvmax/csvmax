@@ -3,6 +3,7 @@ import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import FormatFields from './FormatFields.vue'
 import ChipFields from './ChipFields.vue'
 import FormulaFields from './FormulaFields.vue'
+import ButtonFields from './ButtonFields.vue'
 import { TYPES, LINK_TYPES, ROLLUPS, ROLLUP_NUMBERS, PATH_PICKS, describe, defaultEntry, kindOf, showChoices, typeLabel } from '../types.js'
 import { NO_FILL } from '../pickers.js'
 import { pickPath, connection } from '../server.js'
@@ -46,6 +47,9 @@ const props = defineProps({
   formulaReady: { type: Boolean, default: false },
   previewFormula: { type: Function, required: true },
   examples: { type: Function, required: true },
+  // Button: (entry) → its first rows' buttons (CsvTable previewButton), and the base's apps it can open (null outside a base).
+  previewButton: { type: Function, required: true },
+  buttonApps: { type: Array, default: null },
   // In a base's CSVY table (CsvTable linkInfo), else null and no Link, Lookup or Rollup: { me (this table), tables
   // (the others a link can name), columnsOf(table), links ([{ field, table }]: this table's link columns), first
   // (the column is the first, which names the rows), preview(table) → { count, samples }: rows a link creates there }.
@@ -57,6 +61,7 @@ const dialog = ref(null)
 const nameInput = ref(null)
 const chipPanel = ref(null)
 const formulaPanel = ref(null)
+const buttonPanel = ref(null)
 const name = ref(props.name)
 const kind = ref(props.entry?.type ?? 'text')
 // The value type picked, with its format; FormatFields keeps one per type while switching.
@@ -67,18 +72,21 @@ const sidebar = computed({
   set: (v) => {
     kind.value = v.type
     if (isValue(v.type)) valueEntry.value = v
-    if (v.type === 'formula') emit('load-formulas')
+    if (v.type === 'formula' || v.type === 'button') emit('load-formulas')
   },
 })
 const start = (type) => (props.entry?.type === type ? props.entry : props.current?.type === type ? props.current : null)
 const chipStart = start('chips') ?? { ...defaultEntry('chips'), multi: props.multiGuess }
 const formulaStart = start('formula') ?? defaultEntry('formula')
+const buttonStart = start('button') ?? defaultEntry('button')
 // The types offered: Link, Lookup and Rollup only in a base's CSVY table.
 // A new Link, Lookup or Rollup column ("+") picks among those three.
 const types =
   props.isNew ? TYPES.filter((t) => LINK_TYPES.includes(t.value)) : props.linkInfo ? TYPES : TYPES.filter((t) => !LINK_TYPES.includes(t.value))
 // A new column from "+" is a formula (its formula alone) or one of the link types (with the list).
 const newFormula = props.isNew && props.entry?.type === 'formula'
+// A new Button column: its settings alone, as a new formula column.
+const newButton = props.isNew && props.entry?.type === 'button'
 
 // Link: the other table and the paired column there (named after this table, its rows). Lookup and Rollup: the link
 // column, the other table's column read through it, and a rollup's function.
@@ -147,19 +155,19 @@ async function pickUploadFolder() {
   if (picked !== null) uploadFolder.value = picked
 }
 
-const wasFormula = computed(() => props.current?.type === 'formula' || props.isNew)
+const wasFormula = computed(() => props.current?.type === 'formula' || props.current?.type === 'button' || props.isNew)
 const result = computed(() => (isValue(kind.value) && !wasFormula.value ? props.preview(valueEntry.value) : null))
 // Making a column Auto-number needs every filled cell a whole number, each in one row; a formula column's
 // results go through Number first.
 const toAuto = computed(() => kind.value === 'autonumber' && props.current?.type !== 'autonumber')
 const refused = computed(
-  () => (toAuto.value && (wasFormula.value || !!result.value?.problems.length)) || !!linkProblem.value || (kind.value === 'chips' && !!chipPanel.value?.problem)
+  () => (toAuto.value && (wasFormula.value || !!result.value?.problems.length)) || !!linkProblem.value || (kind.value === 'chips' && !!chipPanel.value?.problem) || (kind.value === 'button' && !!buttonPanel.value?.problem)
 )
 const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`
 
 const nameError = computed(() => {
   if (!props.renamable) return ''
-  if (!name.value.trim() && (kind.value === 'formula' || props.isNew)) return 'Give the column a name.'
+  if (!name.value.trim() && (kind.value === 'formula' || kind.value === 'button' || props.isNew)) return 'Give the column a name.'
   if (name.value !== props.name && props.taken.includes(name.value)) return 'Another column has this name.'
   return ''
 })
@@ -171,6 +179,7 @@ const ABOUT = {
   markdown: 'Cells are Markdown, shown rendered: bold, links, lists, headings; tables, code and diagrams as chips. Shift+Enter starts a new line. It can be an opened card’s main content.',
   url: 'Cells show as links that open in a new tab: web addresses (a bare example.com gets https://) and email addresses. Text that isn’t one is marked.',
   email: 'Cells are email addresses, shown as mailto: links. Text that isn’t one address is marked.',
+  button: 'A button in each row, worked out like a formula and not in the file: it opens the row’s URL in a new tab, or (in a base) one of its apps for the row.',
   autonumber: 'Whole numbers csvmax writes: each new row gets the column’s largest number + 1 (1 when it has none). Cells can’t be edited; to change them, make the column a Number again.',
   link: 'Rows of another table of this base, by its first column, one per line. Its column there links back: a link made or removed on one side is on both.',
   lookup: 'The linked rows’ cells in a column of the other table, joined with commas. Worked out, not in the file.',
@@ -187,6 +196,7 @@ function save() {
   let edit = null
   let question = null
   if (kind.value === 'formula') entry = { type: 'formula', ...formulaPanel.value.commit() }
+  else if (kind.value === 'button') entry = buttonPanel.value.commit()
   else if (kind.value === 'chips') ({ entry, edit, question } = chipPanel.value.commit())
   else if (isValue(kind.value)) entry = valueEntry.value
   else if (kind.value === 'serverpath') entry = {
@@ -207,9 +217,14 @@ function save() {
       message: `Make “${label}” a formula column? The column leaves the CSV file${props.filled ? `, with its ${plural(props.filled, 'filled cell')}` : ''}, and its cells show the formula’s results. ⌘Z brings it back.`,
       button: 'Make formula',
     }
-  } else if (props.current?.type === 'formula' && kind.value !== 'formula') {
+  } else if (!props.isNew && !['formula', 'lookup', 'rollup', 'button'].includes(props.current?.type) && kind.value === 'button') {
     question = {
-      message: `Make “${label}” a ${typeLabel(kind.value)} column? Its results as shown now are written into the CSV file as cells you can edit, and the formula goes. ⌘Z brings it back.`,
+      message: `Make “${label}” a button column? The column leaves the CSV file${props.filled ? `, with its ${plural(props.filled, 'filled cell')}` : ''}, and its cells show a button per row. ⌘Z brings it back.`,
+      button: 'Make button',
+    }
+  } else if ((props.current?.type === 'formula' || props.current?.type === 'button') && kind.value !== 'formula' && kind.value !== 'button') {
+    question = {
+      message: `Make “${label}” a ${typeLabel(kind.value)} column? Its ${props.current.type === 'button' ? 'buttons’ URLs or parameters' : 'results as shown now'} are written into the CSV file as cells you can edit, and the ${props.current.type} goes. ⌘Z brings it back.`,
       button: 'Write results',
     }
   }
@@ -220,7 +235,7 @@ function save() {
       button: `Make ${n} public`,
     }
   }
-  const computedNow = props.current?.type === 'formula' || props.current?.type === 'lookup' || props.current?.type === 'rollup'
+  const computedNow = ['formula', 'lookup', 'rollup', 'button'].includes(props.current?.type)
   if (!props.isNew && !computedNow && (kind.value === 'lookup' || kind.value === 'rollup') && props.current?.type !== 'link') {
     question = {
       message: `Make “${label}” a ${typeLabel(kind.value)} column? The column leaves the CSV file${props.filled ? `, with its ${plural(props.filled, 'filled cell')}` : ''}, and its cells are worked out through ${readLink.value}. ⌘Z brings it back.`,
@@ -255,10 +270,11 @@ function cancelQuestion() {
 
 onMounted(async () => {
   dialog.value.showModal()
-  if (kind.value === 'formula') emit('load-formulas')
+  if (kind.value === 'formula' || kind.value === 'button') emit('load-formulas')
   await nextTick()
   // A new formula column starts in its formula; showModal() put the focus on the first field.
   if (newFormula) dialog.value.querySelector('#formula-text')?.focus()
+  else if (newButton) dialog.value.querySelector('.button-fields input, .button-fields textarea')?.focus()
   else if (props.renamable) {
     nameInput.value.focus()
     nameInput.value.select()
@@ -276,7 +292,7 @@ onMounted(async () => {
   >
     <form method="dialog" @submit.prevent="save">
       <div class="head">
-        <h2 id="field-dialog-title">{{ newFormula ? 'New formula column' : isNew ? 'New column' : 'Field settings' }}</h2>
+        <h2 id="field-dialog-title">{{ newFormula ? 'New formula column' : newButton ? 'New button column' : isNew ? 'New column' : 'Field settings' }}</h2>
         <input
           id="field-name"
           ref="nameInput"
@@ -293,9 +309,20 @@ onMounted(async () => {
       </div>
       <p v-if="nameError" class="hint bad">{{ nameError }}</p>
 
-      <!-- A new formula column has only the one type: its formula, without the type list. -->
+      <!-- A new formula or button column has only the one type: its settings, without the type list. -->
+      <ButtonFields
+        v-if="newButton"
+        ref="buttonPanel"
+        :settings="buttonStart"
+        :names="formulaNames"
+        :refer="refer"
+        :ready="formulaReady"
+        :preview="previewButton"
+        :apps="buttonApps"
+        @submit="save"
+      />
       <FormulaFields
-        v-if="newFormula"
+        v-else-if="newFormula"
         ref="formulaPanel"
         :formula="formulaStart.formula"
         :format="formulaStart.format"
@@ -311,6 +338,17 @@ onMounted(async () => {
         <div class="panel">
           <p v-if="ABOUT[kind]" class="about"><strong>{{ typeLabel(kind) }}</strong> · {{ ABOUT[kind] }}</p>
           <ChipFields v-if="kind === 'chips'" ref="chipPanel" :settings="chipStart" :options="chipOptions" :counts="counts" :usage="usage" />
+          <ButtonFields
+            v-else-if="kind === 'button'"
+            ref="buttonPanel"
+            :settings="buttonStart"
+            :names="formulaNames"
+            :refer="refer"
+            :ready="formulaReady"
+            :preview="previewButton"
+            :apps="buttonApps"
+            @submit="save"
+          />
           <FormulaFields
             v-else-if="kind === 'formula'"
             ref="formulaPanel"

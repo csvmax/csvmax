@@ -99,7 +99,7 @@ const fields = computed(() => {
     .filter((c) => c !== main.value)
     .map((c) => {
       const text = props.api.text(props.row, c.field)
-      return { ...c, text, node: text ? props.api.value(props.row, c.field, Infinity, true) : null }
+      return { ...c, text, node: props.api.shows(props.row, c.field) ? props.api.value(props.row, c.field, Infinity, true) : null }
     })
 })
 watch(
@@ -631,7 +631,7 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
                   v-else
                   class="value"
                   :tabindex="fixed(c) ? -1 : 0"
-                  :title="c.kind === 'formula' ? 'Formula column: worked out, not edited' : c.kind === 'autonumber' ? 'Auto-number: given when the row is added, not edited' : 'Click to edit'"
+                  :title="c.kind === 'button' ? 'Button column: worked out, not edited' : c.kind === 'formula' ? 'Formula column: worked out, not edited' : c.kind === 'autonumber' ? 'Auto-number: given when the row is added, not edited' : 'Click to edit'"
                   @click="startEdit(c, $event)"
                   @keydown.enter="startEdit(c, $event)"
                 >

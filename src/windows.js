@@ -1,7 +1,7 @@
 // A base's Desktop mode (BaseApp, README's Bases): the windows on its desktop, each a box { x, y, w, h, z } in the
 // desktop's pixels, with min (minimized: a bar on the desktop's dock, minAt its place in line there), max (maximized:
 // it fills the desktop above the dock, its box kept for Restore) and its bar's title and icon, by key ('t<id>' a table, 'r<key>' a row, 'sql' the base's SQL report, 'q:<path>' a table's own
-// report). BaseApp makes one desk and provides it ('desk'); the windows (BaseApp's table windows, CardPopup and
+// report, 'b<n>' an app a Button field opened). BaseApp makes one desk and provides it ('desk'); the windows (BaseApp's table windows, CardPopup and
 // SqlDialog with a windowKey) take it. Nothing is kept: the desktop starts empty each time the base opens.
 import { nextTick, reactive, ref } from 'vue'
 
@@ -41,17 +41,17 @@ export function createDesk() {
      * The window key's box (made when it isn't open yet), on top; a minimized one stays so. It is w × h, or with fill
      * that share of the desktop past the icons when bigger (w × h its floor), within the desktop past the icons and
      * leaving room for the next ones' steps down and right; those go back to the first place once the next step
-     * would leave the desktop.
+     * would leave the desktop. start: where the cascade starts instead (a popup layer's, without icons).
      */
-    open(key, { w, h, fill = 0 }) {
+    open(key, { w, h, fill = 0, start = START }) {
       if (!wins[key]) {
         const { w: W, h: H } = bounds()
-        const room = { w: W - START.x - 16, h: H - START.y - 16 }
+        const room = { w: W - start.x - 16, h: H - start.y - 16 }
         const bw = Math.min(Math.max(w, (W - START.x) * fill), room.w - STEPS * STEP)
         const bh = Math.min(Math.max(h, H * fill), room.h - STEPS * STEP)
         const places = clamp(Math.floor(Math.min(room.w - bw, room.h - bh) / STEP) + 1, 1, 8)
         const n = opened++ % places
-        const b = { x: START.x + n * STEP, y: START.y + n * STEP, w: bw, h: bh, z: 0, min: false, max: false, minAt: 0, title: '', icon: '' }
+        const b = { x: start.x + n * STEP, y: start.y + n * STEP, w: bw, h: bh, z: 0, min: false, max: false, minAt: 0, title: '', icon: '' }
         // Never smaller than MIN (a small desktop): kept inside by moving it back up and left.
         fit(b)
         wins[key] = b

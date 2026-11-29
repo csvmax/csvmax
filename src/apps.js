@@ -12,9 +12,9 @@
 /**
  * The bridge's protocol version, csvmax.version in an app. A message of another version is ignored (the helper below
  * is always csvmax's own, so both sides have the same). 2: csvmax.context, and rows() and openRow() without a table
- * name read the context's table.
+ * name read the context's table. 3: context.param and context.row, for an app a Button field opened (null otherwise).
  */
-export const PROTOCOL = 2
+export const PROTOCOL = 3
 
 /** Where an app may load scripts, styles and fonts from (and nothing else from anywhere). */
 export const CDNS = ['https://cdn.jsdelivr.net', 'https://unpkg.com', 'https://cdnjs.cloudflare.com']
@@ -339,6 +339,8 @@ function helper() {
       if (i >= 0) list.splice(i, 1)
     },
   }
+  // Opened by a Button field: its row, as rows() gives one (typed values by column name, its $id).
+  csvmax.context.row = init.row ? objects(init.row.columns, [init.row.values], [init.row.id])[0] : null
   window.csvmax = csvmax
   applyTheme(init.theme)
 }
@@ -353,7 +355,8 @@ const scriptJson = (x) => JSON.stringify(x).replace(/</g, '\\u003c').replace(/\u
 /**
  * The app's page: its HTML with the policy, the theme's defaults and the csvmax global put first, right after its
  * doctype (before it, the page would be in quirks mode). init: { version, app: { name }, base: { name }, context: {
- * table }, theme }: context.table the table a view shows, null for an app in the header.
+ * table, param }, row, theme }: context.table the table a view shows or a Button field's, null for an app in the header;
+ * param the Button's parameter and row ({ columns: names, values, id }) its row, null for an app not opened by one.
  */
 export function appDocument(html, init) {
   html = withoutHints(html)

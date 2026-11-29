@@ -14,8 +14,13 @@ const props = defineProps({
   html: { type: String, default: null },
   error: { type: String, default: '' },
   baseName: { type: String, default: '' },
-  // The table a view of tables shows here (csvmax.context.table), '' for an app in the header.
+  // The table a view of tables shows here (csvmax.context.table), or the table of the Button field that opened it; ''
+  // for an app in the header.
   table: { type: String, default: '' },
+  // Opened by a Button field: its parameter (csvmax.context.param) and its row ({ columns, values, id }, the helper's
+  // csvmax.context.row); null otherwise.
+  param: { type: String, default: null },
+  row: { type: Object, default: null },
   // Whether it is seen: events wait while it isn't.
   shown: Boolean,
 })
@@ -25,10 +30,17 @@ const frame = ref(null)
 const srcdoc = ref('')
 // The page anew when its HTML changes; the theme it starts with is the one then (later ones are events).
 watch(
-  () => [props.html, props.app.name, props.baseName, props.table],
+  () => [props.html, props.app.name, props.baseName, props.table, props.param, props.row],
   () => {
     if (props.html === null) return
-    const init = { version: PROTOCOL, app: { name: props.app.name }, base: { name: props.baseName }, context: { table: props.table || null }, theme: themeNow(theme.value) }
+    const init = {
+      version: PROTOCOL,
+      app: { name: props.app.name },
+      base: { name: props.baseName },
+      context: { table: props.table || null, param: props.param },
+      row: props.row,
+      theme: themeNow(theme.value),
+    }
     srcdoc.value = frameDocument(props.html, init, props.app.name)
   },
   { immediate: true }

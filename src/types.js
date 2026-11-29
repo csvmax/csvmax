@@ -49,6 +49,7 @@ export const TYPES = [
   { value: 'time', label: 'Time' },
   { value: 'duration', label: 'Duration' },
   { value: 'formula', label: 'Formula' },
+  { value: 'button', label: 'Button' },
   { value: 'link', label: 'Link' },
   { value: 'lookup', label: 'Lookup' },
   { value: 'rollup', label: 'Rollup' },
@@ -76,7 +77,7 @@ export const FAMILIES = [
   { value: 'number', label: 'Number', heading: true, types: ['number', 'currency', 'percent', 'autonumber'] },
   { value: 'date', label: 'Date & time', heading: true, types: ['date', 'datetime', 'time'] },
   { value: 'duration', label: 'Duration', heading: false, types: ['duration'] },
-  { value: 'formula', label: 'Computed', heading: true, types: ['formula'] },
+  { value: 'formula', label: 'Computed', heading: true, types: ['formula', 'button'] },
   { value: 'link', label: 'Links', heading: true, types: LINK_TYPES },
 ]
 /** The family of a type name ('number', 'date', 'duration'), or 'text'. */
@@ -207,6 +208,11 @@ function optionList(list) {
  *             editing a cell opens the uploader instead of the picker
  *   formula   { type, formula, format (a value type, or null for results as they are), after (the column
  *             left of it, null when first) }
+ *   button    { type, label, labelFormula, action: 'url' | 'app', url, app, param, after }: a button per row. label:
+ *             its fixed text ('' for "Open"), or labelFormula (a formula, null for the fixed text) works it out per
+ *             row; action url opens the URL formula url's result in a new tab; action app (bases only) opens the
+ *             base's app named app for the row, giving it param's result (a formula; '' for the table's name and the
+ *             row's first cell). Written with only what its action uses.
  *   link      { type, table, field }: links to rows of another table of the base (its name), whose column field
  *             links back; the base file's links say which columns are links, this only lets the table know alone
  *   lookup    { type, link, field, after }: the linked rows' cells in field, through the link column link
@@ -251,6 +257,20 @@ export function columnType(x) {
         ? { type: 'lookup', link: x.link, field: x.field, after }
         : { type: 'rollup', link: x.link, field: typeof x.field === 'string' ? x.field : '', fn, after, ...show }
     }
+    case 'button': {
+      const str = (v) => (typeof v === 'string' ? v : '')
+      const app = x.action === 'app'
+      return {
+        type: 'button',
+        label: str(x.label),
+        labelFormula: typeof x.labelFormula === 'string' && x.labelFormula.trim() ? x.labelFormula : null,
+        action: app ? 'app' : 'url',
+        url: str(x.url),
+        app: str(x.app),
+        param: str(x.param),
+        after: typeof x.after === 'string' ? x.after : null,
+      }
+    }
     case 'formula':
       return typeof x.formula === 'string'
         ? { type: 'formula', formula: x.formula, format: fieldType(x.format), after: typeof x.after === 'string' ? x.after : null }
@@ -264,6 +284,7 @@ export function columnType(x) {
 export function defaultEntry(type) {
   if (type === 'chips') return { type, multi: false, open: true, options: [] }
   if (type === 'formula') return { type, formula: '', format: null, after: null }
+  if (type === 'button') return columnType({ type, label: 'Open' })
   if (type === 'lookup' || type === 'rollup') return { type, link: '', field: '', fn: 'count', after: null }
   if (type === 'link') return { type, table: '', field: '' }
   return DEFAULTS[type] ? defaultsOf(type) : columnType({ type })
@@ -910,6 +931,7 @@ export function describe(field) {
     return `Server path · ${[PATH_PICKS.find((p) => p.value === field.pick).label.toLowerCase(), field.multi && 'multiple', field.public && 'public URLs', field.uploadFirst && 'uploader first'].filter(Boolean).join(', ')}`
   if (field.type === 'chips') return `Chips · ${field.multi ? 'multi-select' : 'single select'}${field.open === false ? ', fixed list' : ''}`
   if (field.type === 'link') return `Link · rows of ${field.table}`
+  if (field.type === 'button') return `Button · ${field.action === 'app' ? `opens ${field.app || 'an app'}` : 'opens a URL'}`
   if (field.type === 'lookup') return `Lookup · ${field.field} through ${field.link}`
   if (field.type === 'rollup') return `Rollup · ${ROLLUPS.find((r) => r.value === field.fn).label}${field.fn === 'count' ? '' : ` of ${field.field}`} through ${field.link}`
   return typeLabel(field.type)

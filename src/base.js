@@ -34,7 +34,7 @@ export function tableNameProblem(name, others = []) {
 
 /**
  * A base file's text as { name, icon, iconColor, background, welcome, layout, tables: [{ name, path }], reports: [{ title, query }],
- * apps: [{ name, path, icon?, viewOf?, edits? }], rest }: what isn't valid is left out or made valid (a missing name from the file's, a table given only as a path
+ * apps: [{ name, path, icon?, viewOf?, onDemand?, edits? }], rest }: what isn't valid is left out or made valid (a missing name from the file's, a table given only as a path
  * named after its file, a repeated table name numbered), and rest holds the keys this version doesn't know. Throws
  * when the text isn't YAML or isn't a mapping.
  */
@@ -265,7 +265,8 @@ function readLinks(list, names) {
 /**
  * The base file's apps (README's Apps, public/apps-guide.md): each { name, path } of a <Name>.app.html file, with an
  * icon (a Lucide name), viewOf (the names of the tables it is a view of: it shows in their view switchers instead of
- * the header) and edits (true: the app may change the tables, once the bridge has edits) only when set. A path alone
+ * the header), onDemand (true: it shows nowhere on its own, only opened by a table's Button fields; viewOf is then
+ * left out) and edits (true: the app may change the tables, once the bridge has edits) only when set. A path alone
  * is named after its file; one that isn't an .app.html file, or is listed twice, is left out; a repeated name is
  * numbered. viewOf keeps the names as written (one string or a list): appViews says which tables of the base they name.
  */
@@ -277,26 +278,26 @@ function readApps(list) {
     const start = (typeof a?.name === 'string' && a.name.trim().replace(/\s+/g, ' ')) || nameFromApp(path) || 'App'
     let name = start
     for (let i = 2; out.some((x) => x.name.toLowerCase() === name.toLowerCase()); i++) name = `${start} ${i}`
-    out.push(appEntry({ name, path, icon: a?.icon, viewOf: a?.viewOf, edits: a?.edits }))
+    out.push(appEntry({ name, path, icon: a?.icon, viewOf: a?.viewOf, onDemand: a?.onDemand, edits: a?.edits }))
   }
   return out
 }
 /** An app's viewOf as a list of names: trimmed, blanks and repeats left out. */
 const viewList = (v) => [...new Set((Array.isArray(v) ? v : [v]).filter((x) => typeof x === 'string').map((x) => x.trim()).filter(Boolean))]
-/** An app's entry as the base file writes it: name and path; icon, viewOf and edits only when set. */
-export const appEntry = ({ name, path, icon, viewOf, edits }) => ({
+/** An app's entry as the base file writes it: name and path; icon, viewOf (or onDemand) and edits only when set. */
+export const appEntry = ({ name, path, icon, viewOf, onDemand, edits }) => ({
   name,
   path,
   ...(typeof icon === 'string' && /^[a-z0-9-]+$/.test(icon) ? { icon } : {}),
-  ...(viewList(viewOf).length ? { viewOf: viewList(viewOf) } : {}),
+  ...(onDemand === true ? { onDemand: true } : viewList(viewOf).length ? { viewOf: viewList(viewOf) } : {}),
   ...(edits === true ? { edits: true } : {}),
 })
 /**
  * The tables an app is a view of, of those the base has (names): [] for a base-level app, which shows in the header
- * (or as a desktop icon). An app whose viewOf names none of the base's tables is base-level too, so it never
- * disappears.
+ * (or as a desktop icon), and for an on-demand one (onDemand), which shows nowhere until a Button field opens it. An
+ * app whose viewOf names none of the base's tables is base-level too, so it never disappears.
  */
-export const appViews = (app, names) => (app.viewOf ?? []).filter((n) => names.includes(n))
+export const appViews = (app, names) => (app.onDemand ? [] : (app.viewOf ?? []).filter((n) => names.includes(n)))
 /** Apps with a table renamed (Edit details): their viewOf follows. */
 export const renameAppViews = (apps, from, to) => apps.map((a) => (a.viewOf?.includes(from) ? { ...a, viewOf: a.viewOf.map((n) => (n === from ? to : n)) } : a))
 

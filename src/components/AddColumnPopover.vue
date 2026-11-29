@@ -13,11 +13,11 @@ const props = defineProps({
   // A base's CSVY table: Link, Lookup and Rollup are offered too (each opens Field settings).
   links: Boolean,
 })
-// add: { name, kind }, kind a types.js type name ('formula' opens the Field settings dialog for one).
+// add: { name, kind }, kind a types.js type name ('formula' and 'button' open the Field settings dialog for one).
 const emit = defineEmits(['add', 'close'])
 
 const KINDS = TYPES.filter((t) => props.links || !LINK_TYPES.includes(t.value)).map((t) =>
-  t.value === 'formula' || LINK_TYPES.includes(t.value) ? { ...t, label: `${t.label}…` } : t
+  t.value === 'formula' || t.value === 'button' || LINK_TYPES.includes(t.value) ? { ...t, label: `${t.label}…` } : t
 )
 const root = ref(null)
 const input = ref(null)
@@ -91,7 +91,7 @@ onUnmounted(() => {
       </div>
       <div class="actions">
         <button type="button" @click="emit('close')">Cancel</button>
-        <button type="submit" class="primary">{{ kind === 'formula' ? 'Next…' : 'Add' }}</button>
+        <button type="submit" class="primary">{{ kind === 'formula' || kind === 'button' ? 'Next…' : 'Add' }}</button>
       </div>
     </form>
   </Teleport>
