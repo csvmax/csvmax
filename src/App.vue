@@ -2141,7 +2141,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
         <Teleport v-if="!inGallery" defer :to="overflowTo" :disabled="!moved.has('group')">
           <div class="tb" :class="{ 'in-menu': moved.has('group') }">
             <GroupMenu
-              :columns="columns.filter((c) => table?.groupable(c.field))"
+              :columns="columns"
               :groups="groups"
               @set="(list) => table.setGroups(list)"
               @all="(open) => table.setAllGroups(open)"

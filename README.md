@@ -719,8 +719,8 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   into them and, unless sorted, puts them there in the file: one ⌘Z. Grouping
   by a formula, lookup, rollup, auto-number or link column is allowed, but a
   drag that would change one is refused (the status bar says why), and its
-  headers have no +. Button columns aren't offered (their text is the
-  button's target). The Gallery doesn't group: its cards follow the groups'
+  headers have no +. A Button column groups by its cells' text, the button's
+  target (its URL, or its app's parameter), shown as text in the header. The Gallery doesn't group: its cards follow the groups'
   order and can't be dragged while grouped.
 - **SQL reports**: saved queries over the file with
   [AlaSQL](https://alasql.org). The SQL reports dropdown lists them by title;

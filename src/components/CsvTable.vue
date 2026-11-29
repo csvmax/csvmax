@@ -4960,6 +4960,7 @@ function groupKey(field, data) {
 
 /** Why rows can't be given a value of this column by moving them into its group, or ''. */
 function fixedWhy(field) {
+  if (isButton(field)) return `${titles.get(field)} is a button, worked out per row`
   if (isFormula(field)) return `${titles.get(field)} is worked out`
   if (isAuto(field)) return `${titles.get(field)} is numbered by csvmax`
   if (isLink(field)) return `${titles.get(field)} is a link: pick its rows in the cell`
@@ -4974,7 +4975,8 @@ function sortGroups(list, level) {
   if (!g) return
   const sign = g.dir === 'desc' ? -1 : 1
   const type = typeOf(g.field)
-  const formula = isFormula(g.field) && formulaLib
+  // A Button column by its cells' text (the button's target), as it sorts.
+  const formula = isFormula(g.field) && !isButton(g.field) && formulaLib
   const value = (group) => results.get(firstRowOf(group)?.data)?.[g.field] ?? null
   // A chips column's groups in its options' order (a combination by its chips' places, one by one), as Airtable's
   // single and multiple selects; values that aren't options after them, A→Z.
@@ -5083,7 +5085,7 @@ function regroup() {
 function setGroups(list) {
   if (!table || !ready) return
   const next = list
-    .filter((g) => titles.has(g.field) && !isButton(g.field))
+    .filter((g) => titles.has(g.field))
     .slice(0, GROUP_LEVELS)
     .map((g) => ({ field: g.field, title: titles.get(g.field), dir: g.dir === 'desc' ? 'desc' : 'asc' }))
   if (next.map((g) => g.field).join() !== grouping.map((g) => g.field).join()) {
@@ -5099,14 +5101,14 @@ function setGroups(list) {
 /** The view's levels as fields of this build, once it is built; ones whose column is gone are left out. */
 function restoreGrouping() {
   const byTitle = new Map(fieldsInOrder().map((f) => [titles.get(f), f]))
-  grouping = groupBy.filter((g) => byTitle.has(g.title) && !isButton(byTitle.get(g.title))).map((g) => ({ field: byTitle.get(g.title), title: g.title, dir: g.dir === 'desc' ? 'desc' : 'asc' }))
+  grouping = groupBy.filter((g) => byTitle.has(g.title)).map((g) => ({ field: byTitle.get(g.title), title: g.title, dir: g.dir === 'desc' ? 'desc' : 'asc' }))
   if (grouping.length) applyGrouping()
   else emit('group', [])
 }
 
-/** A column grouped by is gone (deleted, an add undone) or became a Button column: its level goes with it. */
+/** A column grouped by is gone (deleted, an add undone): its level goes with it. */
 function dropGoneLevels() {
-  if (grouping.some((g) => !titles.has(g.field) || isButton(g.field))) setGroups(grouping)
+  if (grouping.some((g) => !titles.has(g.field))) setGroups(grouping)
 }
 
 /** Collapse or expand a group from its header. */
@@ -6022,8 +6024,6 @@ defineExpose({
   reviewSuggestions,
   /** Group by these levels, [{ field, dir }] outermost first ([]: not grouped). */
   setGroups: (list) => setGroups(list),
-  /** Whether rows can be grouped by a column: not a Button column (its text is the button's target). */
-  groupable: (field) => !!table && titles.has(field) && !isButton(field),
   /** Collapse all (false) or Expand all (true). */
   setAllGroups: (open) => setAllGroups(open),
   undo: () => table?.undo(),
