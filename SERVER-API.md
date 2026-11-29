@@ -69,7 +69,8 @@ Any server with this API works; the URL is yours, csvmax never has one built in.
   `POST <url>/mcp` is an MCP server (Streamable HTTP, stateless: one JSON
   answer per JSON-RPC request, no sessions, `GET` a 405) with the same keys.
   Its tools (`server/mcp.js`) read and write text files as the requests above
-  do; a read-only key lists only the reading tools.
+  do, and `sql_query` runs a read-only SQL query or saved report over a CSV or
+  CSVY file; a read-only key lists only the reading tools.
 - Every request sends `Authorization: Bearer <token>`.
 - Files are any bytes, up to 10 MB (413 above that; an empty body is a 400).
   An encrypted base holds a whole base in one file: Highland, `npx csvmax` and

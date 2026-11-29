@@ -1694,7 +1694,15 @@ R2's free tiers cover personal use.
   Add it to Claude, Amp or any MCP client as a remote server. Tools:
   `list_files`, `read_file`, `write_file`, `edit_file` (exact find and
   replace), `move_file`, `delete_file`, and `file_history`, `read_version`,
-  `restore_version`; a read-only key gets only the reading ones. Make one key
+  `restore_version`, and `sql_query`; a read-only key gets only the reading
+  ones. `sql_query` runs a read-only SELECT (AlaSQL, as Run SQL) over a CSV or
+  CSVY file, the table `data`, joining other files named as `[path/file.csv]`,
+  or runs one of its saved reports by title; formula columns are worked out
+  first, as the app shows them. It is Highland's csvmax module
+  (`server/sql/`), so its limits are Highland's: on Workers Free (10 ms of CPU
+  per request) only small files fit, about 1,000 rows of a typed CSVY file
+  without formula columns, 200 of a plain CSV, far fewer with formula columns
+  (see BACKLOG.md); answers show at most 200 rows. Make one key
   per agent in Manage keys…, so it can be revoked on its own. An agent can
   also use the plain HTTP API (SERVER-API.md). Only this server and the mock
   have it: on `npx csvmax`, `mcp` is a file name like any other.
@@ -1825,7 +1833,8 @@ bin/csvmax.mjs              npx csvmax: local mode's file server for a folder, w
 SERVER-API.md               the file server API that Connect to your server and npx csvmax follow
 server/
   api.js                    that API as one fetch-style handler over a store: files, ?bases, ?whoami, named keys (?keys), public links (/p/)
-  mcp.js                    the API as an MCP server at <api>/mcp (the Worker's and the mock's): file tools, the same keys
+  mcp.js                    the API as an MCP server at <api>/mcp (the Worker's and the mock's): file tools and sql_query, the same keys
+  sql/                      Highland's csvmax module for sql_query: AlaSQL over CSV/CSVY files (noeval.js runs its generated code in Workers)
   access.js                 Cloudflare Access's login as a key: its JWT checked against the team's keys, emails to admin or read-only
   r2.js, folder.js, memory.js  its stores: an R2 bucket (Cloudflare, with file history), a folder (npx csvmax, .gitignore and hidden files kept out), memory (the mock)
   worker.js                 the Cloudflare Worker: the app from dist (its headers, the server's <meta>), /api/ on R2, /p/ public links

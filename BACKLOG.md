@@ -157,6 +157,17 @@ Remove an item when it is fixed; add new ones as they come up.
   for a deleted file (its versions are kept, but only the API reaches them),
   nor in a base's tables. The preview leaves a CSVY's front matter out and
   shows the first 30 rows.
+- MCP `sql_query` (`server/sql/`, Highland's csvmax module as is): on Workers
+  Free, 10 ms of CPU fits only small files, as on Highland (its BACKLOG has
+  the CPU measurements: a typed CSVY file about 1,000 rows, a plain CSV about
+  200, formula columns about 50 rows with six formulas). Measured here as warm
+  wall time per request in `wrangler dev` (local R2 reads included, so an upper
+  bound on CPU), GROUP BY: typed CSVY 300 rows 12 ms, 1,000 rows 19 ms, 5,000
+  rows 44 ms; plain CSV 19, 24 and 48 ms. Every file is read and parsed on
+  every call. A base's tables can't be named by their table name, only as
+  `[path.csv]`. The copy in `server/sql/` is the TypeScript with its types
+  stripped; changes to Highland's module need copying over by hand. Its
+  csv/types/formula files duplicate `src/`'s.
 - MCP (`/api/mcp`): tried with JSON-RPC requests (initialize, tools/list,
   every tool) against the mock and `wrangler dev`, not with a real MCP client.
   Stateless and JSON only: no sessions, no server-sent events, no

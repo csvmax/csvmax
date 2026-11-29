@@ -45,6 +45,7 @@
     "@formulajs/formulajs": "^4.6.1",
     "@lezer/highlight": "^1.2.5",
     "@vitejs/plugin-vue": "^5.2.1",
+    "acorn": "^8.19.0",
     "alasql": "4.10.0",
     "comark": "^0.8.1",
     "jexl": "^2.3.0",

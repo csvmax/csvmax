@@ -4,6 +4,37 @@
 // store as the API: a read-only key gets only the reading tools. Files are text here: a binary file reads as an error.
 import { Refused, isText, MAX, MAX_ENC } from './api.js'
 
+// sql_query is Highland's csvmax module (server/sql/, AlaSQL with its generated code run through noeval.js, since Workers
+// can't make code from strings), loaded on the tool's first call so other requests don't pay for it.
+const SQL_MAX = 5 * 1024 * 1024
+const SQL_QUERY = `Run a read-only SQL query (AlaSQL) over a CSV or CSVY file in this workspace, or one of a CSVY file's saved reports. Nothing is written.
+
+Start with only \`file\`: you get its columns (name, type, how values look in SQL, and \`ref\`, how to write the name in a query when it needs brackets), its row count and its saved reports, without running anything.
+
+Tables:
+- The main file (\`file\`) is the table \`data\`: SELECT * FROM data WHERE Qty > 2 ORDER BY Qty DESC LIMIT 10.
+- Other CSV or CSVY files in the workspace are named by their path from the workspace root, in square brackets after FROM or JOIN, with an alias: SELECT d.Title, s.Units FROM data d JOIN [sales/2026.csv] s ON d.ID = s.ID.
+- Formula (computed) columns of a CSVY file exist only when it's the main file: they are worked out before the query runs, as the csvmax app shows them. A joined CSVY file has only its stored columns, with their saved types. A plain CSV, main or joined, gets number, currency, percent, date and time types detected.
+
+Values:
+- Number, currency and percent columns are numbers: $1,234.50 is 1234.5 and 12.5% is 12.5 (not 0.125). Durations are seconds.
+- Dates are text 'YYYY-MM-DD' (date and time 'YYYY-MM-DD HH:mm:ss', times 'HH:mm:ss'), so compare them as text (WHERE Published >= '2024-01-01'); YEAR(), MONTH(), DAY() and DATEDIFF(day, a, b) work on them.
+- A blank or unreadable cell in a typed column is NULL. In a text column, number-like text is a number, a percentage its digits, and a blank cell ''.
+- Results are JSON: {"columns","rowCount","rows"} with each row an array in column order. At most 200 rows are returned, with a note when there are more: aggregate, filter or page with LIMIT/OFFSET.
+
+Names:
+- Column names are case-sensitive. Bracket a name with spaces or other characters, or one that is an SQL word (Total, Value, Count, Sum, Avg, First, Last, Key, Order, Index, Top, Limit, Set…): SELECT [Unit price], [Total] FROM data. Backticks work too. Double quotes make a string, not a name.
+- An unknown column fails with the list of columns, and a "Did you mean" for a case difference.
+
+AlaSQL notes:
+- Only SELECT runs (WITH, UNION, subqueries, JOINs, GROUP BY, HAVING, DISTINCT, CASE, IN, BETWEEN and LIKE included); several statements run in turn and the last one's rows are returned.
+- Strings in single quotes; LIKE is case-insensitive; || or CONCAT() joins text.
+- Sums of amounts can show float noise (1439461.9800000002): ROUND(SUM([Total]), 2) AS revenue.
+- Name aggregates with AS (SUM(Qty) AS units), or the column is called "SUM(Qty)". ORDER BY can use an alias; GROUP BY can't: repeat the column or expression.
+- LIMIT n OFFSET m, or TOP n. ROUND(x, 2), COALESCE(), IFNULL(), UPPER(), LOWER(), LEN(), SUBSTRING(s, start, length), CAST(x AS INT|STRING).
+- Window functions are limited: ROW_NUMBER() OVER (...) ignores ORDER BY. Rank with ORDER BY in a subquery instead.
+- JavaScript in queries (\`\`…\`\`, ->), parameters, @variables, INTO and FROM CSV()/JSON()/URLs are refused.`
+
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05']
 const INSTRUCTIONS = `Files of a csvmax workspace (csvmax.com): CSV tables, CSVY (CSV with YAML front matter between --- lines that keeps
 column types and views: change it with care), *.base.yaml bases listing tables that open together, *.app.html apps, Markdown
@@ -24,6 +55,12 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { path: str('The file'), to: str('Its new path'), overwrite: { type: 'boolean' } }, required: ['path', 'to'] } },
   { name: 'delete_file', description: 'Delete a file.',
     inputSchema: { type: 'object', properties: { path: str('The file') }, required: ['path'] } },
+  { name: 'sql_query', read: true, description: SQL_QUERY,
+    inputSchema: { type: 'object', properties: {
+      file: str('The main CSV or CSVY file, such as books.csvy. In the query it is the table `data`.'),
+      query: str('A SELECT query, such as SELECT * FROM data WHERE [Unit price] > 10. Leave out with `report`.'),
+      report: str("The title of one of the CSVY file's saved reports, to run its query instead of `query`."),
+    }, required: ['file'] }, annotations: { readOnlyHint: true } },
   { name: 'file_history', read: true, history: true, description: 'List the earlier versions of a file the server kept (newest first).',
     inputSchema: { type: 'object', properties: { path: str('The file') }, required: ['path'] } },
   { name: 'read_version', read: true, history: true, description: 'Read an earlier version of a file, by its version from file_history.',
@@ -65,7 +102,7 @@ export async function handleMcp(request, who, { store, checked, followLinks }) {
     case 'ping':
       return out(msg.id, { result: {} })
     case 'tools/list':
-      return out(msg.id, { result: { tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) } })
+      return out(msg.id, { result: { tools: tools.map(({ name, description, inputSchema, annotations }) => ({ name, description, inputSchema, ...(annotations && { annotations }) })) } })
     case 'tools/call': {
       const { name, arguments: args = {} } = msg.params ?? {}
       if (!tools.some((t) => t.name === name))
@@ -140,6 +177,26 @@ export async function handleMcp(request, who, { store, checked, followLinks }) {
       await store.remove(key)
       await followLinks(key, null)
       return `Deleted ${key}`
+    }
+    if (name === 'sql_query') {
+      const sql = await import('./sql/index.js')
+      // A path the API would refuse, a binary or a file over SQL_MAX is an error; a missing file is null (404).
+      const readText = async (path) => {
+        const key = await pathOf(path, 'file')
+        const file = await store.get(key)
+        if (!file) return null
+        const bytes = file.body instanceof Uint8Array ? file.body : new Uint8Array(await new Response(file.body).arrayBuffer())
+        if (bytes.length > SQL_MAX) throw new Refused(413, `${key} is ${bytes.length} bytes; sql_query reads files up to ${SQL_MAX}`)
+        if (!isText(bytes)) throw new Refused(400, `${key} isn’t a text file, so it can’t be read as CSV`)
+        return new TextDecoder().decode(bytes)
+      }
+      try {
+        return sql.forAgent(await sql.execute(readText, { file: args.file, query: args.query, report: args.report }))
+      } catch (e) {
+        if (e instanceof sql.FileError) throw new Refused(e.status, e.message)
+        if (e instanceof sql.QueryError) throw new Refused(400, e.message)
+        throw e
+      }
     }
     if (name === 'file_history') {
       const key = await pathOf(args.path)
