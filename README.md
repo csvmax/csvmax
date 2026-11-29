@@ -1671,6 +1671,32 @@ R2's free tiers cover personal use.
 - The API is at `/api/`, and also answers other origins (CORS), so
   csvmax.com or a dev server can connect to it with its URL and a key.
 
+**Sign in with Cloudflare Access (optional).** Without it, everyone connects
+with a key as above. With it, the page connects at load with your Access login,
+and no key is asked for:
+
+1. Put Access in front of the Worker: in its Settings → Domains & Routes,
+   enable Cloudflare Access on workers.dev (or, for a custom domain, add a
+   self-hosted application for it in Zero Trust → Access → Applications). Cover
+   every hostname the Worker answers on, or turn the others off.
+2. Allow the people who may sign in (a policy such as Emails: you@…), and add a
+   Bypass policy for the path `/p/*`, so public links open without a login.
+3. In the Worker's Settings → Variables and Secrets, add `ACCESS_TEAM_DOMAIN`
+   (`<team>.cloudflareaccess.com`) and `ACCESS_AUD` (the application's
+   Application Audience tag, under its Overview), and optionally
+   `ACCESS_ADMINS` and `ACCESS_READ_ONLY`, emails separated by commas. An
+   admin can also manage keys; read-only emails can only read; anyone else
+   Access lets in can read and write.
+
+Connected this way, **Disconnect** is **Log out** (it saves first, then signs
+you out of Access). When the Access sign-in runs out, the page locks until you
+sign in again in another tab, then saves what was waiting; or Log out.
+
+The Worker checks Access's signed token itself (`server/access.js`: signature,
+audience, issuer, expiry), so a hostname Access doesn't cover gets nothing
+without a key. Keys keep working beside it: for other devices, scripts, a
+read-only `?open=` link, or csvmax.com, which can't send your Access login.
+
 By hand: `npm run cf:deploy` (Wrangler creates the bucket on the first
 deploy; then `npx wrangler@4 secret put ADMIN_TOKEN`). `npm run cf:dev` runs
 it locally, with the bucket in `.wrangler/` and the key in `.dev.vars` (see
@@ -1760,6 +1786,7 @@ bin/csvmax.mjs              npx csvmax: local mode's file server for a folder, w
 SERVER-API.md               the file server API that Connect to your server and npx csvmax follow
 server/
   api.js                    that API as one fetch-style handler over a store: files, ?bases, ?whoami, named keys (?keys), public links (/p/)
+  access.js                 Cloudflare Access's login as a key: its JWT checked against the team's keys, emails to admin or read-only
   r2.js, folder.js, memory.js  its stores: an R2 bucket (Cloudflare), a folder (npx csvmax, .gitignore and hidden files kept out), memory (the mock)
   worker.js                 the Cloudflare Worker: the app from dist (its headers, the server's <meta>), /api/ on R2, /p/ public links
   node.js                   Node's http requests as Requests and Responses, for npx csvmax and the mock
@@ -1837,6 +1864,7 @@ src/
     DemoWelcome.vue         the demo's welcome popup, and its picker of bases (no base open, or Open another base… in a base)
     DemoBases.vue           the picker's cards: the demo's bases (lazy)
     ServerConnect.vue       the Connect a folder or server button and form (npx csvmax for a local folder, then a remote server's URL and key; on csvmax's own server, its key first), in the bottom-right corner; Manage keys… with the admin key; Disconnect
+    AccessDialog.vue        the Cloudflare Access sign-in ended: locks the page; Sign in again (another tab) or Log out
     KeysDialog.vue          Manage keys… on csvmax's own server (lazy): its named keys, Make key (the token shown once), Revoke
     OpenDialog.vue          the Open file dialog while connected: the server's bases, file tree, search and recent files, each file's Rename / Move / Delete; Upload… and Paste; New base…; Disconnect while nothing is open
     ConfirmDialog.vue       every question about the local table and uploads (Continue where you left off?, Clear, Discard, Open for editing?), with a table preview; an encrypted base's questions

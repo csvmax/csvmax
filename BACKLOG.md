@@ -138,6 +138,16 @@ Remove an item when it is fixed; add new ones as they come up.
   `uploaded` time, and a failure between the two leaves both.
 - `GET /` lists the whole bucket (a thousand objects a request), and
   `GET /?bases` reads every base file, on each call.
+- Cloudflare Access login was tried against a stand-in team (its own keys
+  and JWTs, `wrangler dev` on 127.0.0.1), not against Access itself.
+- When the Access sign-in runs out, the page locks (AccessDialog) on the first
+  request that gets Access's redirect, a 401, or no answer while online; only
+  the 401 was tried (an expired token), not Access's real redirect. Sign in
+  again opens a whole csvmax tab to go through the login; the locked tab is
+  asked every 3 s and saves what was waiting once it works.
+- Log out (in place of Disconnect with an Access login) goes to
+  `/cdn-cgi/access/logout`, which Access answers on its hostnames; tried only
+  as far as the page going there.
 - A key is checked by hashing it on every request (SHA-256, the stored list
   read from R2 for any key that isn't the admin's).
 

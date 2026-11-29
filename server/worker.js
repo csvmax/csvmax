@@ -8,9 +8,15 @@
 // Worker runs), and every page is sent with frame-ancestors 'self' and, outside /app/assets/, Cache-Control: no-cache.
 import { createApi } from './api.js'
 import { r2Store } from './r2.js'
+import { accessLogin } from './access.js'
 
-// Made once per isolate: a changed secret deploys a new version, which starts new ones. CORS lets csvmax.com (or a dev
-// server) connect to it too; keys are bearer tokens, never cookies.
+// With Cloudflare Access in front (ACCESS_TEAM_DOMAIN and ACCESS_AUD set), its login stands in for a key (access.js):
+// ACCESS_ADMINS are admins, ACCESS_READ_ONLY can only read, anyone else Access lets in can read and write. The page is
+// told (data-access), and connects without asking.
+const withAccess = (env) => !!(env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD)
+
+// Made once per isolate: a changed secret or variable deploys a new version, which starts new ones. CORS lets
+// csvmax.com (or a dev server) connect to it too, with a key: an Access login is this origin's only.
 let api
 const apiFor = (env) =>
   (api ??= createApi({
@@ -18,6 +24,9 @@ const apiFor = (env) =>
     adminToken: env.ADMIN_TOKEN,
     publicBase: (request) => `${new URL(request.url).origin}/p`,
     cors: true,
+    identify: withAccess(env)
+      ? accessLogin({ team: env.ACCESS_TEAM_DOMAIN, aud: env.ACCESS_AUD, admins: env.ACCESS_ADMINS, readOnly: env.ACCESS_READ_ONLY })
+      : null,
   }))
 
 export default {
@@ -41,7 +50,7 @@ export default {
     if (!path.startsWith('/app/assets/')) res.headers.set('Cache-Control', 'no-cache')
     if (!res.headers.get('content-type')?.startsWith('text/html')) return res
     return new HTMLRewriter()
-      .on('head', { element: (head) => head.prepend('<meta name="csvmax-server" content="/api">', { html: true }) })
+      .on('head', { element: (head) => head.prepend(`<meta name="csvmax-server" content="/api"${withAccess(env) ? ' data-access' : ''}>`, { html: true }) })
       .transform(res)
   },
 }

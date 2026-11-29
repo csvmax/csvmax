@@ -95,6 +95,7 @@ function use(conn) {
   connection.value = conn
   stopped.value = false
   stoppedHere.value = false
+  accessEnded.value = false
   demo.value = conn?.demo === true
   writeTab(conn?.tab && !conn.demo ? conn : null)
   if (conn ? !conn.tab && !conn.demo : wasOwn) write(CONNECTION_KEY, conn)
@@ -178,6 +179,7 @@ export async function stopLocal() {
 setInterval(() => {
   if (document.visibilityState !== 'visible') return
   if (stopped.value && connection.value?.local?.self) reconnect()
+  else if (accessEnded.value) recheckAccess()
   else if (Date.now() - pinged >= PING) ping()
 }, 1000)
 document.addEventListener('visibilitychange', ping)
@@ -246,11 +248,14 @@ export function keyFromPath(path) {
 async function request(conn, key, { json, query = '', ...init } = {}) {
   // Nothing but reads goes to the demo's server, whatever asks.
   if (init.method && init.method !== 'GET' && (await isDemo(conn))) throw new ServerError('not available in the demo')
+  // A Cloudflare Access login's redirect to its sign-in page is kept as it comes (opaqueredirect), not followed.
+  const viaAccess = conn.token === ACCESS_TOKEN
   let res
   try {
     res = await fetch(`${conn.url}/${encodeKey(key)}${query}`, {
       ...init,
       ...(json ? { body: JSON.stringify(json) } : {}),
+      ...(viaAccess ? { redirect: 'manual' } : {}),
       cache: 'no-store',
       headers: { Authorization: `Bearer ${conn.token}`, ...(json ? { 'Content-Type': 'application/json' } : {}) },
     })
@@ -258,6 +263,7 @@ async function request(conn, key, { json, query = '', ...init } = {}) {
     // A local folder is on this computer: offline or not, it is unreachable only once npx csvmax has stopped.
     if (conn.local) throw (heard(conn, false), new ServerError(STOPPED))
     if (!navigator.onLine) throw new ServerError('offline')
+    if (viaAccess) throw (endAccess(conn), new ServerError(ACCESS_ENDED))
     const page = location.protocol === 'https:'
     const plain = /^http:\/\/(?!localhost[:/]|127\.0\.0\.1[:/]|\[::1\])/.test(`${conn.url}/`)
     throw new ServerError(page && plain ? 'the browser blocks http:// servers from an https page' : UNREACHABLE)
@@ -265,6 +271,7 @@ async function request(conn, key, { json, query = '', ...init } = {}) {
   // A 401 from a local folder's port: npx csvmax stopped, and another run (with another key) has the port now.
   heard(conn, res.status !== 401)
   if (conn.local && res.status === 401) throw new ServerError(STOPPED, 401)
+  if (viaAccess && (res.type === 'opaqueredirect' || res.status === 401)) throw (endAccess(conn), new ServerError(ACCESS_ENDED, 401))
   if (res.ok) return res
   let reason = ''
   try {
@@ -441,6 +448,38 @@ export const isHighland = async (conn) => {
 // Connect form has it filled in and asks only for a key. Its admin key (whoami admin) manages the others (KeysDialog).
 const hostedMeta = document.querySelector('meta[name="csvmax-server"]')
 export const hostedUrl = hostedMeta?.content ? new URL(hostedMeta.content, location.origin).href.replace(/\/+$/, '') : ''
+// Behind Cloudflare Access (data-access): the login stands in for a key (server/access.js), so the page connects to
+// its server at load with ACCESS_TOKEN, a stand-in the server doesn't know (it goes by the login's cookie).
+export const hostedAccess = !!hostedUrl && !!hostedMeta?.hasAttribute('data-access')
+export const ACCESS_TOKEN = 'cloudflare-access'
+// The login ran out (Access sends its sign-in page instead, or the server refuses its token): AccessDialog locks the
+// page until it works again, asked every few seconds while the tab shows (signed in again in another tab), when the
+// saves that couldn't go are made (App and BaseApp watch it).
+export const ACCESS_ENDED = 'your Cloudflare Access sign-in has ended'
+export const accessEnded = ref(false)
+const endAccess = (conn) => same(conn, connection.value) && (accessEnded.value = true)
+let accessAsked = 0
+async function recheckAccess() {
+  const conn = connection.value
+  if (Date.now() - accessAsked < 3000 || conn?.token !== ACCESS_TOKEN) return
+  accessAsked = Date.now()
+  try {
+    const res = await fetch(`${conn.url}/?whoami`, { cache: 'no-store', redirect: 'manual', headers: { Authorization: `Bearer ${conn.token}` } })
+    if (res.ok && same(conn, connection.value)) accessEnded.value = false
+  } catch {}
+}
+/** Whether the connection is a Cloudflare Access login: Disconnect is Log out then (it would connect again at load). */
+export const viaAccess = computed(() => connection.value?.token === ACCESS_TOKEN)
+/** Log out of Cloudflare Access: this browser forgets the connection, and the page goes to Access's logout. */
+export function logOutAccess() {
+  use(null)
+  location.assign('/cdn-cgi/access/logout')
+}
+/** Connect to this page's server with its Cloudflare Access login, kept for this browser as a key's would be. */
+export async function connectAccess() {
+  const { conn, info } = await whoamiCheck(hostedUrl, ACCESS_TOKEN)
+  use({ ...conn, demo: isDemoInfo(info) })
+}
 
 /** The server's named keys: [{ id, name, access, created }]. */
 export const listKeys = async () => (await (await request(connection.value, '', { query: '?keys' })).json()).keys ?? []

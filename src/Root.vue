@@ -2,6 +2,7 @@
 import { ref, shallowRef, watch, provide, defineAsyncComponent } from 'vue'
 import App from './App.vue'
 import DemoWelcome from './components/DemoWelcome.vue'
+import AccessDialog from './components/AccessDialog.vue'
 import * as server from './server.js'
 import { welcome, DEMO, leftDemo } from './demo.js'
 
@@ -61,7 +62,10 @@ if (local !== null) history.replaceState(history.state, '', `${location.pathname
 // serves it at 127.0.0.1 too).
 const selfServed = local === null && open === null && server.servedLocally && !server.hostedUrl
 const folder = local !== null || selfServed
-const linking = ref(open !== null || folder)
+// On csvmax's own server behind Cloudflare Access, not connected yet: connected with the login before anything shows
+// (server.js connectAccess). When it doesn't work, the page starts as it would without it, with the Connect form.
+const accessFirst = local === null && open === null && server.hostedAccess && !server.connection.value
+const linking = ref(open !== null || folder || accessFirst)
 const linkError = ref('')
 const withoutOpen = () => {
   const q = new URLSearchParams(location.search)
@@ -162,8 +166,14 @@ async function openSelf() {
   start()
   linking.value = false
 }
+async function openAccess() {
+  await server.connectAccess().catch(() => {})
+  start()
+  linking.value = false
+}
 if (local !== null) openLocal()
 else if (selfServed) openSelf()
+else if (accessFirst) openAccess()
 else if (linking.value) openLink()
 else start()
 </script>
@@ -178,7 +188,7 @@ else start()
         <button class="primary" @click="skipLink">Continue to csvmax</button>
       </div>
     </template>
-    <p v-else class="lead" role="status">{{ selfServed ? '' : local !== null ? 'Opening the folder…' : 'Opening the link…' }}</p>
+    <p v-else class="lead" role="status">{{ selfServed || accessFirst ? '' : local !== null ? 'Opening the folder…' : 'Opening the link…' }}</p>
   </div>
   <template v-else>
     <BaseApp
@@ -195,6 +205,8 @@ else start()
   </template>
   <!-- With no base open, App shows the demo's picker of bases instead. -->
   <DemoWelcome v-if="welcome && !linking && base && baseWelcome !== null" :text="baseWelcome" />
+  <!-- The Cloudflare Access sign-in ran out: over everything, a file or a base. -->
+  <AccessDialog v-if="server.accessEnded.value" />
 </template>
 
 <style scoped>

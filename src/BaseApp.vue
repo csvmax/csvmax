@@ -1334,6 +1334,7 @@ async function closeBase() {
 // Stop the local server, for a local folder (App's disconnectServer): a tab npx csvmax serves stays, stopped.
 async function disconnect() {
   if (!(await leaveAll())) return
+  if (server.viaAccess.value) return server.logOutAccess()
   if (server.connection.value?.local) {
     try {
       await server.stopLocal()
@@ -1447,6 +1448,8 @@ addEventListener('focus', syncBase)
 addEventListener('online', onOnline)
 document.addEventListener('visibilitychange', syncBase)
 watch(server.stopped, (s) => s || onOnline())
+// Signed in to Cloudflare Access again (AccessDialog): the same.
+watch(server.accessEnded, (s) => s || onOnline())
 onUnmounted(() => {
   smallQuery.removeEventListener('change', onSmall)
   deskObserver?.disconnect()

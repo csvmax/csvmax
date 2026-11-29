@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, defineAsyncComponent } from 'vue'
-import { host, connection, listFiles, recentFiles, isTable, isCsvy, isBase, fileTree, demo, DEMO_OFF } from '../server.js'
+import { host, connection, listFiles, recentFiles, isTable, isCsvy, isBase, fileTree, demo, DEMO_OFF, viaAccess } from '../server.js'
 import { Icon } from '../icons.js'
 import { NO_FILL } from '../pickers.js'
 
@@ -175,7 +175,7 @@ defineExpose({ refresh })
         </button>
         <span class="spacer" />
         <button v-if="locked && connection?.local" title="End npx csvmax, which serves this folder" @click="emit('disconnect')">Stop the local server</button>
-        <button v-else-if="locked" title="Forget this server in this browser" @click="emit('disconnect')">Disconnect</button>
+        <button v-else-if="locked" :title="viaAccess ? 'Log out of Cloudflare Access' : 'Forget this server in this browser'" @click="emit('disconnect')">{{ viaAccess ? 'Log out' : 'Disconnect' }}</button>
         <button v-else @click="dialog.close()">Close</button>
       </div>
     </div>

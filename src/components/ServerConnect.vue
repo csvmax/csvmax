@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, nextTick, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
-import { connection, host, connect, connectNext, homePath, demo, stopped, hostedUrl, serverInfo } from '../server.js'
+import { connection, host, connect, connectNext, homePath, demo, stopped, hostedUrl, serverInfo, ACCESS_TOKEN, viaAccess } from '../server.js'
 import CopyCommand from './CopyCommand.vue'
 
 const KeysDialog = defineAsyncComponent(() => import('./KeysDialog.vue'))
@@ -19,8 +19,10 @@ const root = ref(null)
 // On a page csvmax's own server serves (server.js hostedUrl), its URL is filled in: only the key is asked for.
 const url = ref(mine.value?.url ?? hostedUrl)
 const hosted = computed(() => !!hostedUrl && url.value.trim().replace(/\/+$/, '') === hostedUrl)
-// Connected with csvmax's own server's admin key: Manage keys… (KeysDialog).
+// Connected with csvmax's own server's admin key (or an admin's Cloudflare Access login): Manage keys… (KeysDialog).
 const admin = ref(false)
+// Connected with a Cloudflare Access login: who, as whoami says.
+const login = ref('')
 const managing = ref(false)
 const token = ref('')
 const error = ref('')
@@ -34,7 +36,11 @@ async function openForm(middle) {
   opener = middle ? document.activeElement : null
   open.value = true
   error.value = ''
-  if (mine.value && !mine.value.local) serverInfo(mine.value).then((info) => (admin.value = info?.server === 'csvmax' && info.admin === true))
+  if (mine.value && !mine.value.local)
+    serverInfo(mine.value).then((info) => {
+      admin.value = info?.server === 'csvmax' && info.admin === true
+      login.value = mine.value?.token === ACCESS_TOKEN ? `${info?.key ?? ''}${info?.access === 'read-only' ? ', read-only' : ''}` : ''
+    })
   await nextTick()
   // The remote server's URL when the form shows (below the local folder's Copy), else the panel's first button.
   // On csvmax's own server, the key: its URL is filled in.
@@ -131,17 +137,19 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
       <template v-else-if="mine">
         <p class="title">Connected</p>
         <p class="url mono">{{ mine.url }}</p>
+        <p v-if="login" class="note">Signed in with Cloudflare Access as {{ login }}.</p>
         <p v-if="mine.tab" class="note">The link’s key is read-only, so changes can’t be saved there.</p>
         <p v-else class="note">Files opened from it save back there as you edit.</p>
         <p v-if="mine.tab" class="note">Opened from a link, for this tab only.</p>
         <div class="actions">
           <button v-if="admin" type="button" @click="manageKeys">Manage keys…</button>
-          <button type="button" class="primary" @click="disconnect">Disconnect</button>
+          <button type="button" class="primary" @click="disconnect">{{ viaAccess ? 'Log out' : 'Disconnect' }}</button>
         </div>
         <p v-if="mine.tab" class="note">
           Disconnecting forgets the link’s server in this tab and closes a file open from it. A connection saved in this
           browser is back in a new tab.
         </p>
+        <p v-else-if="viaAccess" class="note">Logging out saves your changes, then signs you out of Cloudflare Access.</p>
         <p v-else class="note">Disconnecting forgets the URL and token in this browser and closes a file open from the server.</p>
       </template>
       <form v-else novalidate :class="{ hosted }" @submit.prevent="submit">

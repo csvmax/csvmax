@@ -137,10 +137,11 @@ const CORS = {
  * adminToken: the owner's key (the Worker's ADMIN_TOKEN), which also manages named keys kept in store.meta (GET, POST
  * and DELETE /?keys). space: the name whoami gives. publicBase(request): where public links live (https://…/p), or
  * null for none. binary false: text only (others are a 403, as Highland's binary module off). bases false: no ?bases.
- * cors: send CORS headers to any origin. Returns { handle(request, path), servePublic(request, path) }, path being
+ * cors: send CORS headers to any origin. identify(request): who a request without a known key is ({ key, access,
+ * admin? }) or null, as Cloudflare Access's login (access.js). Returns { handle(request, path), servePublic(request, path) }, path being
  * what follows the API's own (or /p/) prefix, as sent.
  */
-export function createApi({ store, tokens = new Map(), adminToken = '', space = 'files', publicBase = null, binary = true, bases = true, cors = false }) {
+export function createApi({ store, tokens = new Map(), adminToken = '', space = 'files', publicBase = null, binary = true, bases = true, cors = false, identify = null }) {
   const corsed = (res) => {
     if (!cors) return res
     const out = new Response(res.body, res)
@@ -152,13 +153,15 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
   const keyring = () => (store.meta && adminToken ? store.meta.get('keys').then((k) => (Array.isArray(k) ? k : [])) : Promise.resolve([]))
   async function authorize(request) {
     const sent = (request.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '').trim()
-    if (!sent) return null
     if (tokens.has(sent)) return tokens.get(sent)
-    if (!adminToken) return null
-    const hash = await sha256(sent)
-    if (hash === (await sha256(adminToken))) return { key: 'admin', access: 'read-write', admin: true }
-    const found = (await keyring()).find((k) => k.hash === hash)
-    return found ? { key: found.name, access: found.access } : null
+    if (sent && adminToken) {
+      const hash = await sha256(sent)
+      if (hash === (await sha256(adminToken))) return { key: 'admin', access: 'read-write', admin: true }
+      const found = (await keyring()).find((k) => k.hash === hash)
+      if (found) return { key: found.name, access: found.access }
+    }
+    // No key it knows: whoever identify says the request is from (a Cloudflare Access login), if anyone.
+    return identify ? identify(request) : null
   }
   const shown = ({ id, name, access, created }) => ({ id, name, access, created })
   async function keys(request, url) {

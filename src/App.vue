@@ -1616,6 +1616,7 @@ async function disconnectServer({ force = false } = {}) {
   // A base closes first: BaseApp asks every table.
   if (inBase) return emit('disconnect')
   if (!force && !(await leaveServerFile())) return
+  if (server.viaAccess.value) return server.logOutAccess()
   if (!force && server.connection.value?.local) {
     try {
       await server.stopLocal()
@@ -1861,6 +1862,8 @@ if (inBase) watch(() => props.active, (on) => on && checkServer())
 const onOnline = () => saveState.value === 'error' && !conflict.value && !gone.value && saveNow()
 // Local mode's folder server answering again (after a pause): edits that couldn't be saved go now.
 watch(server.stopped, (s) => s || onOnline())
+// Signed in to Cloudflare Access again (AccessDialog): the same.
+watch(server.accessEnded, (s) => s || onOnline())
 const onBeforeUnload = (e) => {
   if (serverKey.value && (saveState.value === 'saving' || saveState.value === 'error')) e.preventDefault()
 }

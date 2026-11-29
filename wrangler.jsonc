@@ -11,5 +11,8 @@
     "run_worker_first": ["/*", "!/app/assets/*"]
   },
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "csvmax-files" }],
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // Variables set in the dashboard (ACCESS_TEAM_DOMAIN, ACCESS_AUD, ACCESS_ADMINS, ACCESS_READ_ONLY: README) survive
+  // each deploy.
+  "keep_vars": true
 }
