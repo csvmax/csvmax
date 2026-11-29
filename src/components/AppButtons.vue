@@ -65,7 +65,7 @@ const restActive = computed(() => rest.value.find((a) => a.path === props.active
   align-items: center;
   gap: 7px;
   max-width: 200px;
-  padding: 4px 7px;
+  padding: 5px 7px;
   border: none;
   background: transparent;
   color: var(--ink);
@@ -78,6 +78,6 @@ const restActive = computed(() => rest.value.find((a) => a.path === props.active
 .app-button.on { background: var(--fill); color: var(--fill-ink); }
 .tile { flex: none; font-size: 19px; }
 .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.app-buttons :deep(.trigger) { padding: 4px 8px; }
+.app-buttons :deep(.trigger) { padding: 5px 8px; }
 .count { font-size: 12.5px; }
 </style>
