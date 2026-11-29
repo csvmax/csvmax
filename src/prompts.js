@@ -143,3 +143,25 @@ Reply with only the query: no explanation, no code fence.
 Task: <describe what you want>
 `
 }
+
+/**
+ * A base's Copy prompt for AI for an app: the guide (public/apps-guide.md, as csvmax.com serves it) and the base's
+ * tables after it, [{ name, columns }] as baseSqlPrompt takes them.
+ */
+export function appPrompt(guide, baseName, tables, samples = true) {
+  const list = tables
+    .map((t) => `Table ${JSON.stringify(t.name)}:\n${columnList(t.columns, samples).join('\n') || '- (no columns)'}`)
+    .join('\n\n')
+  return `${guide.trim()}
+
+---
+
+Write a csvmax app for the base ${JSON.stringify(baseName)}. Its tables, with each column's csvmax type (in brackets: how SQL and csvmax.rows' values read it):
+
+${list || '(The base has no tables yet.)'}
+
+Reply with only the complete HTML file: no explanation, no code fence.
+
+Task: <describe what you want>
+`
+}

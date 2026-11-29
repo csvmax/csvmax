@@ -1269,6 +1269,60 @@ types:
   Number of books: { type: rollup, link: Books, field: '', fn: count, after: Books }   # in authors.csvy
 ```
 
+### Apps
+
+An **app** is an HTML page that shows a base's tables: a chart, a dashboard, a
+board, a calendar. It is a `<Name>.app.html` file on the server, listed in the
+base file under `apps:`; csvmax shows each one as a tab after the tables, or on
+a desktop as an icon after the tables' that opens a window (Minimize, Maximize,
+×, moved and resized as a table's; a click anywhere in the app brings it to the
+front). Apps are **read-only** for now.
+
+- **Making one**: the base's menu → **Apps** → **New app…** takes a name and
+  the HTML, writes `<Name>.app.html` next to the base file and adds it to the
+  base. **Copy prompt for AI** (in the Apps menu and in the dialog) copies the
+  guide below with the base's tables and their column types: paste it into any
+  AI assistant, describe the app, and paste the HTML it writes back. **Edit**
+  changes an app's name (its file is renamed with it) and HTML; the arrows
+  reorder; × takes it out of the base (its file stays on the server).
+- **The guide**, [How to build a csvmax app](https://csvmax.com/app/apps-guide.md)
+  (`public/apps-guide.md`), is the single description of the file, the `apps:`
+  entry, the bridge API and the sandbox, written for people and for AI agents
+  that write the files to the server themselves (Highland's MCP).
+- **The bridge**: each app gets a `csvmax` object (protocol version 1):
+  `tables()` (columns with csvmax's types), `rows(table, { view, values })` (as
+  the table's view shows them, filters, sort and hidden columns applied, or
+  every row; typed values as SQL reports read them, or the cells' text),
+  `sql(query)` (the base's SQL engine and tables), `openRow(table, row)` (the
+  row popup, or a row window on a desktop), `on('change' | 'theme', fn)` (a
+  table's data or view changed: a burst of edits is one event, a quarter second
+  after the last, at least once a second while it goes on, and only while the
+  app shows; light / dark switched) and `theme` (the mode and the
+  main colors, also as `--csvmax-*` CSS variables).
+- **The sandbox**: an app runs in a frame with `sandbox="allow-scripts"` (its own
+  opaque origin: no csvmax storage, server token or passphrase) inside a second
+  one that holds its Content Security Policy: no `fetch`, WebSockets, beacons,
+  images from URLs, forms, navigation, pop-ups, nested frames or workers;
+  scripts, styles and fonts only from jsDelivr, unpkg and cdnjs (fonts from
+  Google Fonts too). The helper also takes out WebRTC and resource hints
+  (`<link rel="preconnect">`…), which no CSP covers. Talk is by `postMessage`
+  only, and csvmax answers only the app's own frame.
+- **Encrypted bases** keep their apps inside the `.base.enc` file, never as
+  plain files: New app… puts the HTML there, Encrypt this base… moves a plain
+  base's apps in (and offers their files for deletion with the rest), and
+  Decrypt… writes them out as `.app.html` files again.
+
+```yaml
+apps:                        # in the base file, in tab and icon order
+  - name: Sales chart        # the tab's and window's title; defaults to the file's name
+    path: sales/Sales chart.app.html
+    icon: chart-pie          # optional: any Lucide icon name; defaults to app-window
+  - sales/Board.app.html     # a path alone is named after its file
+```
+
+`edits: true` on an entry is kept and reserved for editing from apps, which
+isn't there yet.
+
 ## Local mode: `npx csvmax`
 
 ```sh
@@ -1571,6 +1625,7 @@ load after the rename (the script in `index.html`).
 index.html                  pre-paint theme script (and the one-time csvhaus:* → csvmax:* key move), icons, manifest
 public/favicon/             the app's icons (the penguin) and site.webmanifest
 public/icons/               the CSV and CSVY file icons (file-csv.svg, file-csvy.svg)
+public/apps-guide.md        How to build a csvmax app (csvmax.com/app/apps-guide.md), also the apps' Copy prompt for AI
 npm/README.md               the npm package's README (swapped in by prepack)
 bin/csvmax.mjs              npx csvmax: local mode's file server for a folder, which opens csvmax connected to it (the npm package)
 SERVER-API.md               the file server API that Connect to your server and npx csvmax follow
@@ -1583,7 +1638,9 @@ src/
   demo.js                   the demo's server and key (Try the demo), when its welcome popup or picker shows (and whether it was asked for), the tab's demo mark
   App.vue                   layout, tabs, toolbar, file open/drop, download options, persistence; one base table in base mode
   BaseApp.vue               base mode (lazy): the base file, an App per table, the URL, favicon and background, base SQL reports; an encrypted base's opening, saving, per-table merge, Encrypt this base… and Decrypt…
-  base.js                   a base file read and written (YAML), table names, renaming a table in reports (lazy)
+  base.js                   a base file read and written (YAML), table names, its apps' entries, renaming a table in reports (lazy)
+  apps.js                   a base's apps: the sandboxed frames' pages, their Content Security Policy and CDN list, the csvmax helper put in each, the guide
+  appbridge.js              the csvmax side of the apps' bridge: tables, rows, SQL and openRow answered from the base's tables, change events throttled
   windows.js                a base's desktop mode: its windows' boxes, opening, raising, moving and resizing inside the desktop, minimizing and maximizing; when Esc closes one
   sealed.js                 encrypted bases (*.base.enc): the format, WebCrypto encrypt/decrypt, passphrases kept in the tab's memory
   base-icons.js             base icons (44 suggested Lucide SVGs, the full set lazily), color palettes, dark colors, favicon (lazy)
@@ -1595,7 +1652,7 @@ src/
   links.js                  URL and email cells: what links where, email check
   svg.js                    draw the grid as SVG for Copy as SVG
   mdtable.js                a GitHub-style Markdown table, for Copy as Markdown and SQL results
-  prompts.js                Copy prompt for AI: the formula and SQL prompts, with columns and samples
+  prompts.js                Copy prompt for AI: the formula, SQL and app prompts, with columns and samples
   csvy.js                   CSVY: split off YAML front matter, view ⇄ front matter, js-yaml read/write (lazy)
   server.js                 Connect to your server: connection (a link's or local mode's for one tab), demo mode (writes kept in memory), list/read/write/upload/rename/delete requests and their errors, recent files, server CSV files' views, moves for other tabs, encrypted bases' tables in the tab's memory (the vault); Server path cells: the file tree, the path picker's request, images as object URLs
   editor.js                 CodeMirror setup for the Text tab: search panel, theme, line endings
@@ -1629,6 +1686,9 @@ src/
     DownloadMenu.vue        the Download and Copy as dropdowns: one item per option (App.vue's DOWNLOADS, COPIES), each with a note
     BaseHeader.vue          base mode's header: icon and name with the base's menu (Show as Desktop / Tabs), a tab per table, "N more"
     WindowControls.vue      a desktop window's Minimize and Maximize / Restore buttons
+    AppFrame.vue            a base's app in its sandboxed frames, answering its calls (appbridge.js)
+    AppsMenu.vue            the base's Apps menu: open, edit, reorder and take out apps, New app…, Copy prompt for AI
+    AppDialog.vue           New app… and an app's Edit: its name and HTML, with Copy prompt for AI
     WindowEdges.vue         a desktop window's edges and corners, dragged to resize it
     BaseDetails.vue         Edit details…: name, icon search, icon color, background, tables (lazy)
     BaseList.vue            the Open file dialog's Bases (lazy)

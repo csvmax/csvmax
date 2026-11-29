@@ -5383,6 +5383,33 @@ defineExpose({
     const body = table.getData('active').map((d) => fields.map((f) => String(d[f] ?? '')))
     return props.doc.header ? [fields.map((f) => titles.get(f)), ...body] : body
   },
+  /**
+   * For a base's apps (appbridge.js): the table as shown (view: the rows the filters pass, in the order shown, the
+   * visible columns in their order) or whole (all rows in file order, every column), or null before it is built.
+   * columns: [{ name, type, settings, hidden }] (settings: the column's type entry, types.js columnType, or null for
+   * Text); types: each column's value type for reading its cells (formulas' format); rows: each cell's text (a
+   * formula's error blank); ids: each row's place in the file.
+   */
+  appRows(view, withRows = true) {
+    if (!table || !ready) return null
+    const fields = view ? table.getColumns().filter((c) => titles.has(c.getField()) && c.isVisible()).map((c) => c.getField()) : fieldsInOrder()
+    const all = table.rowManager.rows
+    const index = new Map(all.map((r, i) => [r, i]))
+    const rows = !withRows ? [] : view ? table.rowManager.getRows('active') : all
+    const text = (r, f) => (isFormula(f) && results.get(r.data)?.[f] instanceof Error ? '' : String(r.data[f] ?? ''))
+    return {
+      view,
+      columns: fields.map((f) => {
+        const entry = entryOf(f)
+        return { name: titles.get(f), type: typeName(f), settings: entry ? JSON.parse(JSON.stringify(entry)) : null, hidden: !table.getColumn(f).isVisible() }
+      }),
+      types: fields.map((f) => (isFormula(f) ? (formulas.get(f).format ?? formulas.get(f).def.format ?? null) : typeOf(f))),
+      rows: rows.map((r) => fields.map((f) => text(r, f))),
+      ids: rows.map((r) => index.get(r)),
+    }
+  },
+  /** The row at a place in the file (appRows' ids), or null. */
+  rowAt: (i) => (table && ready ? (table.rowManager.rows[i] ?? null) : null),
   addRow,
   gallery: galleryApi,
   // For the base's link hub (linkhub.js).

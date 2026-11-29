@@ -2,6 +2,7 @@
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import BaseIcon from './BaseIcon.vue'
 import ReportsMenu from './ReportsMenu.vue'
+import AppsMenu from './AppsMenu.vue'
 import { baseSqlPrompt } from '../prompts.js'
 import { Icon } from '../icons.js'
 import { demo, DEMO_OFF } from '../server.js'
@@ -26,8 +27,14 @@ const props = defineProps({
   layout: { type: String, default: 'tabs' },
   desktop: Boolean,
   small: Boolean,
+  // The base's apps ([{ name, path, icon? }]): a tab each after the tables; activeApp the path of the one shown, or ''.
+  apps: { type: Array, default: () => [] },
+  activeApp: { type: String, default: '' },
 })
-const emit = defineEmits(['layout', 'pick', 'edit', 'open-report', 'new-report', 'delete-report', 'move-report', 'open-another', 'close', 'encrypt', 'decrypt'])
+const emit = defineEmits([
+  'layout', 'pick', 'edit', 'open-report', 'new-report', 'delete-report', 'move-report', 'open-another', 'close', 'encrypt', 'decrypt',
+  'pick-app', 'new-app', 'edit-app', 'delete-app', 'move-app',
+])
 
 const root = ref(null)
 const list = ref(null)
@@ -52,22 +59,28 @@ function onKeydown(e) {
   menu.value = more.value = false
 }
 
-// --- Tables that fit ---------------------------------------------------------
-const fitting = ref(props.tables.length)
-// The tabs shown: the first ones that fit, with the shown table in place of the last when it isn't among them.
+// --- Tables (and apps) that fit -------------------------------------------------
+// Each tab: { key, name, title, table (its id) or app (its path), on }.
+const items = computed(() => [
+  ...props.tables.map((t) => ({ key: `t${t.id}`, name: t.name, title: t.path, table: t.id, on: !props.activeApp && t.id === props.activeId })),
+  ...props.apps.map((a) => ({ key: `a${a.path}`, name: a.name, title: a.path.includes('#') ? `${a.name}: an app inside the encrypted base` : a.path, app: a.path, icon: a.icon || 'app-window', on: a.path === props.activeApp })),
+])
+const fitting = ref(items.value.length)
+// The tabs shown: the first ones that fit, with the shown one in place of the last when it isn't among them.
 const shown = computed(() => {
-  const first = props.tables.slice(0, fitting.value)
-  const active = props.tables.find((t) => t.id === props.activeId)
-  if (!active || first.includes(active) || !first.length) return first
+  const first = items.value.slice(0, fitting.value)
+  const active = items.value.find((t) => t.on)
+  if (!active || first.some((t) => t.key === active.key) || !first.length) return first
   return [...first.slice(0, -1), active]
 })
-const hidden = computed(() => props.tables.filter((t) => !shown.value.includes(t)))
+const hidden = computed(() => items.value.filter((t) => !shown.value.some((x) => x.key === t.key)))
+const pickItem = (t) => (t.app ? emit('pick-app', t.app) : emit('pick', t.table))
 let busy = false
 async function fit() {
   const el = list.value
   if (busy || !el?.clientWidth) return
   busy = true
-  fitting.value = props.tables.length
+  fitting.value = items.value.length
   await nextTick()
   while (fitting.value > 1 && el.scrollWidth > el.clientWidth + 1) {
     fitting.value--
@@ -84,7 +97,7 @@ onUnmounted(() => {
   observer.disconnect()
   document.removeEventListener('pointerdown', outside)
 })
-watch(() => props.tables.map((t) => t.name).join('\n'), () => nextTick(fit))
+watch(() => items.value.map((t) => t.name).join('\n'), () => nextTick(fit))
 </script>
 
 <template>
@@ -140,6 +153,18 @@ watch(() => props.tables.map((t) => t.name).join('\n'), () => nextTick(fit))
           @delete="(i) => emit('delete-report', i)"
           @move="(from, to) => emit('move-report', from, to)"
         />
+        <AppsMenu
+          class="reports"
+          :apps="apps"
+          :columns="columns"
+          :base-name="base.name"
+          :sealed="sealed"
+          @open="(i) => act('pick-app', apps[i].path)"
+          @new="act('new-app')"
+          @edit="(i) => act('edit-app', i)"
+          @delete="(i) => emit('delete-app', i)"
+          @move="(from, to) => emit('move-app', from, to)"
+        />
         <button v-if="sealed" class="item" role="menuitem" title="Write a plain base and a CSVY file per table, readable, to a folder you pick" @click="act('decrypt')">Decrypt…</button>
         <button
           v-else
@@ -160,15 +185,16 @@ watch(() => props.tables.map((t) => t.name).join('\n'), () => nextTick(fit))
     <div v-if="!desktop" ref="list" class="tables" role="tablist" aria-label="Tables">
       <button
         v-for="t in shown"
-        :key="t.id"
+        :key="t.key"
         class="tab"
         role="tab"
-        :aria-selected="t.id === activeId"
-        :class="{ on: t.id === activeId }"
-        :title="t.path"
-        @click="emit('pick', t.id)"
+        :aria-selected="t.on"
+        :class="{ on: t.on, app: !!t.app }"
+        :title="t.title"
+        @click="pickItem(t)"
       >
-        {{ t.name }}<span v-if="states[t.id] === 'saving' || states[t.id] === 'error'" class="mark" :class="states[t.id]" :title="states[t.id] === 'error' ? 'Not saved' : 'Saving…'" />
+        <BaseIcon v-if="t.app" :icon="t.icon" :color="base.iconColor" class="tab-icon" />{{ t.name
+        }}<span v-if="t.table && (states[t.table] === 'saving' || states[t.table] === 'error')" class="mark" :class="states[t.table]" :title="states[t.table] === 'error' ? 'Not saved' : 'Saving…'" />
       </button>
     </div>
     <div v-if="hidden.length && !desktop" class="base-menu">
@@ -176,8 +202,8 @@ watch(() => props.tables.map((t) => t.name).join('\n'), () => nextTick(fit))
         {{ hidden.length }} more<span class="caret" />
       </button>
       <div v-if="more" class="panel end" role="menu" aria-label="More tables">
-        <button v-for="t in hidden" :key="t.id" class="item" role="menuitem" :title="t.path" @click="act('pick', t.id)">
-          {{ t.name }}<span v-if="states[t.id] === 'saving' || states[t.id] === 'error'" class="mark" :class="states[t.id]" />
+        <button v-for="t in hidden" :key="t.key" class="item" role="menuitem" :title="t.title" @click="(menu = more = false), pickItem(t)">
+          {{ t.name }}<span v-if="t.table && (states[t.table] === 'saving' || states[t.table] === 'error')" class="mark" :class="states[t.table]" />
         </button>
       </div>
     </div>
@@ -231,6 +257,7 @@ watch(() => props.tables.map((t) => t.name).join('\n'), () => nextTick(fit))
 }
 .tab:hover:not(.on) { background: var(--hover); }
 .tab.on { background: var(--fill); color: var(--fill-ink); border-bottom-color: var(--fill); }
+.tab-icon { font-size: 18px; }
 .mark { flex: none; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; opacity: 0.7; }
 .mark.error { border: none; border-radius: 0; background: var(--red); opacity: 1; }
 .more-tables { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; padding: 5px 10px; border: none; background: transparent; font-weight: 600; white-space: nowrap; }

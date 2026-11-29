@@ -49,7 +49,7 @@ const keys = new Map([
 
 // Content types by extension, as Highland serves them; anything else is text/plain for text.
 const TYPES = {
-  md: 'text/markdown', csv: 'text/csv', json: 'application/json', txt: 'text/plain', svg: 'image/svg+xml',
+  md: 'text/markdown', csv: 'text/csv', json: 'application/json', txt: 'text/plain', svg: 'image/svg+xml', html: 'text/html',
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', pdf: 'application/pdf',
 }
 const isText = (body) => {

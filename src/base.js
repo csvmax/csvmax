@@ -6,12 +6,16 @@ import { connection, isBase, isTable, keptFiles, keptInPage, listBases, listFile
 import { isSealed, headerInfo } from './sealed.js'
 
 // Keys this version reads and writes; any other key in the file is kept as it is when the base is saved.
-const KNOWN = ['name', 'icon', 'iconColor', 'background', 'welcome', 'layout', 'tables', 'reports', 'links']
+const KNOWN = ['name', 'icon', 'iconColor', 'background', 'welcome', 'layout', 'tables', 'reports', 'apps', 'links']
 
 /** The name a base file starts with: its file name without .base.yaml (or .base.enc). */
 export const nameFromKey = (key) => key.split('/').at(-1).replace(/\.base\.(yaml|enc)$/i, '')
 /** A table's name from its path: the file name without .csv or .csvy. */
 export const nameFromPath = (path) => path.split('/').at(-1).replace(/\.csvy?$/i, '')
+/** Whether key is an app's file (a base's apps:, README's Apps): <Name>.app.html. */
+export const isApp = (key) => /\.app\.html$/i.test(key)
+/** An app's name from its path: the file name without .app.html. */
+export const nameFromApp = (path) => path.split('/').at(-1).replace(/\.app\.html$/i, '')
 
 // What a table name can't hold or be: queries name tables in brackets ([TV Shows]), next to data (a file's own
 // table) and file1, file2… (server files a query names); an object's own property names confuse AlaSQL.
@@ -30,7 +34,7 @@ export function tableNameProblem(name, others = []) {
 
 /**
  * A base file's text as { name, icon, iconColor, background, welcome, layout, tables: [{ name, path }], reports: [{ title, query }],
- * rest }: what isn't valid is left out or made valid (a missing name from the file's, a table given only as a path
+ * apps: [{ name, path, icon?, edits? }], rest }: what isn't valid is left out or made valid (a missing name from the file's, a table given only as a path
  * named after its file, a repeated table name numbered), and rest holds the keys this version doesn't know. Throws
  * when the text isn't YAML or isn't a mapping.
  */
@@ -67,6 +71,7 @@ export function normalBase(raw, key) {
     reports: (Array.isArray(raw.reports) ? raw.reports : [])
       .filter((r) => r && typeof r.query === 'string')
       .map((r) => ({ title: typeof r.title === 'string' ? r.title : '', query: r.query })),
+    apps: readApps(raw.apps),
     links: readLinks(raw.links, tables.map((t) => t.name)),
     rest: Object.fromEntries(Object.entries(raw).filter(([k]) => !KNOWN.includes(k))),
   }
@@ -187,6 +192,7 @@ export const snapshot = (b, tables) =>
     layout: b.layout === 'desktop' ? 'desktop' : 'tabs',
     tables: tables.map(({ name, path }) => ({ name, path })),
     reports: b.reports.map(({ title, query }) => ({ title, query })),
+    apps: (b.apps ?? []).map(appEntry),
     links: b.links ?? [],
     rest: b.rest,
   })
@@ -214,6 +220,7 @@ export function baseObject(base) {
     ...(base.layout === 'desktop' ? { layout: 'desktop' } : {}),
     tables: base.tables.map(({ name, path }) => ({ name, path })),
     ...(base.reports.length ? { reports: base.reports.map(({ title, query }) => ({ title, query })) } : {}),
+    ...(base.apps?.length ? { apps: base.apps.map(appEntry) } : {}),
     ...(base.links?.length ? { links: base.links.map(([a, b]) => ({ [a.table]: a.field, [b.table]: b.field })) } : {}),
     ...base.rest,
   }
@@ -254,6 +261,32 @@ function readLinks(list, names) {
   }
   return out
 }
+
+/**
+ * The base file's apps (README's Apps, public/apps-guide.md): each { name, path } of a <Name>.app.html file, with an
+ * icon (a Lucide name) and edits (true: the app may change the tables, once the bridge has edits) only when set. A
+ * path alone is named after its file; one that isn't an .app.html file, or is listed twice, is left out; a repeated
+ * name is numbered.
+ */
+function readApps(list) {
+  const out = []
+  for (const a of Array.isArray(list) ? list : []) {
+    const path = pathKey(typeof a === 'string' ? a : typeof a?.path === 'string' ? a.path : '')
+    if (!isApp(path) || out.some((x) => x.path === path)) continue
+    const start = (typeof a?.name === 'string' && a.name.trim().replace(/\s+/g, ' ')) || nameFromApp(path) || 'App'
+    let name = start
+    for (let i = 2; out.some((x) => x.name.toLowerCase() === name.toLowerCase()); i++) name = `${start} ${i}`
+    out.push(appEntry({ name, path, icon: a?.icon, edits: a?.edits }))
+  }
+  return out
+}
+/** An app's entry as the base file writes it: name and path, icon and edits only when set. */
+const appEntry = ({ name, path, icon, edits }) => ({
+  name,
+  path,
+  ...(typeof icon === 'string' && /^[a-z0-9-]+$/.test(icon) ? { icon } : {}),
+  ...(edits === true ? { edits: true } : {}),
+})
 
 /** Links with a table renamed (Edit details). */
 export const renameLinks = (links, from, to) => links.map((pair) => pair.map((s) => (s.table === from ? { ...s, table: to } : s)))

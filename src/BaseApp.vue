@@ -31,10 +31,14 @@ import ServerConnect from './components/ServerConnect.vue'
 import WindowControls from './components/WindowControls.vue'
 import WindowEdges from './components/WindowEdges.vue'
 import { createDesk, escCloses, followIndex } from './windows.js'
+import AppFrame from './components/AppFrame.vue'
+import { createBridge } from './appbridge.js'
+import { themeNow } from './apps.js'
 
 const SqlDialog = defineAsyncComponent(() => import('./components/SqlDialog.vue'))
 const PathPicker = defineAsyncComponent(() => import('./components/PathPicker.vue'))
 const BaseDetails = defineAsyncComponent(() => import('./components/BaseDetails.vue'))
+const AppDialog = defineAsyncComponent(() => import('./components/AppDialog.vue'))
 
 // Base mode: the base file baseKey (a *.base.yaml file on the server, see base.js) with every table it lists open
 // at once, one App each, the one picked shown (on a desktop, layout: desktop, each one opened in a window). Each table
@@ -82,7 +86,7 @@ smallQuery.addEventListener('change', onSmall)
 const desktop = computed(() => base.value?.layout === 'desktop' && !small.value)
 const winKey = (t) => `t${t.id}`
 /** Whether the table's App shows: its window open (not minimized) on a desktop, its tab picked otherwise. */
-const shown = (t) => (desktop.value ? desk.visible(winKey(t)) : t.id === activeId.value)
+const shown = (t) => (desktop.value ? desk.visible(winKey(t)) : t.id === activeId.value && !activeApp.value)
 const sections = new Map()
 const setSection = (id, el) => (el ? sections.set(id, el) : sections.delete(id))
 const icons = new Map()
@@ -147,6 +151,7 @@ function closeAll() {
   rowStack.value = []
   sqlReport.value = null
   for (const app of apps.values()) app.closeReport()
+  openedApps.value = new Set(activeApp.value ? [activeApp.value] : [])
 }
 
 // Show as Desktop / Show as Tabs (the base's menu): saved in the base file, for everyone who opens it. Back to tabs
@@ -158,6 +163,7 @@ function setLayout(next) {
 }
 function applyLayout(next) {
   if (next === 'tabs') closeAll()
+  else activeApp.value = ''
   base.value.layout = next
   if (sealedBase) onVaultWrite()
   else saveLive().catch(() => {})
@@ -294,7 +300,9 @@ function syncBase() {
     remote = theirs.entry
     ancestor = theirs.snap
     await show(merge(before, snapshot(base.value, tables.value), theirs.snap))
-  }).catch(() => {}) // Offline or refused: the next save says so.
+  })
+    .then(refreshApps)
+    .catch(() => {}) // Offline or refused: the next save says so.
 }
 
 /**
@@ -342,9 +350,17 @@ const sameStamp = (a, b) => a.size === b.size && a.uploaded === b.uploaded
 
 /** The base and its tables as they are here (each table as its App last saved it to the vault). */
 async function contentNow(b = base.value, list = tables.value) {
-  const { tables: _, ...obj } = baseObject({ ...b, tables: [] })
-  return copy({ base: obj, tables: await Promise.all(list.map(async (t) => ({ id: sidOf(t.path), name: t.name, csvy: await server.readFile(t.path) }))) })
+  const { tables: _, apps: _a, ...obj } = baseObject({ ...b, tables: [], apps: [] })
+  return copy({
+    base: obj,
+    tables: await Promise.all(list.map(async (t) => ({ id: sidOf(t.path), name: t.name, csvy: await server.readFile(t.path) }))),
+    apps: await Promise.all((b.apps ?? []).map(async (a) => ({ id: aidOf(a.path), ...appFields(a), html: await server.readFile(a.path) }))),
+  })
 }
+// An encrypted base's apps are in the vault too, as <base key>#<id>.app.html; the content has each as { id, name, icon?, edits?, html }.
+const appVaultKey = (id) => `${props.baseKey}#${id}.app.html`
+const aidOf = (path) => path.slice(props.baseKey.length + 1, -'.app.html'.length)
+const appFields = (a) => ({ name: a.name, ...(a.icon ? { icon: a.icon } : {}), ...(a.edits ? { edits: true } : {}) })
 /** A decrypted file's content as contentNow gives it: names and fields made valid as readBase does, ids too. */
 function normalContent(c) {
   const ids = new Set()
@@ -355,10 +371,25 @@ function normalContent(c) {
       ids.add(id)
       return { id, name: typeof t.name === 'string' ? t.name : '', csvy: t.csvy }
     })
-  const raw = { ...(c.base && typeof c.base === 'object' ? c.base : {}), tables: list.map((t) => ({ name: t.name || 'Table', path: vaultKey(t.id) })) }
-  const { tables: named, ...fields } = normalBase(raw, props.baseKey)
-  const { tables: _, ...obj } = baseObject({ ...fields, tables: [] })
-  return copy({ base: obj, tables: named.map((t) => ({ id: sidOf(t.path), name: t.name, csvy: list.find((x) => x.id === sidOf(t.path)).csvy })) })
+  const appList = (Array.isArray(c.apps) ? c.apps : [])
+    .filter((a) => a && typeof a.html === 'string')
+    .map((a) => {
+      const id = typeof a.id === 'string' && /^[\w-]{1,40}$/.test(a.id) && !ids.has(a.id) ? a.id : newTableId()
+      ids.add(id)
+      return { id, name: typeof a.name === 'string' ? a.name : '', icon: a.icon, edits: a.edits, html: a.html }
+    })
+  const raw = {
+    ...(c.base && typeof c.base === 'object' ? c.base : {}),
+    tables: list.map((t) => ({ name: t.name || 'Table', path: vaultKey(t.id) })),
+    apps: appList.map((a) => ({ name: a.name.trim() || 'App', path: appVaultKey(a.id), icon: a.icon, edits: a.edits })),
+  }
+  const { tables: named, apps: namedApps, ...fields } = normalBase(raw, props.baseKey)
+  const { tables: _, apps: _a, ...obj } = baseObject({ ...fields, tables: [], apps: [] })
+  return copy({
+    base: obj,
+    tables: named.map((t) => ({ id: sidOf(t.path), name: t.name, csvy: list.find((x) => x.id === sidOf(t.path)).csvy })),
+    apps: namedApps.map((a) => ({ id: aidOf(a.path), ...appFields(a), html: appList.find((x) => x.id === aidOf(a.path)).html })),
+  })
 }
 /** content's base and tables shown here: each table put in the vault (or its text replaced), its App kept by id. */
 async function showContent(content) {
@@ -369,7 +400,18 @@ async function showContent(content) {
     if (server.inVault(path)) changed.push(path)
     server.vaultPut(path, t.csvy, onVaultWrite)
   }
-  const raw = { ...content.base, tables: content.tables.map((t) => ({ name: t.name, path: vaultKey(t.id) })) }
+  for (const a of content.apps ?? []) {
+    const path = appVaultKey(a.id)
+    if (server.inVault(path) && (await server.readFile(path)) === a.html) continue
+    server.vaultPut(path, a.html, onVaultWrite)
+    // An app open here whose HTML came from the other side shows it.
+    if (appHtml.value[path]) appHtml.value = { ...appHtml.value, [path]: { html: a.html, error: '' } }
+  }
+  const raw = {
+    ...content.base,
+    tables: content.tables.map((t) => ({ name: t.name, path: vaultKey(t.id) })),
+    apps: (content.apps ?? []).map((a) => ({ ...appFields(a), path: appVaultKey(a.id) })),
+  }
   const { tables: list, ...fields } = normalBase(raw, props.baseKey)
   if (!base.value) {
     base.value = fields
@@ -384,11 +426,13 @@ async function showContent(content) {
 }
 /** The vault's tables that left the base go from memory. */
 function dropVaults() {
-  const kept = new Set(tables.value.map((t) => t.path))
+  const kept = vaulted()
   for (const p of vaultPaths) if (!kept.has(p)) server.vaultDrop(p)
   vaultPaths = kept
 }
 let vaultPaths = new Set()
+/** The vault's keys of the base's tables and apps. */
+const vaulted = () => new Set([...tables.value.map((t) => t.path), ...(base.value?.apps ?? []).map((a) => a.path)])
 
 /** A new table in the vault, empty (a Name column) or a copy of the server's CSVY file from; its key. */
 async function newVaultTable(from) {
@@ -454,7 +498,7 @@ async function opened(content, entry, key, salt) {
   sealing = { key, salt }
   remote = entry
   await showContent(normalContent(content))
-  vaultPaths = new Set(tables.value.map((t) => t.path))
+  vaultPaths = vaulted()
   ancestor = await contentNow()
   refsNote.value = true
   if (props.replaces.length) cleanup.value = props.replaces
@@ -600,7 +644,8 @@ async function mergeSealed(a, mine, theirs) {
       }
     }
   }
-  return copy({ base: mergeFields(a?.base, mine.base, theirs.base), tables })
+  // Apps as one list: the side that changed it (mine where both did), as the plain base file's parts.
+  return copy({ base: mergeFields(a?.base, mine.base, theirs.base), tables, apps: same(mine.apps ?? [], a?.apps ?? []) ? (theirs.apps ?? []) : mine.apps })
 }
 
 // --- Encrypt this base…, Decrypt… --------------------------------------------------
@@ -620,12 +665,24 @@ async function encryptWith(pass) {
     list.push({ id: newTableId(), name: t.name, csvy })
     from.push(t.path)
   }
+  // The apps go inside the encrypted file too, and their plain files are offered for deletion with the rest.
+  const appList = []
+  for (const a of base.value.apps ?? []) {
+    let html
+    try {
+      html = appHtml.value[a.path]?.html ?? (await server.readFile(a.path))
+    } catch {
+      continue
+    }
+    appList.push({ id: newTableId(), ...appFields(a), html })
+    from.push(a.path)
+  }
   const names = new Set(list.map((t) => t.name))
-  const { tables: _, ...obj } = baseObject({ ...base.value, links: (base.value.links ?? []).filter((p) => p.every((s) => names.has(s.table))), tables: [] })
+  const { tables: _, apps: _a, ...obj } = baseObject({ ...base.value, links: (base.value.links ?? []).filter((p) => p.every((s) => names.has(s.table))), tables: [], apps: [] })
   const salt = newSalt()
   const cryptoKey = await deriveKey(pass, salt)
   if ((await server.listFiles()).some((f) => f.key === key)) throw new Error(`${key} already exists on the server. Pick another name.`)
-  await server.writeFile(key, await seal({ base: obj, tables: list }, cryptoKey, salt))
+  await server.writeFile(key, await seal({ base: obj, tables: list, apps: appList }, cryptoKey, salt))
   remember(key, pass, salt, cryptoKey)
   encryptStep.value = null
   if (await leaveAll()) emit('open-base', key, { replaces: from })
@@ -667,8 +724,17 @@ async function decryptTo(key) {
     taken.add(path.toLowerCase())
     list.push({ name: t.name, path, csvy: t.csvy })
   }
+  const appList = []
+  for (const a of c.apps ?? []) {
+    const stem = a.name.replace(/[/\\]/g, '-')
+    let path = ''
+    for (let i = 1; !path || taken.has(path.toLowerCase()); i++) path = `${folder ? `${folder}/` : ''}${i > 1 ? `${stem} ${i}` : stem}.app.html`
+    taken.add(path.toLowerCase())
+    appList.push({ ...appFields(a), path, html: a.html })
+  }
   for (const t of list) await server.writeFile(t.path, t.csvy)
-  await server.writeFile(key, await writeBase({ ...base.value, tables: list }))
+  for (const a of appList) await server.writeFile(a.path, a.html)
+  await server.writeFile(key, await writeBase({ ...base.value, tables: list, apps: appList }))
   decrypted.value = key
 }
 async function onDecrypted(id) {
@@ -719,7 +785,8 @@ const wanted = ref(new Set())
 const paired = computed(() => new Set((base.value?.links ?? []).flat().map((s) => s.table)))
 // On a desktop, a table with a row open in a window stays laid out too: the row is its grid's.
 const offstage = (t) =>
-  !shown(t) && (paired.value.has(t.name) || wanted.value.has(t.name) || (desktop.value && rowStack.value.some((l) => l.id === t.id)))
+  !shown(t) &&
+  (paired.value.has(t.name) || wanted.value.has(t.name) || appTables.value.has(t.id) || (desktop.value && rowStack.value.some((l) => l.id === t.id)))
 
 /** Tables renamed in Edit details or elsewhere stay attached to the hub under their new names. */
 function renameAttached(list) {
@@ -955,6 +1022,190 @@ const sqlTables = () => tables.value.map((t) => ({ name: t.name, source: () => a
 const promptTables = () => tables.value.map((t) => ({ name: t.name, columns: apps.get(t.id)?.sqlColumns() ?? [] }))
 const noData = () => ({ columns: [], rows: [], types: [] })
 
+// --- Apps --------------------------------------------------------------------------
+// The base file's apps (base.js readApps, apps.js, public/apps-guide.md): each an HTML file shown in a sandboxed frame,
+// as a tab after the tables, or on a desktop an icon and a window. Their HTML is read when one is first opened (a file
+// on the server; in an encrypted base, from the vault, as its tables are). Frames stay mounted once opened (an app
+// keeps its state while another tab shows), until its window closes. The bridge (appbridge.js) answers their calls
+// from the tables' Apps and tells them of the tables' changes.
+const baseApps = computed(() => base.value?.apps ?? [])
+// The app shown in tabs mode (its path), or ''.
+const activeApp = ref('')
+// The apps whose frames are mounted, by path.
+const openedApps = ref(new Set())
+// By path: { html, error, stamp } once read (html null while it is read).
+const appHtml = ref({})
+const appKey = (a) => `a:${a.path}`
+const appShown = (a) => (desktop.value ? desk.visible(appKey(a)) : a.path === activeApp.value)
+const openedList = computed(() => baseApps.value.filter((a) => openedApps.value.has(a.path)))
+// Tables an app read as their view: laid out (offstage) from then on, so their grid is there for the next read.
+const appTables = ref(new Set())
+const bridge = createBridge({
+  tables: () => tables.value,
+  app: (id) => apps.get(id),
+  /** Wait for t's grid (laid out offstage if need be), for its view; at once when it has none to wait for. */
+  async grid(t) {
+    const done = () => {
+      const a = apps.get(t.id)
+      return !a || a.noGrid() || a.gridReady()
+    }
+    if (done()) return
+    if (!appTables.value.has(t.id)) appTables.value = new Set([...appTables.value, t.id])
+    for (let i = 0; i < 100 && !done(); i++) await new Promise((r) => setTimeout(r, 50))
+  },
+  /** A row an app opened: its window on a desktop, else the row popup over the app (a fresh stack). */
+  openRow(t, row) {
+    if (desktop.value) return openRowWindow(t.id, row)
+    rowStack.value = [{ key: nextLayer++, id: t.id, row }]
+  },
+})
+provide('appBridge', bridge)
+// The theme, or the base's background with it, changed: the apps hear of it once the page has its new colors.
+watch([theme, () => base.value?.background], () => nextTick(() => bridge.broadcast('theme', themeNow(theme.value))))
+
+const stampOf = (entry) => (entry ? `${entry.size}\n${entry.uploaded}` : '')
+/** An app's HTML, read (again with force). */
+async function loadApp(a, force = false) {
+  if (appHtml.value[a.path] && !force) return
+  if (!appHtml.value[a.path]) appHtml.value = { ...appHtml.value, [a.path]: { html: null, error: '', stamp: '' } }
+  let next
+  try {
+    const file = await server.fetchFile(a.path)
+    next = file ? { html: file.content, error: '', stamp: stampOf(file.entry) } : { html: null, error: `${a.path} isn’t on the server.`, stamp: '' }
+  } catch (e) {
+    next = { html: null, error: `Couldn’t read ${a.path}: ${e.message}.`, stamp: '' }
+  }
+  appHtml.value = { ...appHtml.value, [a.path]: next }
+}
+/** Back on the page: an app file changed elsewhere (an agent rewrote it) loads again. */
+async function refreshApps() {
+  if (sealedBase) return
+  const read = baseApps.value.filter((a) => appHtml.value[a.path])
+  if (!read.length) return
+  const files = await server.listFiles()
+  for (const a of read) {
+    const entry = files.find((f) => f.key === a.path)
+    if (stampOf(entry) !== appHtml.value[a.path].stamp) loadApp(a, true)
+  }
+}
+/** Open an app: its tab, or its window brought to the front. */
+function openApp(path) {
+  const a = baseApps.value.find((x) => x.path === path)
+  if (!a) return
+  openedApps.value = new Set([...openedApps.value, path])
+  loadApp(a)
+  if (!desktop.value) return void (activeApp.value = path)
+  desk.open(appKey(a), { w: 900, h: 600, fill: 0.7 })
+  desk.restore(appKey(a))
+}
+function closeApp(a) {
+  desk.close(appKey(a))
+  openedApps.value = new Set([...openedApps.value].filter((p) => p !== a.path))
+  nextTick(() => desk.el.value?.querySelector(`[data-app-icon="${CSS.escape(a.path)}"]`)?.focus({ preventScroll: true }))
+}
+function onAppKey(e, a) {
+  if (!escCloses(e)) return
+  e.preventDefault()
+  closeApp(a)
+}
+watchEffect(() => {
+  for (const a of baseApps.value) desk.label(appKey(a), a.name, a.icon || 'app-window')
+})
+// An app that left the base (here, or in a change merged from elsewhere) closes.
+watch(
+  () => baseApps.value.map((a) => a.path).join('\n'),
+  () => {
+    const paths = new Set(baseApps.value.map((a) => a.path))
+    openedApps.value = new Set([...openedApps.value].filter((p) => paths.has(p)))
+    if (activeApp.value && !paths.has(activeApp.value)) activeApp.value = ''
+    for (const key of Object.keys(desk.wins)) if (key.startsWith('a:') && !paths.has(key.slice(2))) desk.close(key)
+  }
+)
+/** An app's file moved (renamed): what is kept for it by its path follows. */
+function renameAppKey(from, to) {
+  if (appHtml.value[from]) {
+    const { [from]: kept, ...rest } = appHtml.value
+    appHtml.value = { ...rest, [to]: kept }
+  }
+  if (openedApps.value.has(from)) openedApps.value = new Set([...openedApps.value].map((p) => (p === from ? to : p)))
+  if (activeApp.value === from) activeApp.value = to
+  if (desk.wins[`a:${from}`]) {
+    desk.wins[`a:${to}`] = desk.wins[`a:${from}`]
+    delete desk.wins[`a:${from}`]
+  }
+}
+const baseFolder = () => props.baseKey.split('/').slice(0, -1).join('/')
+const inFolder = (folder, name) => `${folder ? `${folder}/` : ''}${name}.app.html`
+
+// New app… and Edit: { index } (null for a new one) while the dialog is up.
+const appEdit = ref(null)
+async function editAppAt(i) {
+  const a = baseApps.value[i]
+  if (!a) return
+  await loadApp(a)
+  appEdit.value = { index: i }
+}
+/** The base's apps as next, saved (an encrypted base's with its file). */
+function setApps(next) {
+  base.value.apps = next
+  return saveLive()
+}
+/** The dialog's Save: a new app's file written (or put in the vault) and listed, or an app's HTML and name changed. */
+async function saveApp({ name, html }) {
+  const i = appEdit.value.index
+  if (i === null) {
+    let path
+    if (sealedBase) {
+      path = appVaultKey(newTableId())
+      server.vaultPut(path, html, onVaultWrite)
+    } else {
+      path = inFolder(baseFolder(), name)
+      const problem = server.keyProblem(path)
+      if (problem) throw new Error(problem)
+      if ((await server.listFiles()).some((f) => f.key.toLowerCase() === path.toLowerCase())) throw new Error(`${path} is already on the server: pick another name`)
+      const entry = await server.writeFile(path, html)
+      appHtml.value = { ...appHtml.value, [path]: { html, error: '', stamp: stampOf(entry) } }
+    }
+    if (sealedBase) appHtml.value = { ...appHtml.value, [path]: { html, error: '', stamp: '' } }
+    await setApps([...baseApps.value, { name, path }])
+    return openApp(path)
+  }
+  const a = baseApps.value[i]
+  let path = a.path
+  if (html !== appHtml.value[path]?.html) {
+    const entry = await server.writeFile(path, html)
+    appHtml.value = { ...appHtml.value, [path]: { html, error: '', stamp: sealedBase ? '' : stampOf(entry) } }
+  }
+  // A plain base's app file is named after it: renamed, it moves (in its own folder).
+  if (!sealedBase && name !== a.name) {
+    const to = inFolder(path.split('/').slice(0, -1).join('/'), name)
+    if (to !== path) {
+      const problem = server.keyProblem(to)
+      if (problem) throw new Error(problem)
+      await server.moveFile(path, to)
+      const entry = (await server.listFiles()).find((f) => f.key === to)
+      renameAppKey(path, to)
+      appHtml.value = { ...appHtml.value, [to]: { ...appHtml.value[to], stamp: stampOf(entry) } }
+      path = to
+    }
+  }
+  await setApps(baseApps.value.map((x, j) => (j === i ? { ...x, name, path } : x)))
+}
+/** Take an app out of the base: its file stays on the server; an encrypted base's is gone with the next save. */
+function deleteApp(i) {
+  const a = baseApps.value[i]
+  if (!a) return
+  desk.close(appKey(a))
+  setApps(baseApps.value.filter((_, j) => j !== i)).catch(() => {})
+  if (sealedBase) dropVaults()
+}
+function moveApp(from, to) {
+  const list = [...baseApps.value]
+  const [a] = list.splice(from, 1)
+  list.splice(to, 0, a)
+  setApps(list).catch(() => {})
+}
+
 // --- Open, close, disconnect ---------------------------------------------------
 const openDialog = ref(false)
 // In the demo, its picker of bases (DemoWelcome with picker, as App's with no base open) in place of the Open file
@@ -1015,7 +1266,15 @@ function disconnectStopped() {
 
 // The header's events, the same in every table's App and in the page without one.
 const headerOn = {
-  pick: (id) => (activeId.value = id),
+  pick: (id) => {
+    activeApp.value = ''
+    activeId.value = id
+  },
+  'pick-app': (path) => openApp(path),
+  'new-app': () => (appEdit.value = { index: null }),
+  'edit-app': (i) => editAppAt(i),
+  'delete-app': deleteApp,
+  'move-app': moveApp,
   edit: () => (details.value = true),
   'open-report': openReport,
   'new-report': () => openReport(null),
@@ -1095,7 +1354,7 @@ onUnmounted(() => {
   dockObserver.disconnect()
   clearTimeout(reportsTimer)
   clearTimeout(sealTimer)
-  for (const t of tables.value) if (sealedBase) server.vaultDrop(t.path)
+  if (sealedBase) for (const p of vaulted()) server.vaultDrop(p)
   removeEventListener('beforeunload', onBeforeUnload)
   removeEventListener('focus', syncBase)
   removeEventListener('online', onOnline)
@@ -1127,6 +1386,7 @@ watch(tables, (list) => {
           :columns="promptTables"
           :sealed="sealedBase"
           :layout="base.layout"
+          :apps="baseApps"
           desktop
           v-on="headerOn"
         />
@@ -1165,6 +1425,18 @@ watch(tables, (list) => {
               <BaseIcon icon="table-2" :color="base.iconColor" class="table-tile" />
               <span class="table-name">{{ t.name }}</span>
               <span v-if="states[t.id] === 'saving' || states[t.id] === 'error'" class="mark" :class="states[t.id]" :title="states[t.id] === 'error' ? 'Not saved' : 'Saving…'" />
+            </button>
+          </div>
+          <div v-for="a in baseApps" :key="a.path" role="listitem">
+            <button
+              class="table-icon"
+              :class="{ open: desk.has(appKey(a)) }"
+              :data-app-icon="a.path"
+              :title="`${a.name} (app) — ${appShown(a) ? 'bring its window to the front' : desk.has(appKey(a)) ? 'restore its window' : 'open it in a window'}`"
+              @click="openApp(a.path)"
+            >
+              <BaseIcon :icon="a.icon || 'app-window'" :color="base.iconColor" class="table-tile" />
+              <span class="table-name">{{ a.name }}</span>
             </button>
           </div>
         </div>
@@ -1218,6 +1490,7 @@ watch(tables, (list) => {
             @go-layer="goLayer"
             @own-row="rowStack = []"
             @open-row="(row) => openRowWindow(t.id, row)"
+            @touch="(kind) => bridge.touched(t.name, kind)"
           >
             <template #header>
               <BaseHeader
@@ -1230,10 +1503,79 @@ watch(tables, (list) => {
                 :sealed="sealedBase"
                 :layout="base.layout"
                 :small="small"
+                :apps="baseApps"
+                :active-app="activeApp"
                 v-on="headerOn"
               />
             </template>
           </App>
+        </section>
+        <!-- The apps opened: in tabs, the one picked fills the page under its own header; on a desktop, each a window. -->
+        <section
+          v-for="a in openedList"
+          v-show="appShown(a)"
+          :key="a.path"
+          class="table-win app-win"
+          :class="{ window: desktop && appShown(a), front: desktop && desk.front(appKey(a)), max: desktop && desk.wins[appKey(a)]?.max }"
+          :style="desktop && appShown(a) ? desk.style(appKey(a)) : undefined"
+          :role="desktop ? 'dialog' : undefined"
+          :aria-label="desktop ? a.name : undefined"
+          :tabindex="desktop ? -1 : undefined"
+          :data-win="desktop ? appKey(a) : undefined"
+          @pointerdown.capture="desktop && appShown(a) && desk.raise(appKey(a))"
+          @focusin="desktop && appShown(a) && desk.raise(appKey(a))"
+          @keydown="desktop && onAppKey($event, a)"
+        >
+          <template v-if="desktop">
+            <WindowEdges v-if="!desk.wins[appKey(a)]?.max" :win-key="appKey(a)" />
+            <div class="win-bar" @pointerdown="!$event.target.closest('button') && desk.grab($event, appKey(a))" @dblclick="!$event.target.closest('button') && desk.toggleMax(appKey(a))">
+              <BaseIcon :icon="a.icon || 'app-window'" :color="base.iconColor" class="win-tile" />
+              <span class="win-title">{{ a.name }}</span>
+              <WindowControls :win-key="appKey(a)" maximize />
+              <button class="win-close" :aria-label="`Close ${a.name}`" title="Close (Esc)" @click="closeApp(a)"><span class="x" /></button>
+            </div>
+          </template>
+          <header v-else class="desk-head app-head">
+            <BaseHeader
+              :base="base"
+              :base-key="baseKey"
+              :tables="tables"
+              :active-id="activeId"
+              :states="states"
+              :columns="promptTables"
+              :sealed="sealedBase"
+              :layout="base.layout"
+              :small="small"
+              :apps="baseApps"
+              :active-app="activeApp"
+              v-on="headerOn"
+            />
+            <div class="spacer" />
+            <DemoBadge />
+            <FullscreenButton />
+            <button class="theme" role="switch" :aria-checked="theme === 'dark'" aria-label="Dark theme" @click="toggleTheme">
+              <span class="bullet" />{{ theme === 'dark' ? 'Dark' : 'Light' }}
+            </button>
+            <div class="marks"><span class="sq" /><span class="ci" /><span class="tri" /></div>
+          </header>
+          <div class="app-body">
+            <AppFrame
+              v-if="appHtml[a.path]?.html != null"
+              :app="a"
+              :html="appHtml[a.path].html"
+              :base-name="base.name"
+              :shown="appShown(a)"
+              @press="desktop && desk.raise(appKey(a))"
+            />
+            <div v-else class="app-note">
+              <p v-if="appHtml[a.path]?.error" class="error"><span class="dot" />{{ appHtml[a.path].error }}</p>
+              <p v-else>Opening {{ a.name }}…</p>
+              <div v-if="appHtml[a.path]?.error" class="actions">
+                <button class="primary" @click="loadApp(a, true)">Try again</button>
+                <button @click="editAppAt(baseApps.indexOf(a))">Edit…</button>
+              </div>
+            </div>
+          </div>
         </section>
         <div v-if="desktop && desk.docked().length" ref="dock" class="dock" role="list" aria-label="Minimized windows">
           <div v-for="key in desk.docked()" :key="key" role="listitem">
@@ -1325,6 +1667,17 @@ watch(tables, (list) => {
       :server-save="saveState"
       @save="saveReport"
       @close="sqlReport = null"
+    />
+    <AppDialog
+      v-if="appEdit && base"
+      :app="appEdit.index === null ? null : baseApps[appEdit.index]"
+      :html="appEdit.index === null ? '' : (appHtml[baseApps[appEdit.index]?.path]?.html ?? '')"
+      :others="baseApps.filter((_, i) => i !== appEdit.index).map((a) => a.name)"
+      :where="sealedBase ? 'inside the encrypted base' : `${baseFolder() ? `${baseFolder()}/` : ''}<name>.app.html`"
+      :base-name="base.name"
+      :columns="promptTables"
+      :action="saveApp"
+      @close="appEdit = null"
     />
     <ConfirmDialog
       v-if="switchBack"
@@ -1623,6 +1976,11 @@ watch(tables, (list) => {
 .desk-foot .hint { color: var(--muted-2); font-size: 13px; }
 :global(html.desk-dragging), :global(html.desk-dragging *) { user-select: none !important; }
 .shell { display: flex; flex-direction: column; height: 100%; background: var(--bg); }
+/* An app: its frame under its title bar (a window) or the base's header (a tab). */
+.app-win { display: flex; flex-direction: column; background: var(--bg); }
+.app-body { position: relative; flex: 1; min-height: 0; }
+.app-note { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 100%; padding: 24px; box-sizing: border-box; color: var(--muted-2); text-align: center; }
+.app-note p { margin: 0; }
 header {
   display: flex;
   align-items: flex-end;

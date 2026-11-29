@@ -69,8 +69,9 @@ const props = defineProps({
 // was waiting. In base mode: tab (the table's view, for the URL), moved (from, to: Rename / Move… or the Gone dialog
 // moved its file), state (saveState), edit-base (Edit details…), open-dialog (Open file) and disconnect; for the
 // base's stacked popups, close-layer (key), go-layer (key, row) and own-row (a row opened here: a new stack).
-// In desktop mode: open-row (row), a row opened here, for a window of its own.
-const emit = defineEmits(['open-base', 'tab', 'moved', 'state', 'edit-base', 'open-dialog', 'disconnect', 'close-layer', 'go-layer', 'own-row', 'open-row'])
+// In desktop mode: open-row (row), a row opened here, for a window of its own. For the base's apps: touch ('data': the
+// table's text changed; 'view': what its grid shows may have, filters, sort, hidden columns or cells).
+const emit = defineEmits(['open-base', 'tab', 'moved', 'state', 'edit-base', 'open-dialog', 'disconnect', 'close-layer', 'go-layer', 'own-row', 'open-row', 'touch'])
 // The desktop's windows (BaseApp, windows.js), in base mode.
 const desk = inject('desk', null)
 // In desktop mode several tables show at once: a key the whole page listens for (⌘F in the Text tab, ⌘Z in the
@@ -427,6 +428,13 @@ function onTableChange(kind) {
   clearTimeout(tableTimer)
   tableTimer = setTimeout(flushTable, 400)
 }
+/** The grid's rows changed (cells, filters, sort, columns): the gallery and popups read them again, and the base's apps hear of it. */
+function onRowsTouched() {
+  galleryTick.value++
+  if (inBase) emit('touch', 'view')
+}
+watch(text, () => inBase && emit('touch', 'data'))
+
 function flushTable() {
   clearTimeout(tableTimer)
   if (!tablePending || !table.value) return
@@ -1887,6 +1895,13 @@ else if (server.connection.value) {
 const unsaved = computed(() => !!serverKey.value && ['saving', 'error'].includes(saveState.value))
 const downloadUnsaved = () => download(server.isCsvy(serverKey.value) ? 'csvy' : 'csv')
 
+/** sqlSource for the base's reports and apps, or a throw saying why the table can't be read. */
+function baseSqlSource() {
+  if (unsupported) throw new Error(`${props.tableKey} isn’t a CSVY file: bases hold CSVY files.`)
+  if (missing.value) throw new Error(`${props.tableKey} isn’t on the server.`)
+  if (!serverKey.value) throw new Error(`${props.tableKey} is still opening. Run the report again in a moment.`)
+  return sqlSource()
+}
 defineExpose({
   leave: leaveServerFile,
   downloadUnsaved,
@@ -1898,14 +1913,36 @@ defineExpose({
   fileText: async () => (serverKey.value && server.isCsvy(serverKey.value) ? body() : null),
   opened: () => !!serverKey.value && server.isCsvy(serverKey.value),
   check: () => checkServer(),
-  sqlSource() {
-    if (unsupported) throw new Error(`${props.tableKey} isn’t a CSVY file: bases hold CSVY files.`)
-    if (missing.value) throw new Error(`${props.tableKey} isn’t on the server.`)
-    if (!serverKey.value) throw new Error(`${props.tableKey} is still opening. Run the report again in a moment.`)
-    return sqlSource()
-  },
+  sqlSource: baseSqlSource,
   sqlColumns: () => (serverKey.value ? sqlColumns() : []),
   topRow,
+  /**
+   * For the base's apps (appbridge.js): the table as its grid shows it (view) or whole, as CsvTable's appRows gives
+   * it; without a grid (still opening, or on the Text tab) every row of the file as parsed, with view false. Throws
+   * saying why when the table can't be read.
+   */
+  appRows(view, withRows = true) {
+    const grid = tab.value !== 'text' ? table.value?.appRows(view, withRows) : null
+    if (grid) return grid
+    const { columns, types, rows } = baseSqlSource()
+    const entries = new Map((columnView.types ?? []).filter(Array.isArray))
+    return {
+      view: false,
+      columns: columns.map((name) => {
+        const entry = entries.get(name) ?? null
+        return { name, type: entry?.type ?? 'text', settings: entry ? JSON.parse(JSON.stringify(entry)) : null, hidden: false }
+      }),
+      types,
+      rows,
+      ids: rows.map((_, i) => i),
+    }
+  },
+  /** Whether the table has no grid to wait for: on its Text tab, or not a table that opens (missing, a plain .csv). */
+  noGrid: () => tab.value === 'text' || unsupported || missing.value,
+  /** Whether the grid is built, so appRows(true) gives the view. */
+  gridReady: () => tab.value !== 'text' && !!table.value?.appRows(true, false),
+  /** The row at a place in the file (appRows' ids) once the grid is built, for opening it; else null. */
+  rowAt: (i) => table.value?.rowAt(i) ?? null,
   // Switching a desktop back to tabs closes every window, this table's SQL report's too.
   closeReport: () => (sqlReport.value = null),
 })
@@ -2237,7 +2274,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
           @suggestions="suggestionCount = $event"
           @view="onView"
           @renamed="onRenamed"
-          @rows="galleryTick++"
+          @rows="onRowsTouched"
           @note="showGridNote"
           @filter="addCellFilters"
           @open="openOwnRow"

@@ -115,9 +115,19 @@ together.
 - **The plaintext** is UTF-8 JSON: `{"csvmax": "encrypted-base-content", "v": 1,
   "base": {...}, "tables": [{"id", "name", "csvy"}]}`. `base` is what a
   `*.base.yaml` file holds (name, icon, iconColor, background, welcome,
-  reports, links, unknown keys kept) without `tables`; each table is its id
-  (stable across renames, for merging), its name and its whole CSVY text, view
-  settings included.
+  reports, links, unknown keys kept) without `tables` and `apps`; each table is
+  its id (stable across renames, for merging), its name and its whole CSVY
+  text, view settings included. `apps` (optional, absent in files written
+  before apps) is `[{"id", "name", "icon"?, "edits"?, "html"}]`: each app's
+  whole HTML, in the base's order.
+
+## Apps (`*.app.html`)
+
+A base's apps are plain HTML files, `<Name>.app.html`, listed in the base file's
+`apps:` (README's Apps, `public/apps-guide.md`). csvmax reads them as text with
+`GET <url>/<key>` and runs them in its own sandboxed frames: the content type
+the server sends doesn't matter to it (the mock server sends `text/html`), and
+nothing is served to the browser from the server as a page.
 
 `?meta` on a `.base.enc` (Highland) answers `{path, size, version, encrypted:
 true, name?…}`, or 422 for a bad header; csvmax doesn't use it.

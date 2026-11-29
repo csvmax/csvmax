@@ -498,6 +498,45 @@ Remove an item when it is fixed; add new ones as they come up.
 - Encrypt this base… leaves out tables that aren't open as tables (missing, a
   plain `.csv`), and their links with them; the passphrase dialog names them.
 
+## Apps in bases
+
+- **Editing from apps (next batch)**: the bridge is read-only (protocol 1,
+  `csvmax.canEdit` false). Planned: calls to set a cell, add and delete rows,
+  as steps in the table's undo history, only for an `apps:` entry with
+  `edits: true` (read and kept already, gating nothing yet), then
+  `csvmax.canEdit` true and the protocol version bumped.
+- `rows()` sends a whole table (its view or every row) on every call, and an
+  app that redraws on `change` reads it again: fine for thousands of rows, not
+  measured at 100,000. There is no paging or diff. `change` events go to every
+  app for every table, read by it or not.
+- A table an app read as its view stays laid out (its grid built, offstage)
+  for the rest of the page's life, as a linked table does.
+- Apps' windows and the app tab shown aren't remembered: the URL names only a
+  table, so a reload with an app shown opens the first table (or the desktop
+  without the window).
+- An app file changed elsewhere (an agent rewrote it) loads again when the page
+  gets the focus back, which reloads its frame (its state starts over). In an
+  encrypted base, the apps are one list when two tabs' changes are merged:
+  both sides' edits to different apps aren't combined, the later side's list
+  wins (tables are merged one by one).
+- Esc and other keys pressed in an app stay in its frame: Esc there doesn't
+  close its window. A minimized or hidden app's frame keeps running (its
+  timers); it only gets no `change` events until it shows.
+- The CDN allowlist (jsDelivr, unpkg, cdnjs, Google Fonts) lets an app put
+  data in the URL of a script, style or font it asks for: seen by those CDNs
+  (and npm / GitHub behind jsDelivr), not by a server of the app's own. The
+  helper takes out resource hints (`<link rel="preconnect">`, dns-prefetch…,
+  which no CSP covers) set through every DOM API tried (rel, setAttribute,
+  relList, attribute nodes, innerHTML, outerHTML, insertAdjacentHTML,
+  DOMParser, createContextualFragment, document.write) and from the app's own
+  markup; a way to add one that it doesn't wrap is only caught by its
+  MutationObserver, after the browser may have connected.
+- `alert`, `confirm`, `prompt`, `localStorage` and downloads don't work in an
+  app (the sandbox); the guide says so.
+- The Open file dialog lists `.app.html` files as any other file.
+- A rename in an app's Edit moves its file within its folder; New app… always
+  writes next to the base file (another folder only by editing the base file).
+
 ## Links between a base's tables
 
 - ⌘Z follows the table where a step was made: a link edit, a × or a row deleted
