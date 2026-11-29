@@ -1641,9 +1641,40 @@ On another server, add its URL and a read-only key:
 Any server that answers csvmax's file server API works; the URL is yours,
 csvmax never has one built in. The API (five file requests, a bearer token
 and CORS, plus optional extras) is in [SERVER-API.md](SERVER-API.md). This
-repository has one implementation of it, `server/api.js`, which `npx csvmax`
-and `scripts/mock-server.mjs` (a local stand-in, files in memory) both run,
-each over its own store.
+repository has one implementation of it, `server/api.js`, which the
+Cloudflare server below, `npx csvmax` and `scripts/mock-server.mjs` (a local
+stand-in, files in memory) all run, each over its own store.
+
+### Host your own on Cloudflare
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/csvmax/csvmax)
+
+One Worker serves csvmax itself and your files, kept in an R2 bucket: your own
+csvmax at `https://csvmax.<you>.workers.dev/app/` (or a domain you add). The
+button copies this repository to your GitHub account, creates the bucket, asks
+for `ADMIN_TOKEN` (your admin key, 16 characters or more: `openssl rand
+-base64 32`) and deploys; every push to your copy deploys again. Workers and
+R2's free tiers cover personal use.
+
+- **Connect**: the page knows its server, so the Connect form has the URL
+  filled in and asks only for a key.
+- **Keys**: the admin key opens every file. Connected with it, **Manage
+  keys…** (in the connection's panel) makes a key per person or device,
+  read-write or read-only, shown once to copy; revoke one there. Keys are kept
+  hashed in the bucket (`.csvmax/keys.json`). A read-only key can go in an
+  `?open=` link. To change the admin key, change the secret in the Worker's
+  settings.
+- **Everything else** csvmax asks of a server: `GET /?bases`, `?whoami`, and
+  public links (**Store public URLs**) served at `/p/<id>/<name>` without a
+  key. No thumbnails (cards load the images), and **Upload…** is csvmax's own
+  uploader.
+- The API is at `/api/`, and also answers other origins (CORS), so
+  csvmax.com or a dev server can connect to it with its URL and a key.
+
+By hand: `npm run cf:deploy` (Wrangler creates the bucket on the first
+deploy; then `npx wrangler@4 secret put ADMIN_TOKEN`). `npm run cf:dev` runs
+it locally, with the bucket in `.wrangler/` and the key in `.dev.vars` (see
+`.dev.vars.example`).
 
 ## Icons and the browser tab
 
@@ -1677,6 +1708,7 @@ npm run build    # -> dist/app/
 npm run preview  # serve the build
 node bin/csvmax.mjs <folder> --app http://localhost:5173/app/   # local mode against the dev server
 node scripts/mock-server.mjs       # a file server on :8787 (SERVER-API.md)
+npm run cf:dev                     # the Cloudflare Worker, app and server, on :8788 (needs .dev.vars)
 ```
 
 ## Deployment
@@ -1728,8 +1760,10 @@ bin/csvmax.mjs              npx csvmax: local mode's file server for a folder, w
 SERVER-API.md               the file server API that Connect to your server and npx csvmax follow
 server/
   api.js                    that API as one fetch-style handler over a store: files, ?bases, ?whoami, named keys (?keys), public links (/p/)
-  folder.js, memory.js      its stores: a folder (npx csvmax, .gitignore and hidden files kept out), memory (the mock)
+  r2.js, folder.js, memory.js  its stores: an R2 bucket (Cloudflare), a folder (npx csvmax, .gitignore and hidden files kept out), memory (the mock)
+  worker.js                 the Cloudflare Worker: the app from dist (its headers, the server's <meta>), /api/ on R2, /p/ public links
   node.js                   Node's http requests as Requests and Responses, for npx csvmax and the mock
+wrangler.jsonc              the Worker's config: assets, the R2 bucket; .dev.vars.example its secret (ADMIN_TOKEN)
 scripts/mock-server.mjs     a local file server for trying Connect to your server (not part of the build)
 src/
   main.js                   entry
@@ -1802,7 +1836,8 @@ src/
     DemoBadge.vue           the header's About this demo (the welcome popup) and Exit demo buttons in demo mode
     DemoWelcome.vue         the demo's welcome popup, and its picker of bases (no base open, or Open another base… in a base)
     DemoBases.vue           the picker's cards: the demo's bases (lazy)
-    ServerConnect.vue       the Connect a folder or server button and form (npx csvmax for a local folder, then a remote server's URL and key), in the bottom-right corner; Disconnect
+    ServerConnect.vue       the Connect a folder or server button and form (npx csvmax for a local folder, then a remote server's URL and key; on csvmax's own server, its key first), in the bottom-right corner; Manage keys… with the admin key; Disconnect
+    KeysDialog.vue          Manage keys… on csvmax's own server (lazy): its named keys, Make key (the token shown once), Revoke
     OpenDialog.vue          the Open file dialog while connected: the server's bases, file tree, search and recent files, each file's Rename / Move / Delete; Upload… and Paste; New base…; Disconnect while nothing is open
     ConfirmDialog.vue       every question about the local table and uploads (Continue where you left off?, Clear, Discard, Open for editing?), with a table preview; an encrypted base's questions
     PassphraseDialog.vue    an encrypted base's passphrase: asked to open one, chosen for a new one or for Encrypt this base…

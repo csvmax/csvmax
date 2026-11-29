@@ -436,6 +436,19 @@ export const isHighland = async (conn) => {
   return !!info && info.server !== 'csvmax'
 }
 
+// --- csvmax's own server (server/api.js) ------------------------------------------------------------------------------
+// The page csvmax's Cloudflare Worker serves is told where its file server is (<meta name="csvmax-server">), so the
+// Connect form has it filled in and asks only for a key. Its admin key (whoami admin) manages the others (KeysDialog).
+const hostedMeta = document.querySelector('meta[name="csvmax-server"]')
+export const hostedUrl = hostedMeta?.content ? new URL(hostedMeta.content, location.origin).href.replace(/\/+$/, '') : ''
+
+/** The server's named keys: [{ id, name, access, created }]. */
+export const listKeys = async () => (await (await request(connection.value, '', { query: '?keys' })).json()).keys ?? []
+/** Make a key: { key: { id, name, access, created }, token }; the token is never shown again. */
+export const createKey = async (name, access) =>
+  (await request(connection.value, '', { method: 'POST', query: '?keys', json: { name, access } })).json()
+export const revokeKey = (id) => request(connection.value, '', { method: 'DELETE', query: `?keys=${encodeURIComponent(id)}` })
+
 /**
  * The public URL of a file (or, with folder, a folder) on the server, made public first when it isn't yet:
  * GET /<key>?public reads its link (one through a public folder included), POST /<key>?public turns one on.

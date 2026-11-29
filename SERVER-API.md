@@ -77,7 +77,8 @@ Any server with this API works; the URL is yours, csvmax never has one built in.
   server doesn't allow CORS (the browser doesn't tell which). From the https
   site, the server must be https too (localhost aside).
 
-`server/api.js` is this API as one handler, run by `npx csvmax` (a folder) and
+`server/api.js` is this API as one handler, run by the Cloudflare Worker
+(`server/worker.js`, files in R2), `npx csvmax` (a folder) and
 `scripts/mock-server.mjs`, a local stand-in with the files in memory: `node scripts/mock-server.mjs` serves on port 8787 with the
 token `test-token` (`TOKEN=...` to change it, `NO_CORS=1` to leave out the
 CORS headers). Like Highland it keeps any bytes and serves them with a
@@ -87,7 +88,8 @@ under a folder, their paths there as keys. It answers `GET /?whoami` and
 public links as Highland does, and has two read-only keys: `read-only-token`
 for the same space and `demo-token` for a second space, `demo` (its files
 from `DEMO_SEED=<dir>`), whose writes get a 403; `admin-token` is the test
-space's admin key (`?keys`). Public links are served at `/p/<id>/…`. `LOG=1` prints each request
+space's admin key (`?keys`, Manage keys…). Public links are served at
+`/p/<id>/…` as on the Worker. `LOG=1` prints each request
 with its method and space, to see what writes. Thumbnails come from the seed
 too: `.thumbs/<key>` in a seed folder is `<key>`'s thumbnail, which `GET /`
 lists with `"thumb": true` and `?thumb` sends; `THUMB_FAIL=<regex>` lists

@@ -26,6 +26,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "firebase-deploy": "vite build && firebase deploy --only hosting:app --project csv-max",
+    "cf:dev": "vite build && npx wrangler@4 dev --port 8788",
+    "cf:deploy": "vite build && npx wrangler@4 deploy",
     "prepack": "mv README.md .repo-readme.md && cp npm/README.md README.md",
     "postpack": "mv .repo-readme.md README.md"
   },
@@ -55,5 +57,15 @@
     "tabulator-tables": "^6.6.1",
     "vite": "^6.0.7",
     "vue": "^3.5.13"
+  },
+  "cloudflare": {
+    "bindings": {
+      "ADMIN_TOKEN": {
+        "description": "Your admin key, 16 characters or more: it opens every file and makes the other keys in csvmax. Generate one with `openssl rand -base64 32` and keep it in a password manager."
+      },
+      "FILES": {
+        "description": "The R2 bucket your files are kept in."
+      }
+    }
   }
 }

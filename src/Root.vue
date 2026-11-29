@@ -57,8 +57,9 @@ const local = location.hash.startsWith('#local=') ? location.hash.slice('#local=
 if (local !== null) history.replaceState(history.state, '', `${location.pathname}${location.search}`)
 // Served by npx csvmax itself (http://127.0.0.1:<port>/app/): connected to its folder before anything shows, at each
 // load (server.js connectSelf), unless a link says otherwise. Nothing is said while it asks: on another server at
-// that address (Vite's) it answers at once that it isn't one.
-const selfServed = local === null && open === null && server.servedLocally
+// that address (Vite's) it answers at once that it isn't one. Not a page csvmax's own server serves (npm run cf:dev
+// serves it at 127.0.0.1 too).
+const selfServed = local === null && open === null && server.servedLocally && !server.hostedUrl
 const folder = local !== null || selfServed
 const linking = ref(open !== null || folder)
 const linkError = ref('')

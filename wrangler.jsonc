@@ -1,0 +1,15 @@
+// csvmax on Cloudflare (server/worker.js): the app, and its file server on an R2 bucket. The Deploy to Cloudflare
+// button (README) creates the bucket and asks for ADMIN_TOKEN (.dev.vars.example); by hand: npm run cf:deploy.
+{
+  "name": "csvmax",
+  "main": "server/worker.js",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "dist",
+    "binding": "ASSETS",
+    // The Worker answers every path but the build's hashed files, so it can add the pages' headers.
+    "run_worker_first": ["/*", "!/app/assets/*"]
+  },
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "csvmax-files" }],
+  "observability": { "enabled": true }
+}

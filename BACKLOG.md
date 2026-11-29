@@ -122,6 +122,25 @@ Remove an item when it is fixed; add new ones as they come up.
   Connect…) doesn't keep Tab inside it: the keyboard can reach the page
   behind its backdrop. Esc or a click on the backdrop closes it.
 
+## csvmax's own server (Cloudflare)
+
+- The Deploy to Cloudflare button and a deploy to a real account weren't
+  tried when it shipped: only `wrangler dev` (local R2), with every API call
+  and the app's Connect, open, save and Manage keys… exercised there.
+- Named keys and public links are each one JSON file in the bucket
+  (`.csvmax/keys.json`, `.csvmax/public.json`), read and written whole without
+  a lock: two changes at the same moment (two keys made at once) can lose one.
+- A public link can't be turned off from csvmax (there is no request for it);
+  moving the file keeps its link, deleting it drops the link.
+- Manage keys… has no "copy a link" for a read-only key: the `?open=` link is
+  written by hand (Demo mode and links).
+- A move is a copy and a delete (R2 has no rename): the moved file gets a new
+  `uploaded` time, and a failure between the two leaves both.
+- `GET /` lists the whole bucket (a thousand objects a request), and
+  `GET /?bases` reads every base file, on each call.
+- A key is checked by hashing it on every request (SHA-256, the stored list
+  read from R2 for any key that isn't the admin's).
+
 ## Local mode (npx csvmax)
 
 - With `--direct` (csvmax.com itself), Safari refuses the page's requests to
@@ -332,7 +351,8 @@ Remove an item when it is fixed; add new ones as they come up.
   a key whose thumbnail failed isn't asked for again until then. S and M
   cards take thumbnails whatever the Gallery's text size, so at 200% they
   can look soft too. Public links' `?thumb` wasn't tried against Highland:
-  the mock answers a public link's `?thumb` with the image itself.
+  csvmax's own server has no thumbnails, and it and the mock answer a public
+  link's `?thumb` with the image itself.
 
 ## Opening a row
 

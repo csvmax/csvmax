@@ -1,7 +1,9 @@
 <script setup>
-import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
-import { connection, host, connect, connectNext, homePath, demo, stopped } from '../server.js'
+import { ref, computed, nextTick, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
+import { connection, host, connect, connectNext, homePath, demo, stopped, hostedUrl, serverInfo } from '../server.js'
 import CopyCommand from './CopyCommand.vue'
+
+const KeysDialog = defineAsyncComponent(() => import('./KeysDialog.vue'))
 
 const emit = defineEmits(['disconnect'])
 
@@ -14,7 +16,12 @@ const open = ref(false)
 const centered = ref(false)
 let opener = null
 const root = ref(null)
-const url = ref(mine.value?.url ?? '')
+// On a page csvmax's own server serves (server.js hostedUrl), its URL is filled in: only the key is asked for.
+const url = ref(mine.value?.url ?? hostedUrl)
+const hosted = computed(() => !!hostedUrl && url.value.trim().replace(/\/+$/, '') === hostedUrl)
+// Connected with csvmax's own server's admin key: Manage keys… (KeysDialog).
+const admin = ref(false)
+const managing = ref(false)
 const token = ref('')
 const error = ref('')
 const testing = ref(false)
@@ -27,9 +34,11 @@ async function openForm(middle) {
   opener = middle ? document.activeElement : null
   open.value = true
   error.value = ''
+  if (mine.value && !mine.value.local) serverInfo(mine.value).then((info) => (admin.value = info?.server === 'csvmax' && info.admin === true))
   await nextTick()
   // The remote server's URL when the form shows (below the local folder's Copy), else the panel's first button.
-  ;(root.value?.querySelector('.panel input') ?? root.value?.querySelector('.panel button'))?.focus()
+  // On csvmax's own server, the key: its URL is filled in.
+  ;(root.value?.querySelector(hosted.value ? '.panel input[type=password]' : '.panel input') ?? root.value?.querySelector('.panel button'))?.focus()
 }
 const toggle = () => (open.value && !centered.value ? close() : openForm(false))
 /** Open the form, from the page rather than the button: with centered, in the middle of the window. */
@@ -50,7 +59,7 @@ async function submit() {
     if (demo.value) {
       if (await connectNext(url.value, token.value)) return void location.assign(homePath)
     } else await connect(url.value, token.value)
-    url.value = mine.value?.url ?? ''
+    url.value = mine.value?.url ?? hostedUrl
     token.value = ''
     close(true)
     return true
@@ -59,6 +68,11 @@ async function submit() {
   } finally {
     testing.value = false
   }
+}
+
+function manageKeys() {
+  close()
+  managing.value = true
 }
 
 function disconnect() {
@@ -121,6 +135,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
         <p v-else class="note">Files opened from it save back there as you edit.</p>
         <p v-if="mine.tab" class="note">Opened from a link, for this tab only.</p>
         <div class="actions">
+          <button v-if="admin" type="button" @click="manageKeys">Manage keys…</button>
           <button type="button" class="primary" @click="disconnect">Disconnect</button>
         </div>
         <p v-if="mine.tab" class="note">
@@ -129,7 +144,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
         </p>
         <p v-else class="note">Disconnecting forgets the URL and token in this browser and closes a file open from the server.</p>
       </template>
-      <form v-else novalidate @submit.prevent="submit">
+      <form v-else novalidate :class="{ hosted }" @submit.prevent="submit">
         <section class="local" aria-labelledby="connect-local-title">
           <p id="connect-local-title" class="title">Connect a local folder</p>
           <p class="note">Run this in a terminal, in the folder you want to work on. csvmax opens in a new tab, connected to it, and saves back to the folder as you edit.</p>
@@ -137,13 +152,13 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
           <p class="note">Needs Node.js.</p>
         </section>
         <p class="or" aria-hidden="true"><span>or</span></p>
-        <p class="title">Connect to a remote server</p>
+        <p class="title">{{ hosted ? 'Connect to this server' : 'Connect to a remote server' }}</p>
         <label class="field">
           <span>Server URL</span>
           <input v-model="url" type="url" placeholder="https://files.example.com" autocomplete="url" spellcheck="false" required />
         </label>
         <label class="field">
-          <span>Bearer token</span>
+          <span>{{ hosted ? 'Key' : 'Bearer token' }}</span>
           <input v-model="token" type="password" autocomplete="off" spellcheck="false" required />
         </label>
         <p v-if="error" class="error" role="alert"><span class="dot" />{{ error }}</p>
@@ -152,12 +167,14 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
           <button type="submit" class="primary" :disabled="testing">{{ testing ? 'Connecting…' : 'Connect' }}</button>
         </div>
         <p v-if="demo" class="note">You’re in the demo. Connecting leaves it: the page reloads on your server, and changes made in the demo are dropped.</p>
-        <p class="note">
+        <p v-if="hosted" class="note">Kept in this browser’s storage. Your admin key, or one it made for you.</p>
+        <p v-else class="note">
           Kept in this browser’s storage. The server must allow cross-origin requests (CORS) with an Authorization
           header.
         </p>
       </form>
     </div>
+    <KeysDialog v-if="managing" @close="managing = false" />
   </div>
 </template>
 
@@ -225,5 +242,8 @@ input:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
 .local { display: flex; flex-direction: column; gap: 8px; }
 .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
 .or { display: flex; align-items: center; gap: 10px; margin: 4px 0 !important; color: var(--muted-2); font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
+/* On csvmax's own server, connecting to it comes first, the local folder after. */
+.hosted .or { order: 1; }
+.hosted .local { order: 2; }
 .or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 </style>
