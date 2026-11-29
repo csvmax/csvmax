@@ -178,12 +178,12 @@ Remove an item when it is fixed; add new ones as they come up.
 - MCP (`/api/mcp`, Highland's tools): tried with JSON-RPC requests (initialize,
   tools/list, every tool) against the mock and `wrangler dev`, not with a real
   MCP client. Stateless and JSON only: no sessions, no server-sent events, no
-  notifications from the server. `version` is the upload time, checked before
-  the write but not atomically (a write landing in between wins). Folder
-  renames and deletes run file by file, so a storage failure partway leaves
-  part done. `file_history` lists `version` and `size` only (Highland also
-  gives the time replaced, source and key name). Like Highland's, its tool
-  code is a hand copy: changes there need porting. A file a tab
+  notifications from the server. As on Highland, R2 has no transactions:
+  folder renames and deletes run file by file, and a storage failure partway
+  stops and reports which files were done. History is still throttled to one
+  copy per file every 10 minutes for ordinary saves (Highland keeps one per MCP
+  write, at most 20 per file). The tool code is a hand copy of Highland's:
+  changes there need porting. A file a tab
   has open is noticed there as any change from elsewhere (on focus, or before
   its next save).
 - The Access bypass for `/api/*` with the browser's Access cookie still

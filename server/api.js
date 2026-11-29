@@ -4,7 +4,8 @@
 //
 //   list()               every file: [{ key, size, uploaded, thumb? }]
 //   get(key)             { body (bytes or a stream), size, uploaded, type? }, or null when there is none
-//   put(key, bytes)      writes it (over one there): { key, size, uploaded }
+//   put(key, bytes, { expect?, by? })  writes it (over one there): { key, size, uploaded, etag? }; null when expect (an
+//                        ETag) isn't the file's now. by: { source, key }, who writes it, for its history
 //   taken(to, from)      whether to holds a file other than from (a case-only rename on a case-insensitive disk isn't)
 //   move(from, to)       renames or moves it, over one there: { key, size, uploaded }
 //   remove(key)          deletes it
@@ -13,7 +14,7 @@
 //   putThumb?(key, bytes, type, of)  keeps a thumbnail of key's version uploaded at of: false when key isn't at of now
 //   history?(key)        a file's kept versions, newest first: [{ version, size, uploaded }] (a deleted file's too)
 //   version?(key, v)     a kept version, as get gives a file, or null
-//   restore?(key, v)     puts a kept version back as the file: { key, size, uploaded }, or null without it
+//   restore?(key, v, by) puts a kept version back as the file: { key, size, uploaded }, or null without it
 //   meta?                { get(name), put(name, value) }: JSON the server keeps for itself (keys, public links), never
 //                        listed as a file; without it there are no named keys and no public links
 import { load } from 'js-yaml'
@@ -369,14 +370,14 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
         return json(200, { key, thumb: true })
       }
       if (q.has('restore')) {
-        const restored = store.restore && (await store.restore(key, q.get('restore')))
+        const restored = store.restore && (await store.restore(key, q.get('restore'), { source: 'rest', key: who.key }))
         if (!restored) throw new Refused(404, `No version ${q.get('restore')} of ${key}`)
         return json(200, restored)
       }
       const bytes = await readBody(request, maxFor(key))
       if (!bytes.length) throw new Refused(400, 'The server can’t keep an empty file')
       if (!binary && !isText(bytes)) throw new Refused(403, 'The binary module is off for this space')
-      return json(200, await store.put(key, bytes))
+      return json(200, await store.put(key, bytes, { by: { source: 'rest', key: who.key } }))
     }
 
     if (request.method === 'DELETE') {
@@ -406,7 +407,7 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
       if (!(await store.get(key))) return json(404, { ...rename, status: 404, error: `No such object: ${key}` })
       if (body.overwrite !== true && (await store.taken(to, key)))
         return json(409, { ...rename, status: 409, error: `${to} already exists; set "overwrite": true to replace it`, conflicts: [to] })
-      const moved = await store.move(key, to)
+      const moved = await store.move(key, to, { source: 'rest', key: who.key })
       await followLinks(key, to)
       return json(200, { ...rename, ...moved, status: 200, moved: [{ from: key, to }] })
     }

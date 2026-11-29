@@ -1705,8 +1705,9 @@ R2's free tiers cover personal use.
   folders, one or many, checked before any runs), `public_link`,
   `table_metadata`, `base_metadata`, `sql_query`, and `file_history`,
   `restore_version`. A read-only key gets only the reading ones. `version` (a
-  file's upload time here) makes `edit_file` and `write_file` refuse a file
-  that changed since. `sql_query` runs a read-only SELECT (AlaSQL, as Run SQL) over a CSV or
+  file's ETag, as on Highland) makes `edit_file` and `write_file` refuse,
+  atomically, a file that changed since; `file_history` says when each version
+  was replaced and which key wrote it (REST or MCP). `sql_query` runs a read-only SELECT (AlaSQL, as Run SQL) over a CSV or
   CSVY file, the table `data`, joining other files named as `[path/file.csv]`,
   or runs one of its saved reports by title; formula columns are worked out
   first, as the app shows them. It is Highland's csvmax module

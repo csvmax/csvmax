@@ -4,7 +4,10 @@ import { Refused } from './api.js'
 
 export function memoryStore({ files = new Map(), thumbs = new Map(), thumbFail = null } = {}) {
   const meta = new Map()
-  const info = (key) => ({ key, size: files.get(key).body.length, uploaded: files.get(key).uploaded })
+  const info = (key) => ({ key, size: files.get(key).body.length, uploaded: files.get(key).uploaded, etag: files.get(key).etag })
+  let n = 0
+  const etag = () => `m${++n}`
+  for (const f of files.values()) f.etag ??= etag()
   const store = {
     files,
     async list() {
@@ -12,10 +15,12 @@ export function memoryStore({ files = new Map(), thumbs = new Map(), thumbFail =
     },
     async get(key) {
       const f = files.get(key)
-      return f ? { body: f.body, size: f.body.length, uploaded: f.uploaded } : null
+      return f ? { body: f.body, size: f.body.length, uploaded: f.uploaded, etag: f.etag } : null
     },
-    async put(key, body) {
-      files.set(key, { body, uploaded: new Date().toISOString() })
+    // expect: the ETag the file has to have, or the write is refused (null).
+    async put(key, body, { expect } = {}) {
+      if (expect && files.get(key)?.etag !== expect) return null
+      files.set(key, { body, uploaded: new Date().toISOString(), etag: etag() })
       thumbs.delete(key)
       return info(key)
     },
@@ -24,7 +29,7 @@ export function memoryStore({ files = new Map(), thumbs = new Map(), thumbFail =
     },
     // A copy, then the original deleted: the moved file has a new uploaded time, as on Highland.
     async move(from, to) {
-      files.set(to, { body: files.get(from).body, uploaded: new Date().toISOString() })
+      files.set(to, { body: files.get(from).body, uploaded: new Date().toISOString(), etag: etag() })
       files.delete(from)
       thumbs.delete(from)
       thumbs.delete(to)

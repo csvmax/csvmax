@@ -2,8 +2,8 @@
 // the rest of the API (api.js routes it there when created with mcp: true). Each request is answered with one JSON
 // response; there are no sessions and no server-sent events (GET is a 405, as the spec allows). The tools are
 // Highland's (its createMcpServer): the same names, inputs and descriptions, over this server's store. A read-only key
-// gets only the reading tools (public_link reads only). A file's `version` is its upload time, which edit_file and
-// write_file check before writing (not atomically: R2 has no conditional put here).
+// gets only the reading tools (public_link reads only). A file's `version` is its ETag, which edit_file and write_file
+// pass to the store as the version to write over (R2's conditional put), so a write landing in between is refused.
 import { Refused, isText, encEntry, MAX, MAX_ENC } from './api.js'
 
 // sql_query, table_metadata and base_metadata are Highland's csvmax module (server/sql/, AlaSQL with its generated code
@@ -159,7 +159,8 @@ const TOOLS = [
   { name: 'file_history', read: true, history: true, annotations: READ,
     inputSchema: schema({ path: PATH, version: str("A version id from the list, to read that version's contents.") }, ['path']),
     description: 'List the earlier versions this server keeps of a file, newest first: each with its `version` id (when ' +
-      'that version was written) and `size`. Works for a deleted file too. Pass `version` to get that ' +
+      'that version was written), `replaced` (when it was replaced or deleted), `size`, and the `source` (mcp or rest) ' +
+      'and `by` key name that wrote it. Works for a deleted file too. Pass `version` to get that ' +
       "version's full text instead. Versions are kept for 30 days (the server's HISTORY_DAYS); every write keeps one " +
       'of the file it replaces, so restore_version can undo a bad write or edit.' },
   { name: 'restore_version', history: true, annotations: { destructiveHint: true, idempotentHint: false },
@@ -205,6 +206,8 @@ export async function handleMcp(request, who, { store, checked, followLinks, bin
   if (msg.id === undefined) return new Response(null, { status: 202 })
 
   const writable = who.access === 'read-write'
+  // Who writes, for the history: this key's name, through MCP.
+  const by = { source: 'mcp', key: who.key }
   const tools = TOOLS.filter((t) => (t.read || writable) && (!t.history || store.history) && (!t.links || links) && (!t.guide || appsGuide))
   switch (msg.method) {
     case 'initialize': {
@@ -260,18 +263,19 @@ export async function handleMcp(request, who, { store, checked, followLinks, bin
   function versionNote(key, v) {
     return `version: ${v} (pass it as \`version\` to edit_file or write_file to refuse the change if ${key} has changed since)`
   }
-  async function write(key, bytes, version, current) {
+  function stale(key, version, now) {
+    return new Refused(409, `${key} has changed since version ${version}${now ? ` (it is at ${now} now)` : ' (it is gone)'}; nothing was written. Read it again.`)
+  }
+  // Written only over version (an ETag) when one is given: the store refuses it atomically if the file changed.
+  async function write(key, bytes, version) {
     if (!bytes.length) throw new Refused(400, 'Content is empty')
     const max = /\.base\.enc$/i.test(key) ? MAX_ENC : MAX
     if (bytes.length > max) throw new Refused(413, `Content exceeds ${max} bytes`)
     if (!binary && !isText(bytes)) throw new Refused(403, 'This server only accepts text files')
-    if (version !== undefined) {
-      const now = current === undefined ? await store.get(key) : current
-      if (now?.uploaded !== version)
-        throw new Refused(409, `${key} has changed since version ${version}${now ? ` (it is at ${now.uploaded} now)` : ' (it is gone)'}; nothing was written. Read it again.`)
-    }
-    const info = await store.put(key, bytes)
-    return JSON.stringify({ key: info.key, size: info.size, uploaded: info.uploaded, version: info.uploaded })
+    if (version !== undefined && !(await store.get(key))) throw stale(key, version, null)
+    const info = await store.put(key, bytes, { by, ...(version !== undefined && { expect: version }) })
+    if (!info) throw stale(key, version, (await store.get(key))?.etag)
+    return JSON.stringify({ key: info.key, size: info.size, uploaded: info.uploaded, version: info.etag })
   }
   function sampleRows(n) {
     if (n !== undefined && !(Number.isInteger(n) && n >= 0 && n <= MAX_SAMPLE_ROWS)) throw new Refused(400, `"sampleRows" must be a whole number from 0 to ${MAX_SAMPLE_ROWS}`)
@@ -286,7 +290,7 @@ export async function handleMcp(request, who, { store, checked, followLinks, bin
     const f = await file(key)
     if (f.bytes.length > META_MAX) throw new Refused(413, `${key} is ${f.bytes.length} bytes; table metadata reads files up to ${META_MAX}.`)
     if (!isText(f.bytes)) throw new Refused(400, `${key} isn’t a text file, so it can’t be read as CSV.`)
-    return { path: key, size: f.bytes.length, version: f.uploaded, ...tables.describeTable(key, new TextDecoder().decode(f.bytes), rows) }
+    return { path: key, size: f.bytes.length, version: f.etag, ...tables.describeTable(key, new TextDecoder().decode(f.bytes), rows) }
   }
   // Every delete or rename is checked first against the listing, earlier ones applied, and runs only if all pass.
   async function operations(single, list) {
@@ -329,23 +333,41 @@ export async function handleMcp(request, who, { store, checked, followLinks, bin
       const body = list ? { error: `${failures.length} operation(s) failed their checks; nothing was run`, failures } : (({ index, ...rest }) => rest)(failures[0])
       return { isError: true, content: [{ type: 'text', text: JSON.stringify(body) }] }
     }
+    // R2 has no transactions (nor does Highland's): a storage failure partway stops the run, and the results say
+    // exactly what was and wasn't done, as Highland's batchResponse does.
     const results = []
+    let failed = false
     for (const p of plan) {
-      if (p.op === 'delete') {
-        for (const k of p.files) {
-          await store.remove(k)
-          await followLinks(k, null)
+      const done = []
+      try {
+        if (p.op === 'delete') {
+          for (const k of p.files) {
+            await store.remove(k)
+            await followLinks(k, null)
+            done.push(k)
+          }
+          if (p.path.endsWith('/')) await followLinks(p.path, null)
+          results.push({ op: 'delete', path: p.path, status: 200, deleted: p.files.length })
+        } else {
+          for (const [k, t] of p.pairs) {
+            await store.move(k, t, by)
+            await followLinks(k, t)
+            done.push(k)
+          }
+          if (p.from.endsWith('/')) await followLinks(p.from, p.to)
+          results.push({ op: 'rename', from: p.from, to: p.to, status: 200, moved: p.pairs.length })
         }
-        if (p.path.endsWith('/')) await followLinks(p.path, null)
-        results.push({ op: 'delete', path: p.path, status: 200, deleted: p.files.length })
-      } else {
-        for (const [k, t] of p.pairs) {
-          await store.move(k, t)
-          await followLinks(k, t)
-        }
-        if (p.from.endsWith('/')) await followLinks(p.from, p.to)
-        results.push({ op: 'rename', from: p.from, to: p.to, status: 200, moved: p.pairs.length })
+      } catch (e) {
+        console.error(e)
+        const what = p.op === 'delete' ? { path: p.path, deleted: done } : { from: p.from, to: p.to, moved: done }
+        results.push({ op: p.op, ...what, status: 500, error: `Storage failed partway: ${done.length} of ${(p.files ?? p.pairs).length} done` })
+        failed = true
+        break
       }
+    }
+    if (failed) {
+      const body = list ? { error: 'An operation failed partway; see results', results } : results[0]
+      return { isError: true, content: [{ type: 'text', text: JSON.stringify(body) }] }
     }
     return JSON.stringify(list ? { results } : results[0])
   }
@@ -373,7 +395,7 @@ export async function handleMcp(request, who, { store, checked, followLinks, bin
       }
       const f = await file(key)
       if (f.bytes.length > MAX) throw new Refused(413, `${key} is ${f.bytes.length} bytes; MCP reads are capped at ${MAX}. Use the HTTP API.`)
-      const version = { type: 'text', text: versionNote(key, f.uploaded) }
+      const version = { type: 'text', text: versionNote(key, f.etag) }
       if (isText(f.bytes)) return { content: [{ type: 'text', text: new TextDecoder().decode(f.bytes) }, version] }
       const mimeType = (f.type ?? typeOf(key)).split(';')[0]
       const data = base64(f.bytes)
@@ -408,7 +430,7 @@ export async function handleMcp(request, who, { store, checked, followLinks, bin
         const f = await file(key)
         const head = encEntry({}, f.bytes)
         if (head.error) throw new Refused(422, `Couldn’t read ${key}: ${head.error}`)
-        return JSON.stringify({ path: key, size: f.bytes.length, version: f.uploaded, encrypted: true, ...head, note: ENCRYPTED_APPS_NOTE })
+        return JSON.stringify({ path: key, size: f.bytes.length, version: f.etag, encrypted: true, ...head, note: ENCRYPTED_APPS_NOTE })
       }
       if (!/\.base\.ya?ml$/i.test(key)) throw new Refused(400, `${key} isn’t a base file (*.base.yaml or *.base.enc)${/\.csvy?$/i.test(key) ? '; use table_metadata for a table file' : ''}`)
       const f = await file(key)
@@ -437,7 +459,7 @@ export async function handleMcp(request, who, { store, checked, followLinks, bin
           tables.push({ name, path, error: e.message })
         }
       }
-      return JSON.stringify({ path: key, size: f.bytes.length, version: f.uploaded, base, tables })
+      return JSON.stringify({ path: key, size: f.bytes.length, version: f.etag, base, tables })
     }
     if (name === 'public_link') {
       if (args.public !== undefined) readOnly()
@@ -452,8 +474,7 @@ export async function handleMcp(request, who, { store, checked, followLinks, bin
         throw new Refused(400, '"edits" has to be a list of {old, new}')
       const f = await file(key)
       if (!isText(f.bytes)) throw new Refused(400, `${key} isn't a text file; edit_file changes text files only. Use write_file (with "encoding": "base64" for binary content).`)
-      if (args.version !== undefined && args.version !== f.uploaded)
-        throw new Refused(409, `${key} has changed since version ${args.version} (it is at ${f.uploaded} now); nothing was written. Read it again.`)
+      if (args.version !== undefined && args.version !== f.etag) throw stale(key, args.version, f.etag)
       let text = new TextDecoder().decode(f.bytes)
       const quote = (t) => JSON.stringify(t.length > 120 ? t.slice(0, 120) + '…' : t)
       edits.forEach((edit, i) => {
@@ -469,7 +490,8 @@ export async function handleMcp(request, who, { store, checked, followLinks, bin
       })
       const bytes = new TextEncoder().encode(text)
       if (!bytes.length) throw new Refused(400, `The edits would leave ${key} empty, and the server can't keep an empty file; nothing was written. Use delete_file to delete it.`)
-      const result = JSON.parse(await write(key, bytes, args.version, f))
+      // Written only over the version read here, so a write that lands in between is refused, not lost.
+      const result = JSON.parse(await write(key, bytes, f.etag))
       return JSON.stringify({ ...result, edits: edits.length })
     }
     if (name === 'write_file') {
@@ -498,9 +520,9 @@ export async function handleMcp(request, who, { store, checked, followLinks, bin
     if (name === 'restore_version') {
       readOnly()
       const key = await keyOf(args.path)
-      const info = await store.restore(key, String(args.version ?? ''))
+      const info = await store.restore(key, String(args.version ?? ''), by)
       if (!info) throw new Refused(404, `No version ${args.version} of ${key}`)
-      return JSON.stringify({ key: info.key, size: info.size, uploaded: info.uploaded, version: info.uploaded, restored: args.version })
+      return JSON.stringify({ key: info.key, size: info.size, uploaded: info.uploaded, version: info.etag, restored: args.version })
     }
     if (name === 'delete_file')
       return operations(args.path === undefined ? undefined : { op: 'delete', path: args.path }, args.paths?.map((path) => ({ op: 'delete', path })))
