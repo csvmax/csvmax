@@ -10,6 +10,8 @@
     // The Worker answers every path but the build's hashed files, so it can add the pages' headers.
     "run_worker_first": ["/*", "!/app/assets/*"]
   },
+  // Daily at 03:17 UTC: file history older than HISTORY_DAYS (default 30) is deleted.
+  "triggers": { "crons": ["17 3 * * *"] },
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "csvmax-files" }],
   "observability": { "enabled": true },
   // Variables set in the dashboard (ACCESS_TEAM_DOMAIN, ACCESS_AUD, ACCESS_ADMINS, ACCESS_READ_ONLY: README) survive

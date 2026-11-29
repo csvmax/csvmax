@@ -1664,6 +1664,13 @@ R2's free tiers cover personal use.
   hashed in the bucket (`.csvmax/keys.json`). A read-only key can go in an
   `?open=` link. To change the admin key, change the secret in the Worker's
   settings.
+- **History**: before a save replaces a file, the version it replaces is
+  kept (at most one every 10 minutes per file), and always before a delete
+  or a restore; a move takes the history along. **History…** (the Open file
+  dialog's file rows and the More menu) lists a file's versions, previews one
+  and restores it. A daily cron deletes versions older than 30 days
+  (`HISTORY_DAYS` to change it). Copies live under `.csvmax/history/` in the
+  bucket. Only this server has it: not `npx csvmax` or the mock.
 - **Everything else** csvmax asks of a server: `GET /?bases`, `?whoami`, and
   public links (**Store public URLs**) served at `/p/<id>/<name>` without a
   key. No thumbnails (cards load the images), and **Upload…** is csvmax's own
@@ -1787,7 +1794,7 @@ SERVER-API.md               the file server API that Connect to your server and 
 server/
   api.js                    that API as one fetch-style handler over a store: files, ?bases, ?whoami, named keys (?keys), public links (/p/)
   access.js                 Cloudflare Access's login as a key: its JWT checked against the team's keys, emails to admin or read-only
-  r2.js, folder.js, memory.js  its stores: an R2 bucket (Cloudflare), a folder (npx csvmax, .gitignore and hidden files kept out), memory (the mock)
+  r2.js, folder.js, memory.js  its stores: an R2 bucket (Cloudflare, with file history), a folder (npx csvmax, .gitignore and hidden files kept out), memory (the mock)
   worker.js                 the Cloudflare Worker: the app from dist (its headers, the server's <meta>), /api/ on R2, /p/ public links
   node.js                   Node's http requests as Requests and Responses, for npx csvmax and the mock
 wrangler.jsonc              the Worker's config: assets, the R2 bucket; .dev.vars.example its secret (ADMIN_TOKEN)
@@ -1865,6 +1872,7 @@ src/
     DemoBases.vue           the picker's cards: the demo's bases (lazy)
     ServerConnect.vue       the Connect a folder or server button and form (npx csvmax for a local folder, then a remote server's URL and key; on csvmax's own server, its key first), in the bottom-right corner; Manage keys… with the admin key; Disconnect
     AccessDialog.vue        the Cloudflare Access sign-in ended: locks the page; Sign in again (another tab) or Log out
+    HistoryDialog.vue       History… on csvmax's own server (lazy): a file's kept versions, a preview, Restore
     KeysDialog.vue          Manage keys… on csvmax's own server (lazy): its named keys, Make key (the token shown once), Revoke
     OpenDialog.vue          the Open file dialog while connected: the server's bases, file tree, search and recent files, each file's Rename / Move / Delete; Upload… and Paste; New base…; Disconnect while nothing is open
     ConfirmDialog.vue       every question about the local table and uploads (Continue where you left off?, Clear, Discard, Open for editing?), with a table preview; an encrypted base's questions

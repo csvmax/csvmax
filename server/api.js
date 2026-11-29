@@ -10,6 +10,9 @@
 //   remove(key)          deletes it
 //   check(key)           throws a Refused when the store can't hold key (reserved, hidden, ignored…)
 //   thumb?(key)          a thumbnail's bytes, or null
+//   history?(key)        a file's kept versions, newest first: [{ version, size, uploaded }] (a deleted file's too)
+//   version?(key, v)     a kept version, as get gives a file, or null
+//   restore?(key, v)     puts a kept version back as the file: { key, size, uploaded }, or null without it
 //   meta?                { get(name), put(name, value) }: JSON the server keeps for itself (keys, public links), never
 //                        listed as a file; without it there are no named keys and no public links
 import { load } from 'js-yaml'
@@ -255,7 +258,7 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
         key: who.key,
         access: who.access,
         ...(who.admin ? { admin: true } : {}),
-        modules: { binary, public: !!(publicBase && store.meta), thumbnails: !!store.thumb, csvmax: bases, keys: !!(store.meta && adminToken) },
+        modules: { binary, public: !!(publicBase && store.meta), thumbnails: !!store.thumb, csvmax: bases, keys: !!(store.meta && adminToken), history: !!store.history },
       })
     if (!key && q.has('keys')) {
       if (!who.admin || !store.meta) throw new Refused(403, 'Only the admin key manages keys')
@@ -289,6 +292,15 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
         return json(200, { count: files.length, files })
       }
       if (q.has('public')) return publicLink(request, key)
+      if (q.has('history')) {
+        if (!store.history) throw new Refused(404, 'This server keeps no history')
+        return json(200, { key, versions: await store.history(key) })
+      }
+      if (q.has('version')) {
+        const file = store.version && (await store.version(key, q.get('version')))
+        if (!file) throw new Refused(404, `No version ${q.get('version')} of ${key}`)
+        return serve(file, key)
+      }
       if (q.has('thumb')) {
         const thumb = store.thumb && (await store.thumb(key))
         if (!thumb) throw new Refused(404, 'no thumbnail')
@@ -302,6 +314,11 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
     if (request.method === 'POST') {
       if (!key) throw new Refused(400, 'missing key')
       if (q.has('public')) return publicLink(request, key)
+      if (q.has('restore')) {
+        const restored = store.restore && (await store.restore(key, q.get('restore')))
+        if (!restored) throw new Refused(404, `No version ${q.get('restore')} of ${key}`)
+        return json(200, restored)
+      }
       const bytes = await readBody(request, maxFor(key))
       if (!bytes.length) throw new Refused(400, 'The server can’t keep an empty file')
       if (!binary && !isText(bytes)) throw new Refused(403, 'The binary module is off for this space')

@@ -96,6 +96,8 @@ const overflowTo = `#${overflowId}`
 const SqlDialog = defineAsyncComponent(() => import('./components/SqlDialog.vue'))
 // The Server path picker, fetched with its first use.
 const PathPicker = defineAsyncComponent(() => import('./components/PathPicker.vue'))
+// History… of a server file, on a server that keeps it.
+const HistoryDialog = defineAsyncComponent(() => import('./components/HistoryDialog.vue'))
 
 // The local table (not a server file): its text, the name of the file it was imported from, whether it came as CSVY,
 // its view (VIEW_KEY) and when it last changed (CHANGED_KEY, ms), shared by every browser tab, shown at the root URL
@@ -1116,6 +1118,10 @@ const openDialogRef = ref(null)
 // the Open file dialog; null and '' while closed.
 const moveDialog = ref(null)
 const deleteDialog = ref('')
+// History… of a server file (HistoryDialog), on a server that keeps it: the file's key while it is open.
+const historyDialog = ref('')
+const historyOn = ref(false)
+watch(server.connection, () => server.hasHistory().then((yes) => (historyOn.value = yes)), { immediate: true })
 // The Connect to your server button, opened for a link to a server file while not connected.
 const connectButton = ref(null)
 // The server's { size, uploaded } as last loaded or saved (null while the file isn't on it), and the file as
@@ -2187,6 +2193,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
           <!-- Menu items: a button with role="menuitemcheckbox" and a .check for an on/off setting, a .more-item label for a select. -->
           <template #default="{ close }">
             <div v-if="serverKey && !sealedTable" class="file-items">
+              <button v-if="historyOn" class="more-item" @click="close(), (historyDialog = serverKey)">History…</button>
               <button class="more-item" @click="close(), (moveDialog = { key: serverKey, focus: 'name' })">Rename / Move…</button>
               <button class="more-item" @click="close(), (deleteDialog = serverKey)">Delete…</button>
             </div>
@@ -2539,6 +2546,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
       @new-sealed-base="pathDialog = 'sealed'"
       @move="(key, focus) => (moveDialog = { key, focus })"
       @delete="(key) => (deleteDialog = key)"
+      @history="(key) => (historyDialog = key)"
       @new="pathDialog = 'new'"
       @upload="fileInput.click()"
       @paste="pasteDocument"
@@ -2560,6 +2568,8 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
       :action="(to, overwrite) => moveServerFile(moveDialog.key, to, overwrite)"
       @close="moveDialog = null"
     />
+    <!-- A restored version of the open file is taken as a change from elsewhere (checkServer): loaded, or asked about. -->
+    <HistoryDialog v-if="historyDialog" :name="historyDialog" @restored="historyDialog === serverKey && checkServer()" @close="historyDialog = ''" />
     <DeleteDialog
       v-if="deleteDialog"
       :name="deleteDialog"

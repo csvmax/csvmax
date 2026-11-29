@@ -480,6 +480,18 @@ export async function connectAccess() {
   const { conn, info } = await whoamiCheck(hostedUrl, ACCESS_TOKEN)
   use({ ...conn, demo: isDemoInfo(info) })
 }
+// File history (csvmax's server on Cloudflare: whoami modules.history): the versions a file's saves replaced.
+/** Whether the server keeps file history. */
+export const hasHistory = async () => !!connection.value && !demo.value && (await serverInfo())?.modules?.history === true
+/** A file's kept versions, newest first: [{ version, size, uploaded }]. */
+export const listVersions = async (key) => (await (await request(connection.value, key, { query: '?history' })).json()).versions ?? []
+/** A kept version's text. */
+export const readVersion = async (key, version) => (await request(connection.value, key, { query: `?version=${encodeURIComponent(version)}` })).text()
+/** Put a kept version back as the file (the server keeps the one it replaces): { key, size, uploaded }. */
+export async function restoreVersion(key, version) {
+  listed = null
+  return (await request(connection.value, key, { method: 'POST', query: `?restore=${encodeURIComponent(version)}` })).json()
+}
 
 /** The server's named keys: [{ id, name, access, created }]. */
 export const listKeys = async () => (await (await request(connection.value, '', { query: '?keys' })).json()).keys ?? []

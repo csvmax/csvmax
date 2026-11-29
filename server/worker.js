@@ -7,7 +7,7 @@
 // /app/ path that isn't a file is /app/index.html (except under /app/assets/, which the assets serve before this
 // Worker runs), and every page is sent with frame-ancestors 'self' and, outside /app/assets/, Cache-Control: no-cache.
 import { createApi } from './api.js'
-import { r2Store } from './r2.js'
+import { r2Store, HISTORY_DAYS } from './r2.js'
 import { accessLogin } from './access.js'
 
 // With Cloudflare Access in front (ACCESS_TEAM_DOMAIN and ACCESS_AUD set), its login stands in for a key (access.js):
@@ -30,6 +30,11 @@ const apiFor = (env) =>
   }))
 
 export default {
+  // Daily (wrangler.jsonc's cron): history copies older than HISTORY_DAYS (a variable, default 30) are deleted.
+  async scheduled(event, env) {
+    const days = Number(env.HISTORY_DAYS) > 0 ? Number(env.HISTORY_DAYS) : HISTORY_DAYS
+    console.log(`History: ${await r2Store(env.FILES).prune(days)} copies older than ${days} days deleted`)
+  },
   async fetch(request, env) {
     const url = new URL(request.url)
     const path = url.pathname

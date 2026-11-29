@@ -148,6 +148,15 @@ Remove an item when it is fixed; add new ones as they come up.
 - Log out (in place of Disconnect with an Access login) goes to
   `/cdn-cgi/access/logout`, which Access answers on its hostnames; tried only
   as far as the page going there.
+- File history: a version is kept at most every 10 minutes per file, so the
+  edits between two kept versions are only in the newer one. A restore or a
+  move over a file always keeps one. Listing versions lists the file's history
+  folder in R2 on every save (to apply the 10 minutes). The daily cleanup goes
+  by when a copy was made, not by the version's own time. History… only shows
+  for files the Open file dialog lists (CSV and CSVY) and the open file, not
+  for a deleted file (its versions are kept, but only the API reaches them),
+  nor in a base's tables. The preview leaves a CSVY's front matter out and
+  shows the first 30 rows.
 - A key is checked by hashing it on every request (SHA-256, the stored list
   read from R2 for any key that isn't the admin's).
 

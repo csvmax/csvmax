@@ -58,6 +58,13 @@ Any server with this API works; the URL is yours, csvmax never has one built in.
   `/p/<id>/<name>` (a folder's files at `/p/<id>/<path>`) without a key, in a
   CSP sandbox; a link follows its file when it is moved and goes when it is
   deleted.
+- Only on this repository's Cloudflare server (whoami `modules.history`):
+  `GET <url>/<key>?history` lists a file's kept versions, newest first,
+  `{"key", "versions": [{"version", "size", "uploaded"}]}` (a deleted file's
+  too); `GET <url>/<key>?version=<version>` reads one; `POST
+  <url>/<key>?restore=<version>` puts it back as the file and answers as a
+  `POST` does (the version it replaces is kept first). 404 for a version it
+  doesn't have.
 - Every request sends `Authorization: Bearer <token>`.
 - Files are any bytes, up to 10 MB (413 above that; an empty body is a 400).
   An encrypted base holds a whole base in one file: Highland, `npx csvmax` and

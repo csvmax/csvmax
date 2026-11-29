@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, defineAsyncComponent } from 'vue'
-import { host, connection, listFiles, recentFiles, isTable, isCsvy, isBase, fileTree, demo, DEMO_OFF, viaAccess } from '../server.js'
+import { host, connection, listFiles, recentFiles, isTable, isCsvy, isBase, fileTree, demo, DEMO_OFF, viaAccess, hasHistory } from '../server.js'
 import { Icon } from '../icons.js'
 import { NO_FILL } from '../pickers.js'
 
@@ -23,7 +23,7 @@ const props = defineProps({
 // open-base (key) and new-base: a base, as open-server and new are for a file; new-sealed-base: an encrypted one. upload: Upload… (a file from this
 // computer, which App uploads; one dropped on the dialog goes to App's drop) and paste (CSV text from the clipboard,
 // uploaded the same way). disconnect: the locked dialog's way out.
-const emit = defineEmits(['open-server', 'open-base', 'new', 'new-base', 'new-sealed-base', 'move', 'delete', 'upload', 'paste', 'disconnect', 'close'])
+const emit = defineEmits(['open-server', 'open-base', 'new', 'new-base', 'new-sealed-base', 'move', 'delete', 'history', 'upload', 'paste', 'disconnect', 'close'])
 
 const dialog = ref(null)
 const files = ref(null)
@@ -47,6 +47,9 @@ async function refresh() {
 
 // A file's Rename, Move and Delete in the demo: disabled, saying why.
 const off = computed(() => (demo.value ? { disabled: true, title: DEMO_OFF } : {}))
+// History… beside them, on a server that keeps it (csvmax's own on Cloudflare).
+const history = ref(false)
+hasHistory().then((yes) => (history.value = yes))
 
 const byKey = computed(() => new Map((files.value ?? []).map((f) => [f.key, f])))
 const recent = computed(() => recentFiles().filter((k) => byKey.value.has(k)))
@@ -124,6 +127,7 @@ defineExpose({ refresh })
                 <span class="meta">{{ when(byKey.get(k).uploaded) }}</span>
               </button>
               <span v-if="!inBase" class="acts">
+                <button v-if="history" :aria-label="`History of ${k}`" @click="emit('history', k)">History</button>
                 <button :aria-label="`Rename ${k}`" v-bind="off" @click="emit('move', k, 'name')">Rename</button>
                 <button :aria-label="`Move ${k}`" v-bind="off" @click="emit('move', k, 'folder')">Move</button>
                 <button :aria-label="`Delete ${k}`" class="del" v-bind="off" @click="emit('delete', k)">Delete</button>
@@ -148,6 +152,7 @@ defineExpose({ refresh })
                 <span v-if="r.file" class="meta">{{ size(r.file.size) }} · {{ when(r.file.uploaded) }}</span>
               </button>
               <span v-if="r.file && !inBase" class="acts">
+                <button v-if="history" :aria-label="`History of ${r.path}`" @click="emit('history', r.path)">History</button>
                 <button :aria-label="`Rename ${r.path}`" v-bind="off" @click="emit('move', r.path, 'name')">Rename</button>
                 <button :aria-label="`Move ${r.path}`" v-bind="off" @click="emit('move', r.path, 'folder')">Move</button>
                 <button :aria-label="`Delete ${r.path}`" class="del" v-bind="off" @click="emit('delete', r.path)">Delete</button>
