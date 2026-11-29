@@ -157,6 +157,8 @@ Remove an item when it is fixed; add new ones as they come up.
   for a deleted file (its versions are kept, but only the API reaches them),
   nor in a base's tables. The preview leaves a CSVY's front matter out and
   shows the first 30 rows.
+- The Access bypass for `/api/*` with the browser's Access cookie still
+  connecting there wasn't tried against Access itself.
 - A key is checked by hashing it on every request (SHA-256, the stored list
   read from R2 for any key that isn't the admin's).
 

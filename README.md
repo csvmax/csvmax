@@ -1701,8 +1701,19 @@ sign in again in another tab, then saves what was waiting; or Log out.
 
 The Worker checks Access's signed token itself (`server/access.js`: signature,
 audience, issuer, expiry), so a hostname Access doesn't cover gets nothing
-without a key. Keys keep working beside it: for other devices, scripts, a
-read-only `?open=` link, or csvmax.com, which can't send your Access login.
+without a key.
+
+**Keys behind Access.** Access stops every request without its login before the
+Worker sees it, a key or not: agents, scripts, other devices, `?open=` links
+and csvmax.com can't reach the API with a key alone. Either:
+
+- add a Bypass policy for `/api/*` too, so the key guards the API on its own
+  (your browser still connects with its Access login there, as the Worker
+  reads Access's cookie when it comes; `/app/` stays behind the login), or
+- keep `/api/*` behind Access and give each agent an Access service token
+  (Zero Trust → Access → Service credentials, and a Service Auth policy on the
+  application): it sends `CF-Access-Client-Id` and `CF-Access-Client-Secret`
+  with its `Authorization: Bearer <key>`, and the key decides what it may do.
 
 By hand: `npm run cf:deploy` (Wrangler creates the bucket on the first
 deploy; then `npx wrangler@4 secret put ADMIN_TOKEN`). `npm run cf:dev` runs
