@@ -9,7 +9,8 @@
 //   move(from, to)       renames or moves it, over one there: { key, size, uploaded }
 //   remove(key)          deletes it
 //   check(key)           throws a Refused when the store can't hold key (reserved, hidden, ignored…)
-//   thumb?(key)          a thumbnail's bytes, or null
+//   thumb?(key)          the thumbnail of key's current version: { body, type }, or null
+//   putThumb?(key, bytes, type, of)  keeps a thumbnail of key's version uploaded at of: false when key isn't at of now
 //   history?(key)        a file's kept versions, newest first: [{ version, size, uploaded }] (a deleted file's too)
 //   version?(key, v)     a kept version, as get gives a file, or null
 //   restore?(key, v)     puts a kept version back as the file: { key, size, uploaded }, or null without it
@@ -29,6 +30,9 @@ export class Refused extends Error {
 export const MAX = 10 * 1024 * 1024
 // An encrypted base (*.base.enc) is one file holding a base and all its tables: up to 25 MB, as on Highland.
 export const MAX_ENC = 25 * 1024 * 1024
+// Thumbnails csvmax makes in the browser (320 px WebP, or JPEG where the browser can't write WebP) for these images.
+export const THUMBABLE = /\.(png|jpe?g|webp|avif|gif|bmp)$/i
+const MAX_THUMB = 128 * 1024
 const maxFor = (key) => (/\.base\.enc$/i.test(key) ? MAX_ENC : MAX)
 
 const TYPES = {
@@ -307,7 +311,7 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
       if (q.has('thumb')) {
         const thumb = store.thumb && (await store.thumb(key))
         if (!thumb) throw new Refused(404, 'no thumbnail')
-        return new Response(thumb, { headers: { 'Content-Type': 'image/webp', 'Cache-Control': 'no-store' } })
+        return new Response(thumb.body, { headers: { 'Content-Type': thumb.type ?? 'image/webp', 'Cache-Control': 'no-store' } })
       }
       const file = await store.get(key)
       if (!file) throw new Refused(404, `No file ${key}`)
@@ -317,6 +321,18 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
     if (request.method === 'POST') {
       if (!key) throw new Refused(400, 'missing key')
       if (q.has('public')) return publicLink(request, key)
+      // A thumbnail of the image's version uploaded at ?of (as GET / or its POST gave it): a 412 when it changed since.
+      if (q.has('thumb')) {
+        if (!store.putThumb) throw new Refused(404, 'This server keeps no thumbnails')
+        if (!THUMBABLE.test(key)) throw new Refused(400, 'Only images (PNG, JPEG, WebP, AVIF, GIF, BMP) have thumbnails')
+        const type = (request.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
+        if (!['image/webp', 'image/jpeg', 'image/png'].includes(type)) throw new Refused(415, 'A thumbnail is image/webp, image/jpeg or image/png')
+        const bytes = await readBody(request, MAX_THUMB)
+        if (!bytes.length) throw new Refused(400, 'empty thumbnail')
+        if (!(await store.get(key))) throw new Refused(404, `No file ${key}`)
+        if (!(await store.putThumb(key, bytes, type, q.get('of') ?? ''))) throw new Refused(412, `${key} changed since that version`)
+        return json(200, { key, thumb: true })
+      }
       if (q.has('restore')) {
         const restored = store.restore && (await store.restore(key, q.get('restore')))
         if (!restored) throw new Refused(404, `No version ${q.get('restore')} of ${key}`)
@@ -390,7 +406,8 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
           }
           await checked(key)
         }
-        const file = await store.get(key)
+        const thumb = new URL(request.url).searchParams.has('thumb') && store.thumb && (await store.thumb(key))
+        const file = thumb ? { body: thumb.body, type: thumb.type } : await store.get(key)
         if (!file) throw new Refused(404, 'not found')
         return serve(file, key, {
           'Cache-Control': 'public, max-age=60',

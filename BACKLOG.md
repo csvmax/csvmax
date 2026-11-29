@@ -166,6 +166,11 @@ Remove an item when it is fixed; add new ones as they come up.
   its next save).
 - The Access bypass for `/api/*` with the browser's Access cookie still
   connecting there wasn't tried against Access itself.
+- Thumbnails: only a read-write key makes a missing one (a read-only key or
+  the demo loads the image). An animated GIF's thumbnail is its first frame.
+  An image over the browser's decode limits, or one it can't decode, gets
+  none. A thumbnail made for a version that changed meanwhile is refused
+  (412), and the card loads the image.
 - A key is checked by hashing it on every request (SHA-256, the stored list
   read from R2 for any key that isn't the admin's).
 
@@ -316,8 +321,12 @@ Remove an item when it is fixed; add new ones as they come up.
   answer after 20 seconds). A click on Upload… before `?whoami` has answered
   opens csvmax's own uploader instead, even on Highland.
 - csvmax's own uploader (any other server) takes files, not folders (a folder
-  dropped is listed as refused), uploads them one at a time, and has no image
-  optimization or thumbnails. It checks names against the list it read when it
+  dropped is listed as refused) and uploads them one at a time. Optimize images
+  uses the browser's own encoder (a canvas), not Highland's codecs: no PNG
+  palette quantization, and quality 85% for every photo. A PNG keeps only its
+  pixels and the chunks not listed as metadata (eXIf, tEXt, iTXt, zTXt, tIME);
+  other formats keep nothing but pixels. Thumbnails are made only on csvmax's
+  own server (Highland's are made by its pick page). It checks names against the list it read when it
   opened: a file someone else adds meanwhile under the same name is replaced.
 - Customize cards keeps the order of the fields that are shown; hidden ones go
   back to table order, and a column added later isn't on cards until checked.

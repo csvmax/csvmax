@@ -1,6 +1,6 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
-import { host, listFiles, fileTree, uploadFile, keyProblem, isImageKey, isMarkdownKey, isCsvy } from '../server.js'
+import { ref, computed, watch, onMounted } from 'vue'
+import { host, listFiles, fileTree, uploadFile, keyProblem, isImageKey, isMarkdownKey, isCsvy, makesThumbs, storeThumb } from '../server.js'
 import { Icon } from '../icons.js'
 import { NO_FILL } from '../pickers.js'
 
@@ -9,7 +9,10 @@ import { NO_FILL } from '../pickers.js'
 // in its tree or made with New folder (a folder is there once a file is in it). A name already taken gets " 2" (and
 // so on) unless Replace is checked. Only the kind the column takes is uploaded. Same contract as HighlandPick:
 // done(files) with [{ path }] uploaded, or null when closed; with back, "Pick or type a path…" emits back.
-// Fetched with the first Upload… (PathPicker loads it lazily).
+// Fetched with the first Upload… (PathPicker loads it lazily). With Optimize images (on unless turned off, remembered in
+// this browser), photos are made smaller here before they go (images.js optimize: at most 2560 px, recompressed, no
+// location or other metadata); the list shows both sizes.
+const OPTIMIZE_KEY = 'csvmax:optimize-images'
 const props = defineProps({
   accept: { type: String, default: 'all' },
   multi: Boolean,
@@ -40,6 +43,22 @@ const nameError = ref('')
 // What was chosen or dropped: [{ file, state: 'ready' | 'refused' | 'uploading' | 'done' | 'error', why }].
 const picked = ref([])
 const replace = ref(false)
+const optimizeOn = ref(localStorage.getItem(OPTIMIZE_KEY) !== 'false')
+watch(optimizeOn, (on) => localStorage.setItem(OPTIMIZE_KEY, String(on)))
+// What goes: the optimized file while Optimize images is on and it made one, else the file as chosen.
+const sent = (p) => (optimizeOn.value && p.small) || p.file
+let images = null
+/** Make p's optimized file in the background (p.job), for an image the browser can redraw. */
+function prepare(p) {
+  p.job = (async () => {
+    images ??= import('../images.js')
+    const { optimize, RASTER } = await images
+    if (!RASTER.test(p.file.name)) return
+    const { file, optimized } = await optimize(p.file).catch(() => ({ optimized: false }))
+    if (optimized) p.small = file
+  })()
+  return p
+}
 const busy = ref(false)
 const over = ref(false)
 
@@ -81,7 +100,7 @@ const keys = computed(() => {
   return picked.value.map((p) => {
     if (p.key) return p.key
     const dir = target.value ? `${target.value}/` : ''
-    const name = p.file.name
+    const name = sent(p).name
     const dot = name.lastIndexOf('.') > 0 ? name.lastIndexOf('.') : name.length
     let key = `${dir}${name}`
     for (let n = 2; (!replace.value && taken.value.has(key)) || used.has(key); n++) key = `${dir}${name.slice(0, dot)} ${n}${name.slice(dot)}`
@@ -98,9 +117,11 @@ function add(list) {
     folder ? { file, state: 'refused', why: 'a folder: drop the files in it' }
     : !kind.fits(file.name) ? { file, state: 'refused', why: kind.none }
     : !file.size ? { file, state: 'refused', why: 'empty: the server can’t keep an empty file' }
-    : { file, state: 'ready' }
+    : { file, state: 'ready', small: null }
   )
   picked.value = props.multi ? [...picked.value.filter((p) => p.state !== 'refused'), ...next] : next.slice(0, 1)
+  // Through the list's reactive items, so the optimized size shows once it is made.
+  for (const p of picked.value) if (p.state === 'ready' && !p.job) prepare(p)
 }
 function chose(e) {
   add([...e.target.files].map((file) => ({ file })))
@@ -127,15 +148,21 @@ function goBack() {
 }
 
 /** Upload what is ready (or failed before), one at a time; all done, the paths go back to the picker. */
+let thumbs = null
 async function upload() {
   if (busy.value || !ready.value.length) return
   busy.value = true
+  // Optimized first: a name can change with the format (photo.avif → photo.webp).
+  await Promise.all(ready.value.map((p) => p.job))
   const at = new Map(picked.value.map((p, i) => [p, keys.value[i]]))
   for (const p of ready.value) {
-    p.key = at.get(p)
     p.state = 'uploading'
     try {
-      await uploadFile(p.key, p.file)
+      p.key = at.get(p)
+      const file = sent(p)
+      const saved = await uploadFile(p.key, file)
+      // On csvmax's own server, its thumbnail for S and M cards, made from the file just sent.
+      if (await (thumbs ??= makesThumbs())) await storeThumb(p.key, file, saved.uploaded)
       p.state = 'done'
     } catch (e) {
       p.state = 'error'
@@ -234,13 +261,19 @@ onMounted(() => {
       <ul v-if="picked.length" class="picked">
         <li v-for="(p, i) in picked" :key="i" :class="p.state">
           <span class="name" :title="p.file.name">{{ p.file.name }}</span>
-          <span class="size">{{ size(p.file.size) }}</span>
+          <span class="size" :title="sent(p) !== p.file ? `Optimized from ${size(p.file.size)}` : undefined">
+            <s v-if="sent(p) !== p.file" class="muted-inline">{{ size(p.file.size) }}</s> {{ size(sent(p).size) }}
+          </span>
           <span v-if="p.state === 'refused' || p.state === 'error'" class="why"><span class="dot" />{{ p.why }}</span>
           <span v-else class="to mono" :title="keys[i]">{{ STATES[p.state] || `→ ${keys[i]}` }}</span>
           <button v-if="p.state !== 'done' && p.state !== 'uploading'" type="button" class="remove" :disabled="busy" :aria-label="`Take out ${p.file.name}`" @click="remove(p)"><span class="x" /></button>
         </li>
       </ul>
 
+      <label class="check">
+        <input v-model="optimizeOn" type="checkbox" name="upload-optimize" :disabled="busy" />
+        <span>Optimize images <span class="muted-inline">(at most 2560 px, recompressed, location and other metadata removed)</span></span>
+      </label>
       <label class="check">
         <input v-model="replace" type="checkbox" name="upload-replace" :disabled="busy" />
         <span>Replace files with the same name <span class="muted-inline">(else the new one is numbered: photo 2.jpg)</span></span>

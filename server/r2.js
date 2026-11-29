@@ -6,10 +6,15 @@
 // time>, at most once every 10 minutes per file (csvmax saves after every burst of edits); before a delete, a restore or
 // a move over it, always. A move takes the file's history with it. The Worker's daily cron (prune) deletes copies older
 // than HISTORY_DAYS.
+//
+// Thumbnails: .csvmax/thumbs/<key>, made by csvmax in the browser and posted with ?thumb, each tagged with the uploaded
+// time of the image version it shows (custom metadata "of"). GET / lists an image with "thumb": true only while that is
+// its current version; a thumbnail left from an older one is ignored, and replaced when csvmax makes the next.
 import { Refused, typeOf } from './api.js'
 
 const OWN = '.csvmax/'
 const HISTORY = `${OWN}history/`
+const THUMBS = `${OWN}thumbs/`
 const THROTTLE = 10 * 60 * 1000
 export const HISTORY_DAYS = 30
 // A version's name: the ISO time its file was saved.
@@ -56,13 +61,28 @@ export function r2Store(bucket) {
   return {
     async list() {
       const out = []
+      const thumbs = new Map()
       let cursor
       do {
-        const page = await bucket.list({ cursor, limit: 1000 })
-        for (const o of page.objects) if (!o.key.startsWith(OWN)) out.push(info(o))
+        const page = await bucket.list({ cursor, limit: 1000, include: ['customMetadata'] })
+        for (const o of page.objects)
+          if (!o.key.startsWith(OWN)) out.push(info(o))
+          else if (o.key.startsWith(THUMBS)) thumbs.set(o.key.slice(THUMBS.length), o.customMetadata?.of)
         cursor = page.truncated ? page.cursor : undefined
       } while (cursor)
+      for (const f of out) if (thumbs.get(f.key) === f.uploaded) f.thumb = true
       return out
+    },
+    async thumb(key) {
+      const [o, file] = await Promise.all([bucket.get(`${THUMBS}${key}`), bucket.head(key)])
+      if (!o || !file || o.customMetadata?.of !== file.uploaded.toISOString()) return null
+      return { body: o.body, type: o.httpMetadata?.contentType }
+    },
+    async putThumb(key, bytes, type, of) {
+      const file = await bucket.head(key)
+      if (!file || file.uploaded.toISOString() !== of) return false
+      await bucket.put(`${THUMBS}${key}`, bytes, { httpMetadata: { contentType: type }, customMetadata: { of } })
+      return true
     },
     async get(key) {
       const o = await bucket.get(key)
@@ -83,12 +103,12 @@ export function r2Store(bucket) {
         if (copy) await bucket.put(`${HISTORY}${to}/${v.key.slice(`${HISTORY}${from}/`.length)}`, await copy.arrayBuffer(), { httpMetadata: copy.httpMetadata })
         await bucket.delete(v.key)
       }
-      await bucket.delete(from)
+      await bucket.delete([from, `${THUMBS}${from}`, `${THUMBS}${to}`])
       return moved
     },
     async remove(key) {
       await snapshot(key, true)
-      await bucket.delete(key)
+      await bucket.delete([key, `${THUMBS}${key}`])
     },
     async history(key) {
       return (await versions(key)).map(({ version, size, uploaded }) => ({ version, size, uploaded }))

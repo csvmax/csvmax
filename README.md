@@ -104,9 +104,14 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   other cards. On or off per file, in CSVY too.
 - **Thumbnails**: on S and M cards, image-only cards and covers load a
   Server path image's thumbnail instead of the image when the server has
-  one: Highland's thumbnails module makes 320 px WebP thumbnails, `GET /`
-  marks the images that have a current one with `"thumb": true`, and
-  `GET <url>/<key>?thumb` sends it (a public link loads its own `?thumb`).
+  one: Highland's thumbnails module and csvmax's own server (Cloudflare)
+  keep 320 px WebP thumbnails, `GET /` marks the images that have a current
+  one with `"thumb": true`, and `GET <url>/<key>?thumb` sends it (a public
+  link loads its own `?thumb`). On csvmax's own server csvmax makes them in
+  the browser (the Worker never decodes images): when Upload… sends an
+  image, and, with a read-write key, the first time a card shows an image
+  that has none (two at a time), then keeps them with
+  `POST <url>/<key>?thumb&of=<uploaded>`.
   Which images have one is read from the list once per open file or base.
   An image without a thumbnail, or whose thumbnail can't be downloaded or
   read, loads whole, so a card never breaks over it. L cards always load
@@ -493,8 +498,14 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
     the dialog or **Choose files…**. Only the column's kind is uploaded
     (images, Markdown, or `.csvy` for a base's tables; anything else is listed
     as refused), and a name already in the folder gets a number (`photo
-    2.jpg`) unless **Replace files with the same name** is checked. Upload
-    sends each file with `POST <url>/<key>` as it is (up to 10 MB), and once
+    2.jpg`) unless **Replace files with the same name** is checked.
+    **Optimize images** (on by default, remembered in this browser) makes
+    PNG, JPEG, WebP, AVIF and BMP images smaller first, in the browser:
+    at most 2560 px on the longest side, JPEG and WebP recompressed at 85%,
+    AVIF and BMP turned into WebP (JPEG in Safari), PNG kept lossless, and
+    EXIF (GPS location, camera details) left out, its orientation applied
+    first; the list shows both sizes. SVG and GIF go as they are. Upload
+    sends each file with `POST <url>/<key>` (up to 10 MB), and once
     all are there their paths fill the cell; when some fail, **Try again** or
     **Use the N uploaded**. With Store public URLs the paths are then made
     public as picked ones are. It has no Folders only: there, the picker has
@@ -1673,8 +1684,9 @@ R2's free tiers cover personal use.
   bucket. Only this server has it: not `npx csvmax` or the mock.
 - **Everything else** csvmax asks of a server: `GET /?bases`, `?whoami`, and
   public links (**Store public URLs**) served at `/p/<id>/<name>` without a
-  key. No thumbnails (cards load the images), and **Upload…** is csvmax's own
-  uploader.
+  key; thumbnails for S and M cards (made by csvmax in the browser, kept
+  under `.csvmax/thumbs/`), and **Upload…** is csvmax's own uploader, with
+  Optimize images.
 - The API is at `/api/`, and also answers other origins (CORS), so
   csvmax.com or a dev server can connect to it with its URL and a key.
 - **Agents (MCP)**: `https://<your worker>/api/mcp` is an MCP server

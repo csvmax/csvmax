@@ -3,6 +3,7 @@
 // moves one and DELETE <url>/<key> deletes one; every request sends
 // Authorization: Bearer <token>. See SERVER-API.md.
 import { ref, shallowRef, computed } from 'vue'
+import { RASTER } from './images.js'
 
 const CONNECTION_KEY = 'csvmax:server'
 // The last server files opened, per server URL: { [url]: key[] }, newest first.
@@ -257,7 +258,7 @@ async function request(conn, key, { json, query = '', ...init } = {}) {
       ...(json ? { body: JSON.stringify(json) } : {}),
       ...(viaAccess ? { redirect: 'manual' } : {}),
       cache: 'no-store',
-      headers: { Authorization: `Bearer ${conn.token}`, ...(json ? { 'Content-Type': 'application/json' } : {}) },
+      headers: { Authorization: `Bearer ${conn.token}`, ...(json ? { 'Content-Type': 'application/json' } : {}), ...init.headers },
     })
   } catch {
     // A local folder is on this computer: offline or not, it is unreachable only once npx csvmax has stopped.
@@ -645,10 +646,50 @@ let thumbs = null
 export async function thumbUrl(value) {
   if (isUrlValue(value)) return publicThumb(value.trim())
   const url = connection.value?.url
-  if (thumbs?.url !== url)
-    thumbs = { url, keys: fileList().then((files) => new Set(files.filter((f) => f.thumb === true).map((f) => f.key)), () => new Set()) }
-  if (!(await thumbs.keys).has(value)) return null
-  return download(value, '?thumb').catch(() => null)
+  if (thumbs?.url !== url) thumbs = { url, files: fileList().then((files) => new Map(files.map((f) => [f.key, f])), () => new Map()) }
+  const file = (await thumbs.files).get(value)
+  if (file?.thumb === true) return download(value, '?thumb').catch(() => null)
+  // csvmax's own server keeps the thumbnails csvmax makes: one without is made now, from the image, and kept there.
+  if (file && RASTER.test(value) && (await makesThumbs())) return backfillThumb(file)
+  return null
+}
+
+// --- Thumbnails on csvmax's own server ---------------------------------------------------------------------------------
+// It keeps a thumbnail per image (POST /<key>?thumb&of=<uploaded>), but never decodes images: csvmax makes them here, as
+// it uploads one, and for an image that has none the first time a card shows it (with a read-write key).
+/** Whether this connection takes thumbnails from csvmax. */
+export async function makesThumbs(conn = connection.value) {
+  const info = conn && !demo.value ? await serverInfo(conn) : null
+  return info?.server === 'csvmax' && info.access === 'read-write' && info.modules?.thumbnails === true
+}
+/** Make key's thumbnail from image (a Blob of its version uploaded at uploaded) and keep it on the server; the thumbnail, or null. */
+export async function storeThumb(key, image, uploaded) {
+  if (!RASTER.test(key) && !/\.gif$/i.test(key)) return null
+  try {
+    const { makeThumb } = await import('./images.js')
+    const thumb = await makeThumb(image)
+    await request(connection.value, key, { method: 'POST', body: thumb, query: `?thumb&of=${encodeURIComponent(uploaded)}`, headers: { 'Content-Type': thumb.type } })
+    return thumb
+  } catch {
+    return null
+  }
+}
+// Two at a time: a gallery of a hundred images doesn't decode them all at once.
+const lanes = [Promise.resolve(), Promise.resolve()]
+let lane = 0
+function backfillThumb(file) {
+  const i = lane++ % lanes.length
+  const job = lanes[i].then(async () => {
+    const id = `${connection.value?.url}\n${file.key}?thumb`
+    const res = await request(connection.value, file.key)
+    const thumb = await storeThumb(file.key, await res.blob(), file.uploaded)
+    if (!thumb) return null
+    const url = URL.createObjectURL(thumb)
+    images.set(id, Promise.resolve(url))
+    return url
+  })
+  lanes[i] = job.catch(() => {})
+  return job.catch(() => null)
 }
 // Images' width / height as image-only cards found them (GalleryView), by the cell's text, until forgetImages: a
 // card scrolled back into view keeps its shape instead of starting square again.

@@ -38,14 +38,17 @@ export function memoryStore({ files = new Map(), thumbs = new Map(), thumbFail =
       if (key.split('/')[0] === 'mcp') throw new Refused(400, 'mcp is reserved')
     },
     async thumb(key) {
-      return thumbs.has(key) && !thumbFail?.test(key) ? thumbs.get(key) : null
+      return thumbs.has(key) && !thumbFail?.test(key) ? { body: thumbs.get(key) } : null
+    },
+    async putThumb(key, bytes, type, of) {
+      if (files.get(key)?.uploaded !== of) return false
+      thumbs.set(key, bytes)
+      return true
     },
     meta: {
       get: async (name) => meta.get(name) ?? null,
       put: async (name, value) => void meta.set(name, value),
     },
   }
-  // Without any, whoami says the store has no thumbnails.
-  if (!thumbs.size) delete store.thumb
   return store
 }
