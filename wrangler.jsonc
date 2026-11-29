@@ -4,6 +4,8 @@
   "name": "csvmax",
   "main": "server/worker.js",
   "compatibility_date": "2026-11-01",
+  // Minified: the bundle (AlaSQL, Comark, Formula.js…) uploads at about 350 KiB gzipped and parses faster at startup.
+  "minify": true,
   "assets": {
     "directory": "dist",
     "binding": "ASSETS",
