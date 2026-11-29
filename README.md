@@ -1675,12 +1675,14 @@ R2's free tiers cover personal use.
   hashed in the bucket (`.csvmax/keys.json`). A read-only key can go in an
   `?open=` link. To change the admin key, change the secret in the Worker's
   settings.
-- **History**: before a save replaces a file, the version it replaces is
-  kept (at most one every 10 minutes per file), and always before a delete
-  or a restore; a move takes the history along. **History…** (the Open file
+- **History**, by Highland's rules (`server/history.js`, its `history.ts`):
+  before a write replaces a text file, the version it replaces is kept when
+  the write is from MCP, from another key than that version's, or when that
+  version is 15 minutes old; always before a delete, a restore or a move over
+  it. At most 20 versions per file; a move takes the history along. **History…** (the Open file
   dialog's file rows and the More menu) lists a file's versions, previews one
-  and restores it. A daily cron deletes versions older than 30 days
-  (`HISTORY_DAYS` to change it). Copies live under `.csvmax/history/` in the
+  and restores it. A daily cron deletes versions replaced more than 30 days
+  ago. Copies live under `.csvmax/history/` in the
   bucket. Only this server has it: not `npx csvmax` or the mock.
 - **Everything else** csvmax asks of a server: `GET /?bases`, `?whoami`, and
   public links (**Store public URLs**) served at `/p/<id>/<name>` without a

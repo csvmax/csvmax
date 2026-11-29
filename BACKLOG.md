@@ -148,11 +148,10 @@ Remove an item when it is fixed; add new ones as they come up.
 - Log out (in place of Disconnect with an Access login) goes to
   `/cdn-cgi/access/logout`, which Access answers on its hostnames; tried only
   as far as the page going there.
-- File history: a version is kept at most every 10 minutes per file, so the
-  edits between two kept versions are only in the newer one. A restore or a
-  move over a file always keeps one. Listing versions lists the file's history
-  folder in R2 on every save (to apply the 10 minutes). The daily cleanup goes
-  by when a copy was made, not by the version's own time. History… only shows
+- File history (Highland's rules): saves by one key keep a version only once
+  it is 15 minutes old, so the edits between two kept versions are only in
+  the newer one. Each kept version lists the file's history folder in R2 to
+  prune it to 20. History… only shows
   for files the Open file dialog lists (CSV and CSVY) and the open file, not
   for a deleted file (its versions are kept, but only the API reaches them),
   nor in a base's tables. The preview leaves a CSVY's front matter out and
@@ -180,9 +179,10 @@ Remove an item when it is fixed; add new ones as they come up.
   MCP client. Stateless and JSON only: no sessions, no server-sent events, no
   notifications from the server. As on Highland, R2 has no transactions:
   folder renames and deletes run file by file, and a storage failure partway
-  stops and reports which files were done. History is still throttled to one
-  copy per file every 10 minutes for ordinary saves (Highland keeps one per MCP
-  write, at most 20 per file). The tool code is a hand copy of Highland's:
+  stops and reports which files were done. History follows Highland's rules
+  (`server/history.js`) but not its layout: versions sit under the file's key,
+  not a history id with tombstones, so a version kept before a move is copied
+  along. The tool code is a hand copy of Highland's:
   changes there need porting. A file a tab
   has open is noticed there as any change from elsewhere (on focus, or before
   its next save).

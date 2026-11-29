@@ -4,7 +4,7 @@ import { host, listVersions, readVersion, restoreVersion, isTable } from '../ser
 import { parse } from '../csv.js'
 
 // History… of a server file, on csvmax's own server on Cloudflare (server.js hasHistory): the versions its saves
-// replaced (kept at most every 10 minutes, and before a delete or a restore, for 30 days), a preview of the one
+// replaced (kept by Highland's rules: on every MCP write, a write by another key, or 15 minutes after the last, and before a delete or a restore; at most 20, for 30 days), a preview of the one
 // picked, and Restore, which puts it back as the file (the server keeps the version it replaces). restored: the file
 // changed on the server, so App checks it as it does on focus.
 const props = defineProps({ name: { type: String, required: true } })
@@ -77,7 +77,7 @@ onMounted(() => {
   <dialog ref="dialog" class="cleanup-dialog history-dialog" aria-labelledby="history-title" @close="emit('close')" @pointerdown.self="dialog.close()">
     <form method="dialog" @submit.prevent>
       <h2 id="history-title">History <span class="name">{{ name }}</span></h2>
-      <p class="note">Earlier versions on {{ host }}, kept for 30 days: at most one every 10 minutes while you edit, and always before a delete or a restore.</p>
+      <p class="note">Earlier versions on {{ host }}, kept for 30 days, at most 20: one every 15 minutes while you edit, one for every change an agent makes, and always before a delete or a restore.</p>
       <p v-if="!versions && !error" class="note">Loading…</p>
       <p v-else-if="versions && !versions.length" class="note">No earlier versions yet. One is kept the next time the file is saved.</p>
       <div v-else-if="versions" class="body">

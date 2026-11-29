@@ -11,7 +11,7 @@
     // public pages' scripts (pages/), with their headers from dist/_headers.
     "run_worker_first": ["/*", "!/app/assets/*", "!/p-assets/*"]
   },
-  // Daily at 03:17 UTC: file history older than HISTORY_DAYS (default 30) is deleted.
+  // Daily at 03:17 UTC: file history older than 30 days is deleted.
   "triggers": { "crons": ["17 3 * * *"] },
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "csvmax-files" }],
   "observability": { "enabled": true },

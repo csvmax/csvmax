@@ -158,11 +158,11 @@ const TOOLS = [
       'follow csvmax_apps_guide.' },
   { name: 'file_history', read: true, history: true, annotations: READ,
     inputSchema: schema({ path: PATH, version: str("A version id from the list, to read that version's contents.") }, ['path']),
-    description: 'List the earlier versions this server keeps of a file, newest first: each with its `version` id (when ' +
-      'that version was written), `replaced` (when it was replaced or deleted), `size`, and the `source` (mcp or rest) ' +
-      'and `by` key name that wrote it. Works for a deleted file too. Pass `version` to get that ' +
-      "version's full text instead. Versions are kept for 30 days (the server's HISTORY_DAYS); every write keeps one " +
-      'of the file it replaces, so restore_version can undo a bad write or edit.' },
+    description: 'List the earlier versions this server keeps of a text file, newest first: each with its `id`, `time` (when that ' +
+      'version was written), `replaced` (when it was replaced or deleted), `size`, and the `source` (mcp or rest) and `key` ' +
+      "name that wrote it. Works for a deleted file too. Pass `version` (an id) to get that version's full text instead. " +
+      'Versions are kept for 30 days, at most 20 per file; every MCP write keeps one of the file it replaces, so ' +
+      'restore_version can undo a bad write or edit.' },
   { name: 'restore_version', history: true, annotations: { destructiveHint: true, idempotentHint: false },
     inputSchema: schema({ path: PATH, version: str('The version id to restore, from file_history.') }, ['path', 'version']),
     description: 'Restore an earlier version of a file (an id from file_history), replacing its current contents; a deleted file ' +
@@ -510,7 +510,12 @@ export async function handleMcp(request, who, { store, checked, followLinks, bin
     }
     if (name === 'file_history') {
       const key = await keyOf(args.path)
-      if (args.version === undefined) return JSON.stringify(await store.history(key))
+      if (args.version === undefined) {
+        // Highland's listVersions shape: { path, deleted?, versions: [{ id, time, replaced, size, source, key }] }.
+        const versions = (await store.history(key)).map((v) => ({ id: v.version, time: v.uploaded, replaced: v.replaced, size: v.size, source: v.source, key: v.key }))
+        if (!versions.length && !(await store.get(key))) throw new Refused(404, `No such object, and no history: ${key}`)
+        return JSON.stringify({ path: key, ...(!(await store.get(key)) && { deleted: true }), versions })
+      }
       const v = await store.version(key, String(args.version))
       if (!v) throw new Refused(404, `No version ${args.version} of ${key}`)
       const bytes = await bytesOf(v.body)
