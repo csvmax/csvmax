@@ -1567,6 +1567,8 @@ watch(tables, (list) => {
   touch-action: none;
   user-select: none;
 }
+/* Maximized: no frame or shadow, since its edges meet the desktop's own (the header's rule above it), which would double them. */
+.table-win.window.max { border: none; box-shadow: none; }
 .table-win.window.max .win-bar { cursor: default; }
 .table-win.window:not(.front) .win-bar { border-bottom-color: var(--line); color: var(--muted-2); }
 .win-tile { font-size: 20px; }
