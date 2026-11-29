@@ -5085,6 +5085,7 @@ function applyGrouping() {
   o.groupHeader = grouping.map((_, i) => groupHeader(i))
   o.groupStartOpen = grouping.map(() => groupOpen)
   keepingRows(() => table.setGroupBy(grouping.length ? grouping.map((g) => (data) => groupKey(g.field, data)) : false))
+  remeasure()
   host.value.classList.toggle('grouped', grouping.length > 0)
   host.value.classList.toggle('rows-movable', !sorted || grouping.length > 0)
   emit('group', grouping.map(({ field, title, dir }) => ({ field, title, dir })))
@@ -5094,6 +5095,7 @@ function applyGrouping() {
 function regroup() {
   if (!table || !ready || !grouping.length) return
   keepingRows(() => table.modules.groupRows.refreshData(true))
+  remeasure()
 }
 
 /** The levels from the Group panel, [{ field, dir }]: another column, order or set of them starts every group open. */
@@ -5127,25 +5129,18 @@ function dropGoneLevels() {
 }
 
 /**
- * Taller rows of groups just opened measure their height again: rows in a collapsed group were sized while off
- * the page (a group that starts collapsed), so their short cells kept a one-line height. Rows on screen measure
- * now, the rest when they scroll into view.
+ * Taller rows measure their height again after grouping changes which rows show (grouping on or off, a group
+ * opened): rows sized while off the page, as in a collapsed group, kept a one-line height in their short cells.
+ * Rows on screen measure now, the rest when they scroll into view.
  */
-function remeasure(groups) {
-  if (props.lines <= 1) return
-  const walk = (list) => {
-    for (const g of list) {
-      if (g.groupList.length) walk(g.groupList)
-      else for (const r of g.rows) r.reinitializeHeight()
-    }
-  }
-  walk(groups)
+function remeasure() {
+  if (props.lines > 1) for (const r of table.rowManager.rows) r.reinitializeHeight()
 }
 
 /** Collapse or expand a group from its header. */
 function toggleGroup(group) {
   keepingRows(() => group.toggleVisibility())
-  if (group.visible) remeasure([group])
+  if (group.visible) remeasure()
   const key = JSON.stringify(group.getPath())
   if (group.visible === groupsClosed) toggled.add(key)
   else toggled.delete(key)
@@ -5165,7 +5160,6 @@ function setAllGroups(open) {
   }
   walk(table.modules.groupRows.groupList)
   regroup()
-  if (open) remeasure(table.modules.groupRows.groupList)
   emitView()
 }
 
@@ -5199,7 +5193,7 @@ async function addToGroup(group) {
     else toggled.delete(key)
   }
   emitView()
-  remeasure([group])
+  remeasure()
   const rows = group.getRows(false, true)
   const row = await addBlank(false, Object.fromEntries(levelValues(group)), rows.at(-1) ?? null)
   await editAdded(row, false)
