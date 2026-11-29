@@ -331,8 +331,8 @@ Remove an item when it is fixed; add new ones as they come up.
   it is asked for (a 404), or that can't be read, loads the image instead;
   a key whose thumbnail failed isn't asked for again until then. S and M
   cards take thumbnails whatever the Gallery's text size, so at 200% they
-  can look soft too. Public links' `?thumb` (and its fallback) wasn't tried
-  against a server: the mock's `/p/` links serve nothing.
+  can look soft too. Public links' `?thumb` wasn't tried against Highland:
+  the mock answers a public link's `?thumb` with the image itself.
 
 ## Opening a row
 

@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, nextTick, defineAsyncComponent } from 'vue'
-import { connection, host, connect, listFiles, fileTree, pathKey, pathValues, isUrlValue, isImageKey, isMarkdownKey, isTable, isCsvy, serverInfo, publicUrl, demo, DEMO_OFF } from '../server.js'
+import { connection, host, connect, listFiles, fileTree, pathKey, pathValues, isUrlValue, isImageKey, isMarkdownKey, isTable, isCsvy, isHighland, publicUrl, demo, DEMO_OFF } from '../server.js'
 import { Icon } from '../icons.js'
 import { NO_FILL } from '../pickers.js'
 import CopyCommand from './CopyCommand.vue'
@@ -57,7 +57,7 @@ const parts = current.split('/')
 const expanded = ref(new Set(parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/'))))
 const folders = props.pick === 'folders'
 
-// Highland's pick page when the server is Highland (it answers GET /?whoami), else csvmax's uploader, which only
+// Highland's pick page when the server is Highland (it answers GET /?whoami, and isn't csvmax's own), else csvmax's uploader, which only
 // uploads files: none for Folders only.
 const highland = ref(false)
 const canUpload = computed(() => highland.value || !folders)
@@ -68,7 +68,7 @@ const busy = ref(false)
 async function refresh() {
   error.value = ''
   files.value = null
-  serverInfo().then((info) => (highland.value = !!info))
+  isHighland().then((yes) => (highland.value = yes))
   try {
     files.value = await listFiles()
   } catch (e) {
@@ -208,7 +208,7 @@ function backToPicker() {
 onMounted(async () => {
   if (connection.value) refresh()
   // Open uploader first: the uploader alone, when there is one (Folders only has none off Highland); else the picker.
-  if (props.uploadFirst && connection.value && !demo.value && ((highland.value = !!(await serverInfo())) || !folders)) uploading.value = true
+  if (props.uploadFirst && connection.value && !demo.value && ((highland.value = await isHighland()) || !folders)) uploading.value = true
   else showPicker()
 })
 </script>

@@ -21,7 +21,8 @@ Any server with this API works; the URL is yours, csvmax never has one built in.
 - Optional, as Highland has them: `GET <url>/?whoami` (a JSON object with
   `space` and `access`: `read-write` or `read-only`) turns on demo mode for
   the `demo` space, lets `?open=` links check that their key is read-only, and
-  makes **Upload…** in the Server path picker frame `<url>/ui/pick/` (without it, csvmax's own uploader); `GET` and `POST <url>/<key>?public` read and turn
+  makes **Upload…** in the Server path picker frame `<url>/ui/pick/` (without it, csvmax's own uploader;
+  also when whoami says `"server": "csvmax"`, as this repository's own server does); `GET` and `POST <url>/<key>?public` read and turn
   on a file's public link (`{"public", "url"}`) for **Store public URLs**; `"thumb": true` on an image in `GET /` and
   `GET <url>/<key>?thumb` (its thumbnail, or a 404) give S and M gallery cards **Thumbnails**.
   `GET <url>/?bases` (Highland's csvmax module) answers every `*.base.yaml`
@@ -47,6 +48,16 @@ Any server with this API works; the URL is yours, csvmax never has one built in.
   `"csvmax": "encrypted-base"`, or a missing or unknown `v`. No welcome and no
   table count: they are encrypted. A server without `?bases` (or an older one
   that leaves them out) gets each one's first line read instead.
+- Only on this repository's server (`server/api.js`), with its admin key (whoami
+  says `"admin": true`): `GET <url>/?keys` lists the named keys,
+  `{"keys": [{"id", "name", "access", "created"}]}`; `POST <url>/?keys` with
+  `{"name", "access"}` makes one and answers `{"key": {…}, "token"}`, the only
+  time the token is shown (409 when the name is taken); `DELETE
+  <url>/?keys=<id>` revokes one. Any other key gets a 403. Its public links
+  (`?public`, a file or a folder with a trailing `/`) are served at
+  `/p/<id>/<name>` (a folder's files at `/p/<id>/<path>`) without a key, in a
+  CSP sandbox; a link follows its file when it is moved and goes when it is
+  deleted.
 - Every request sends `Authorization: Bearer <token>`.
 - Files are any bytes, up to 10 MB (413 above that; an empty body is a 400).
   An encrypted base holds a whole base in one file: Highland, `npx csvmax` and
@@ -66,8 +77,8 @@ Any server with this API works; the URL is yours, csvmax never has one built in.
   server doesn't allow CORS (the browser doesn't tell which). From the https
   site, the server must be https too (localhost aside).
 
-`scripts/mock-server.mjs` is a local stand-in that follows this API, with the
-files in memory: `node scripts/mock-server.mjs` serves on port 8787 with the
+`server/api.js` is this API as one handler, run by `npx csvmax` (a folder) and
+`scripts/mock-server.mjs`, a local stand-in with the files in memory: `node scripts/mock-server.mjs` serves on port 8787 with the
 token `test-token` (`TOKEN=...` to change it, `NO_CORS=1` to leave out the
 CORS headers). Like Highland it keeps any bytes and serves them with a
 content type from the extension (`BINARY=0` for a text-only server, which
@@ -75,7 +86,8 @@ refuses other bytes with a 403), and `SEED=<dir>` starts it with the files
 under a folder, their paths there as keys. It answers `GET /?whoami` and
 public links as Highland does, and has two read-only keys: `read-only-token`
 for the same space and `demo-token` for a second space, `demo` (its files
-from `DEMO_SEED=<dir>`), whose writes get a 403. `LOG=1` prints each request
+from `DEMO_SEED=<dir>`), whose writes get a 403; `admin-token` is the test
+space's admin key (`?keys`). Public links are served at `/p/<id>/…`. `LOG=1` prints each request
 with its method and space, to see what writes. Thumbnails come from the seed
 too: `.thumbs/<key>` in a seed folder is `<key>`'s thumbnail, which `GET /`
 lists with `"thumb": true` and `?thumb` sends; `THUMB_FAIL=<regex>` lists

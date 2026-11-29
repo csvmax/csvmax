@@ -1640,8 +1640,10 @@ On another server, add its URL and a read-only key:
 
 Any server that answers csvmax's file server API works; the URL is yours,
 csvmax never has one built in. The API (five file requests, a bearer token
-and CORS, plus optional extras) is in [SERVER-API.md](SERVER-API.md), with
-`scripts/mock-server.mjs`, a local stand-in that follows it.
+and CORS, plus optional extras) is in [SERVER-API.md](SERVER-API.md). This
+repository has one implementation of it, `server/api.js`, which `npx csvmax`
+and `scripts/mock-server.mjs` (a local stand-in, files in memory) both run,
+each over its own store.
 
 ## Icons and the browser tab
 
@@ -1674,6 +1676,7 @@ npm run dev      # http://localhost:5173/app/
 npm run build    # -> dist/app/
 npm run preview  # serve the build
 node bin/csvmax.mjs <folder> --app http://localhost:5173/app/   # local mode against the dev server
+node scripts/mock-server.mjs       # a file server on :8787 (SERVER-API.md)
 ```
 
 ## Deployment
@@ -1723,6 +1726,10 @@ public/apps-guide.md        How to build a csvmax app (csvmax.com/app/apps-guide
 npm/README.md               the npm package's README (swapped in by prepack)
 bin/csvmax.mjs              npx csvmax: local mode's file server for a folder, which opens csvmax connected to it (the npm package)
 SERVER-API.md               the file server API that Connect to your server and npx csvmax follow
+server/
+  api.js                    that API as one fetch-style handler over a store: files, ?bases, ?whoami, named keys (?keys), public links (/p/)
+  folder.js, memory.js      its stores: a folder (npx csvmax, .gitignore and hidden files kept out), memory (the mock)
+  node.js                   Node's http requests as Requests and Responses, for npx csvmax and the mock
 scripts/mock-server.mjs     a local file server for trying Connect to your server (not part of the build)
 src/
   main.js                   entry

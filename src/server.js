@@ -430,6 +430,12 @@ export function serverInfo(conn = connection.value) {
   return infos.get(id)
 }
 
+/** Whether the server is Highland: it answers whoami, and isn't csvmax's own (server/api.js says server: "csvmax"). */
+export const isHighland = async (conn) => {
+  const info = await serverInfo(conn)
+  return !!info && info.server !== 'csvmax'
+}
+
 /**
  * The public URL of a file (or, with folder, a folder) on the server, made public first when it isn't yet:
  * GET /<key>?public reads its link (one through a public folder included), POST /<key>?public turns one on.

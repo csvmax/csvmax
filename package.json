@@ -13,7 +13,10 @@
     "csvmax": "bin/csvmax.mjs"
   },
   "files": [
-    "bin"
+    "bin",
+    "server/api.js",
+    "server/folder.js",
+    "server/node.js"
   ],
   "engines": {
     "node": ">=18.17"
