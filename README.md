@@ -1697,11 +1697,16 @@ R2's free tiers cover personal use.
   csvmax.com or a dev server can connect to it with its URL and a key.
 - **Agents (MCP)**: `https://<your worker>/api/mcp` is an MCP server
   (Streamable HTTP) with the same keys, sent as `Authorization: Bearer <key>`.
-  Add it to Claude, Amp or any MCP client as a remote server. Tools:
-  `list_files`, `read_file`, `write_file`, `edit_file` (exact find and
-  replace), `move_file`, `delete_file`, and `file_history`, `read_version`,
-  `restore_version`, and `sql_query`; a read-only key gets only the reading
-  ones. `sql_query` runs a read-only SELECT (AlaSQL, as Run SQL) over a CSV or
+  Add it to Claude, Amp or any MCP client as a remote server. Its tools are
+  Highland's, with the same names, inputs and descriptions:
+  `csvmax_apps_guide`, `list_files`, `read_file` (text, images, base64, or an
+  image's thumbnail), `write_file` (text or base64), `edit_file` (a list of
+  exact find-and-replace edits), `rename_file` and `delete_file` (files or
+  folders, one or many, checked before any runs), `public_link`,
+  `table_metadata`, `base_metadata`, `sql_query`, and `file_history`,
+  `restore_version`. A read-only key gets only the reading ones. `version` (a
+  file's upload time here) makes `edit_file` and `write_file` refuse a file
+  that changed since. `sql_query` runs a read-only SELECT (AlaSQL, as Run SQL) over a CSV or
   CSVY file, the table `data`, joining other files named as `[path/file.csv]`,
   or runs one of its saved reports by title; formula columns are worked out
   first, as the app shows them. It is Highland's csvmax module

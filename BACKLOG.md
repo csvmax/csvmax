@@ -175,11 +175,15 @@ Remove an item when it is fixed; add new ones as they come up.
   `[path.csv]`. The copy in `server/sql/` is the TypeScript with its types
   stripped; changes to Highland's module need copying over by hand. Its
   csv/types/formula files duplicate `src/`'s.
-- MCP (`/api/mcp`): tried with JSON-RPC requests (initialize, tools/list,
-  every tool) against the mock and `wrangler dev`, not with a real MCP client.
-  Stateless and JSON only: no sessions, no server-sent events, no
-  notifications from the server. Text files only (an image reads as an error);
-  `write_file` and `edit_file` send and rewrite the whole file. A file a tab
+- MCP (`/api/mcp`, Highland's tools): tried with JSON-RPC requests (initialize,
+  tools/list, every tool) against the mock and `wrangler dev`, not with a real
+  MCP client. Stateless and JSON only: no sessions, no server-sent events, no
+  notifications from the server. `version` is the upload time, checked before
+  the write but not atomically (a write landing in between wins). Folder
+  renames and deletes run file by file, so a storage failure partway leaves
+  part done. `file_history` lists `version` and `size` only (Highland also
+  gives the time replaced, source and key name). Like Highland's, its tool
+  code is a hand copy: changes there need porting. A file a tab
   has open is noticed there as any change from elsewhere (on focus, or before
   its next save).
 - The Access bypass for `/api/*` with the browser's Access cookie still

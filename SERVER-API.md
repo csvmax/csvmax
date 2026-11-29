@@ -71,9 +71,10 @@ Any server with this API works; the URL is yours, csvmax never has one built in.
 - Only on this repository's Cloudflare server and mock (whoami `modules.mcp`):
   `POST <url>/mcp` is an MCP server (Streamable HTTP, stateless: one JSON
   answer per JSON-RPC request, no sessions, `GET` a 405) with the same keys.
-  Its tools (`server/mcp.js`) read and write text files as the requests above
-  do, and `sql_query` runs a read-only SQL query or saved report over a CSV or
-  CSVY file; a read-only key lists only the reading tools.
+  Its tools (`server/mcp.js`) are Highland's MCP tools (same names, inputs and
+  descriptions) over the requests above, with `sql_query`, `table_metadata`
+  and `base_metadata` from Highland's csvmax module; a read-only key lists only
+  the reading tools.
 - Every request sends `Authorization: Bearer <token>`.
 - Files are any bytes, up to 10 MB (413 above that; an empty body is a 400).
   An encrypted base holds a whole base in one file: Highland, `npx csvmax` and

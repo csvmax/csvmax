@@ -45,7 +45,8 @@ function seeded(dir) {
   return memoryStore({ files, thumbs, thumbFail })
 }
 
-const options = { mcp: true, binary: env.BINARY !== '0', bases: env.BASES !== '0', cors: !env.NO_CORS, publicBase: () => `http://localhost:${port}/p` }
+const appsGuide = async () => readFileSync(new URL('../public/apps-guide.md', import.meta.url), 'utf8')
+const options = { appsGuide, mcp: true, binary: env.BINARY !== '0', bases: env.BASES !== '0', cors: !env.NO_CORS, publicBase: () => `http://localhost:${port}/p` }
 const test = seeded(env.SEED)
 const demo = seeded(env.DEMO_SEED)
 const spaces = {

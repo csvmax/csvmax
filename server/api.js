@@ -82,7 +82,7 @@ const bytesOf = async (file) => (file.body instanceof Uint8Array ? file.body : n
  * What GET /?bases says of an encrypted base (*.base.enc), as Highland does: its readable header (line 1, within the
  * first 4,096 bytes, line break included; a BOM and \r\n are read too) with encrypted: true, or why it can't be read.
  */
-function encEntry(head, body) {
+export function encEntry(head, body) {
   const cut = body.subarray(0, 4096)
   const nl = cut.indexOf(10)
   if (nl < 0) return { ...head, error: 'No line break in the first 4096 bytes' }
@@ -150,10 +150,11 @@ const CORS = {
  * null for none. binary false: text only (others are a 403, as Highland's binary module off). bases false: no ?bases.
  * cors: send CORS headers to any origin. identify(request): who a request without a known key is ({ key, access,
  * admin? }) or null, as Cloudflare Access's login (access.js). mcp: answer <api>/mcp as an MCP server (mcp.js), the
- * same keys; off where mcp could be a file of its own (npx csvmax's folder). Returns { handle(request, path), servePublic(request, path),
+ * same keys; off where mcp could be a file of its own (npx csvmax's folder). appsGuide(request): csvmax's apps guide as text, for
+ * the MCP's csvmax_apps_guide. Returns { handle(request, path), servePublic(request, path),
  * servePage(request, path) }, path being what follows the API's own (or /p/, /p-md/) prefix, as sent.
  */
-export function createApi({ store, tokens = new Map(), adminToken = '', space = 'files', publicBase = null, binary = true, bases = true, cors = false, identify = null, mcp = false }) {
+export function createApi({ store, tokens = new Map(), adminToken = '', space = 'files', publicBase = null, binary = true, bases = true, cors = false, identify = null, mcp = false, appsGuide = null }) {
   const corsed = (res) => {
     if (!cors) return res
     const out = new Response(res.body, res)
@@ -227,6 +228,35 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
     const page = url && MARKDOWN.test(key) && `${base}-md${url.slice(base.length)}`
     return json(200, url ? { public: true, url, ...(page && { renderedUrl: page }) } : { public: false })
   }
+  // The MCP's public_link (Highland's): a file's or folder's ("/") link read, turned on (on true, an existing one kept) or
+  // off (false). Inside a public folder the URLs are the folder's, "via" names it, and its link can't be changed (409).
+  async function publicState(request, key, on) {
+    const base = publicBase?.(request)
+    if (!base || !store.meta) throw new Refused(404, 'This server has no public links')
+    const folder = key.endsWith('/')
+    const files = await store.list()
+    if (folder ? !files.some((f) => f.key.startsWith(key)) : !files.some((f) => f.key === key)) throw new Refused(404, `No such object: ${key}`)
+    let all = await links()
+    const via = Object.keys(all).find((k) => k !== key && k.endsWith('/') && key.startsWith(k))
+    if (on !== undefined && via && !all[key])
+      throw new Refused(409, `${key} is public through the public folder ${via}; its link can't change until that folder is private`)
+    if (on === true && !all[key]) await store.meta.put('public', (all = { ...all, [key]: randomHex(8) }))
+    if (on === false && all[key]) {
+      all = { ...all }
+      delete all[key]
+      await store.meta.put('public', all)
+    }
+    const url = linkOf(all, key, base)
+    if (!url) return { path: key, public: false }
+    return {
+      path: key,
+      public: true,
+      url,
+      ...(!folder && THUMBABLE.test(key) && { thumbUrl: `${url}?thumb` }),
+      ...(!folder && MARKDOWN.test(key) && { renderedUrl: `${base}-md${url.slice(base.length)}` }),
+      ...(via && { via }),
+    }
+  }
   async function followLinks(from, to) {
     if (!store.meta) return
     const all = await links()
@@ -262,7 +292,7 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
     }
     const q = url.searchParams
 
-    if (mcp && key === 'mcp') return handleMcp(request, who, { store, checked, followLinks })
+    if (mcp && key === 'mcp') return handleMcp(request, who, { store, checked, followLinks, binary, publicState: (k, on) => publicState(request, k, on), links: store.meta ? links : null, appsGuide: appsGuide && (() => appsGuide(request)) })
     if (!key && q.has('whoami'))
       return json(200, {
         server: 'csvmax',

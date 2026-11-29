@@ -25,6 +25,12 @@ const apiFor = (env) =>
     publicBase: (request) => `${new URL(request.url).origin}/p`,
     cors: true,
     mcp: true,
+    // The MCP's csvmax_apps_guide: the guide this deploy serves (public/apps-guide.md, in the build).
+    appsGuide: async (request) => {
+      const res = await env.ASSETS.fetch(new Request(`${new URL(request.url).origin}/app/apps-guide.md`))
+      if (!res.ok) throw new Error(`apps-guide.md answered ${res.status}`)
+      return res.text()
+    },
     identify: withAccess(env)
       ? accessLogin({ team: env.ACCESS_TEAM_DOMAIN, aud: env.ACCESS_AUD, admins: env.ACCESS_ADMINS, readOnly: env.ACCESS_READ_ONLY })
       : null,
