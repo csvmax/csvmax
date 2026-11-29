@@ -24,6 +24,7 @@ const apiFor = (env) =>
     adminToken: env.ADMIN_TOKEN,
     publicBase: (request) => `${new URL(request.url).origin}/p`,
     cors: true,
+    mcp: true,
     identify: withAccess(env)
       ? accessLogin({ team: env.ACCESS_TEAM_DOMAIN, aud: env.ACCESS_AUD, admins: env.ACCESS_ADMINS, readOnly: env.ACCESS_READ_ONLY })
       : null,

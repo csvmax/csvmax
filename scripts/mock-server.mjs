@@ -45,7 +45,7 @@ function seeded(dir) {
   return memoryStore({ files, thumbs, thumbFail })
 }
 
-const options = { binary: env.BINARY !== '0', bases: env.BASES !== '0', cors: !env.NO_CORS, publicBase: () => `http://localhost:${port}/p` }
+const options = { mcp: true, binary: env.BINARY !== '0', bases: env.BASES !== '0', cors: !env.NO_CORS, publicBase: () => `http://localhost:${port}/p` }
 const test = seeded(env.SEED)
 const demo = seeded(env.DEMO_SEED)
 const spaces = {

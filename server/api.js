@@ -16,6 +16,7 @@
 //   meta?                { get(name), put(name, value) }: JSON the server keeps for itself (keys, public links), never
 //                        listed as a file; without it there are no named keys and no public links
 import { load } from 'js-yaml'
+import { handleMcp } from './mcp.js'
 
 export class Refused extends Error {
   constructor(status, message, extra = {}) {
@@ -131,7 +132,7 @@ const json = (status, body, headers = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers } })
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+  'Access-Control-Allow-Headers': 'Authorization, Content-Type, Mcp-Protocol-Version, Mcp-Session-Id',
   'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
 }
 
@@ -141,10 +142,11 @@ const CORS = {
  * and DELETE /?keys). space: the name whoami gives. publicBase(request): where public links live (https://…/p), or
  * null for none. binary false: text only (others are a 403, as Highland's binary module off). bases false: no ?bases.
  * cors: send CORS headers to any origin. identify(request): who a request without a known key is ({ key, access,
- * admin? }) or null, as Cloudflare Access's login (access.js). Returns { handle(request, path), servePublic(request, path) }, path being
+ * admin? }) or null, as Cloudflare Access's login (access.js). mcp: answer <api>/mcp as an MCP server (mcp.js), the
+ * same keys; off where mcp could be a file of its own (npx csvmax's folder). Returns { handle(request, path), servePublic(request, path) }, path being
  * what follows the API's own (or /p/) prefix, as sent.
  */
-export function createApi({ store, tokens = new Map(), adminToken = '', space = 'files', publicBase = null, binary = true, bases = true, cors = false, identify = null }) {
+export function createApi({ store, tokens = new Map(), adminToken = '', space = 'files', publicBase = null, binary = true, bases = true, cors = false, identify = null, mcp = false }) {
   const corsed = (res) => {
     if (!cors) return res
     const out = new Response(res.body, res)
@@ -251,6 +253,7 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
     }
     const q = url.searchParams
 
+    if (mcp && key === 'mcp') return handleMcp(request, who, { store, checked, followLinks })
     if (!key && q.has('whoami'))
       return json(200, {
         server: 'csvmax',
@@ -258,7 +261,7 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
         key: who.key,
         access: who.access,
         ...(who.admin ? { admin: true } : {}),
-        modules: { binary, public: !!(publicBase && store.meta), thumbnails: !!store.thumb, csvmax: bases, keys: !!(store.meta && adminToken), history: !!store.history },
+        modules: { binary, public: !!(publicBase && store.meta), thumbnails: !!store.thumb, csvmax: bases, keys: !!(store.meta && adminToken), history: !!store.history, mcp },
       })
     if (!key && q.has('keys')) {
       if (!who.admin || !store.meta) throw new Refused(403, 'Only the admin key manages keys')

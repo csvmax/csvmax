@@ -157,6 +157,13 @@ Remove an item when it is fixed; add new ones as they come up.
   for a deleted file (its versions are kept, but only the API reaches them),
   nor in a base's tables. The preview leaves a CSVY's front matter out and
   shows the first 30 rows.
+- MCP (`/api/mcp`): tried with JSON-RPC requests (initialize, tools/list,
+  every tool) against the mock and `wrangler dev`, not with a real MCP client.
+  Stateless and JSON only: no sessions, no server-sent events, no
+  notifications from the server. Text files only (an image reads as an error);
+  `write_file` and `edit_file` send and rewrite the whole file. A file a tab
+  has open is noticed there as any change from elsewhere (on focus, or before
+  its next save).
 - The Access bypass for `/api/*` with the browser's Access cookie still
   connecting there wasn't tried against Access itself.
 - A key is checked by hashing it on every request (SHA-256, the stored list
