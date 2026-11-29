@@ -699,7 +699,9 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   (Table tab): pick a field, then up to two more for groups inside groups.
   Each level orders its groups A → Z or Z → A by the column's values (numbers
   as numbers, dates by date, a Chips column in its options' order); levels
-  are reordered by their grip or arrows and removed with ×. A group's header
+  are reordered by their grip or arrows and removed with ×. "Group by this
+  column" in a header's right-click menu adds that column as the next level
+  (checked when it is one; clicking it again takes it out). A group's header
   shows the column, the value as its cells show it (chips, dates, amounts…)
   and how many rows it has; empty cells are one **(Empty)** group, always
   last. A multi-select Chips cell is grouped by its exact combination of

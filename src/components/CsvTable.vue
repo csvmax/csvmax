@@ -3391,8 +3391,22 @@ function withArrows(items) {
 }
 
 /**
+ * Group by this column: a level after the others (the only one when not grouped), or, checked when it is one
+ * already, that level taken out. Off when all the levels are used.
+ */
+function groupItem(field) {
+  const levels = grouping.map(({ field: f, dir }) => ({ field: f, dir }))
+  const on = levels.some((g) => g.field === field)
+  return {
+    label: checkLabel('Group by this column', on),
+    disabled: !on && levels.length >= GROUP_LEVELS,
+    action: () => setGroups(on ? levels.filter((g) => g.field !== field) : [...levels, { field, dir: 'asc' }]),
+  }
+}
+
+/**
  * A column's header menu: Edit field… (the Field settings dialog, with the type on the right), Hide,
- * Clean up (file columns), Freeze, Insert and Delete.
+ * Clean up (file columns), Group by, Freeze, Insert and Delete.
  */
 function headerMenu(e, col) {
   const field = col.getField()
@@ -3410,6 +3424,7 @@ function headerMenu(e, col) {
     { label: 'Hide column', action: () => setColumnVisible(field, false) },
     ...(isFixed(field) ? [] : [{ separator: true }, { label: 'Clean up', menu: cleanupMenu(field) }]),
     { separator: true },
+    groupItem(field),
     {
       label: checkLabel('Freeze up to here', title === frozenTo),
       action: () => setFreeze(title === frozenTo ? null : title),
@@ -5111,9 +5126,26 @@ function dropGoneLevels() {
   if (grouping.some((g) => !titles.has(g.field))) setGroups(grouping)
 }
 
+/**
+ * Taller rows of groups just opened measure their height again: rows in a collapsed group were sized while off
+ * the page (a group that starts collapsed), so their short cells kept a one-line height. Rows on screen measure
+ * now, the rest when they scroll into view.
+ */
+function remeasure(groups) {
+  if (props.lines <= 1) return
+  const walk = (list) => {
+    for (const g of list) {
+      if (g.groupList.length) walk(g.groupList)
+      else for (const r of g.rows) r.reinitializeHeight()
+    }
+  }
+  walk(groups)
+}
+
 /** Collapse or expand a group from its header. */
 function toggleGroup(group) {
   keepingRows(() => group.toggleVisibility())
+  if (group.visible) remeasure([group])
   const key = JSON.stringify(group.getPath())
   if (group.visible === groupsClosed) toggled.add(key)
   else toggled.delete(key)
@@ -5133,6 +5165,7 @@ function setAllGroups(open) {
   }
   walk(table.modules.groupRows.groupList)
   regroup()
+  if (open) remeasure(table.modules.groupRows.groupList)
   emitView()
 }
 
@@ -5166,6 +5199,7 @@ async function addToGroup(group) {
     else toggled.delete(key)
   }
   emitView()
+  remeasure([group])
   const rows = group.getRows(false, true)
   const row = await addBlank(false, Object.fromEntries(levelValues(group)), rows.at(-1) ?? null)
   await editAdded(row, false)
