@@ -238,7 +238,8 @@ watch(() => items.value.map((t) => t.name).join('\n'), () => nextTick(fit))
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tab:hover:not(.on) { background: var(--hover); }
+/* The hover color stops above the transparent bottom border, which overlaps the header's rule. */
+.tab:hover:not(.on) { background: var(--hover); background-clip: padding-box; }
 .tab.on { background: var(--fill); color: var(--fill-ink); border-bottom-color: var(--fill); }
 .mark { flex: none; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; opacity: 0.7; }
 .mark.error { border: none; border-radius: 0; background: var(--red); opacity: 1; }

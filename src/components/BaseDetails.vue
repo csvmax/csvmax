@@ -635,7 +635,7 @@ input:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
 /* Details | Tables | Apps: as the header's tabs, smaller. */
 .sections { display: flex; gap: 2px; margin: 0 -18px; padding: 0 18px; border-bottom: 2px solid var(--edge); }
 .section-tab { display: flex; align-items: center; gap: 7px; margin-bottom: -2px; padding: 6px 14px 8px; border: none; border-bottom: 2px solid transparent; background: transparent; font-weight: 600; letter-spacing: 0.02em; }
-.section-tab:hover:not(.on) { background: var(--hover); }
+.section-tab:hover:not(.on) { background: var(--hover); background-clip: padding-box; }
 .section-tab.on { background: var(--fill); color: var(--fill-ink); border-bottom-color: var(--fill); }
 .count { font-size: 11.5px; font-weight: 400; opacity: 0.75; }
 .scroll { min-height: 300px; }
