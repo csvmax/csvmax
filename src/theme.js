@@ -38,23 +38,26 @@ const syncThemeColor = () => {
 new MutationObserver(syncThemeColor).observe(root, { attributes: true, attributeFilter: ['data-theme', 'style'] })
 syncThemeColor()
 
-// In the installed app (iOS 27), .ios-edge (index.html, style.css) keeps the system's blur off the top edge. iOS reads
-// it when the page changes under it and doesn't always read it again: after a modal dialog (above every z-index)
-// covered the edge, or a base was opened again, the blur came back until a reload. So the strip is put back as a new
-// element, which iOS reads again, once the page has settled: a quarter second after the last change to its content,
-// the theme or the background; also when the app comes back from the background.
-if (matchMedia('(display-mode: standalone)').matches) {
-  let timer
-  const renewEdge = () => {
-    clearTimeout(timer)
-    timer = setTimeout(() => {
-      const edge = document.querySelector('.ios-edge')
-      edge?.replaceWith(edge.cloneNode())
-    }, 250)
+// In the installed app (iOS 27), .ios-edge (index.html, style.css) is the element WebKit finds at the top edge, so it
+// draws no blur there. On iPad WebKit keeps the element it found at the user's first tap for the rest of the page:
+// the app opens at /app/ with the Open file dialog up, whose backdrop was found then, so picking a base (the dialog
+// gone) brought the blur back until a reload, and so did replacing the strip with a copy after that tap. So the strip
+// stays the same element and is kept above every dialog and popover: in the top layer as a manual popover, shown
+// again after a dialog opens (its open attribute) or a popover does (its toggle). Hidden and shown again in one go,
+// it is never without a renderer meanwhile (its display: block wins over the browser's display: none). Nothing else
+// runs: no timer, nothing watches the page's content.
+const edge = document.querySelector('.ios-edge')
+if (edge?.showPopover && matchMedia('(display-mode: standalone)').matches) {
+  edge.popover = 'manual'
+  const raise = () => {
+    if (edge.matches(':popover-open')) edge.hidePopover()
+    edge.showPopover()
   }
-  document.addEventListener('close', renewEdge, true)
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && renewEdge())
-  new MutationObserver(renewEdge).observe(root, { attributes: true, attributeFilter: ['data-theme', 'style'] })
-  const app = document.getElementById('app')
-  if (app) new MutationObserver(renewEdge).observe(app, { childList: true, subtree: true })
+  raise()
+  new MutationObserver((list) => list.some((m) => m.target.open) && raise()).observe(document.body, {
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['open'],
+  })
+  document.addEventListener('toggle', (e) => e.target.popover && e.target !== edge && e.newState === 'open' && raise(), true)
 }

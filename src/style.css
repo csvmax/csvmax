@@ -88,26 +88,37 @@ html, body, #app {
   height: 100%;
 }
 
-/* iOS 27 draws a frosted blur over the top ~40 px of a Home Screen app (status bar and our header) unless a fixed,
-   full-width element more than 10 px tall with a background color sits at the top edge (WebKit's
-   fixedContainerEdges; bugs.webkit.org 325807, 329103). This is that element: the status bar takes its color, the
-   page's --bg (a base's while one is open), and background-clip: text paints nothing, as it holds no text. It has to
-   be a real element (a ::before isn't sampled) and must not be hidden with opacity, visibility or display. */
+/* iOS 27 draws a frosted blur over the top ~40 px of a Home Screen app (status bar and our header) unless WebKit finds
+   a fixed, nearly full-width element more than 10 px tall with a background color at the top edge
+   (LocalFrameView::fixedContainerEdges; bugs.webkit.org 325807, 329103). It looks with one hit test at the top
+   center, where the top layer (modal dialogs, popovers) comes first and pointer-events don't count. On iPad (and Mac)
+   it stops looking at the user's first tap (Page::canSampleTopFixedContainerEdge) and keeps the element it found
+   last only while that element stays in the page, rendered and visible: once it goes, the blur stays until a reload.
+   This is that element, one for the page's whole life: never removed, replaced or hidden (not with display, opacity
+   or visibility; a ::before isn't sampled), and kept on top of the top layer as a manual popover (theme.js), so it is
+   what WebKit finds even when the first tap is in a dialog. display: block keeps it rendered while it is raised again.
+   The status bar takes its color, the page's --bg (a base's while one is open), and background-clip: text paints
+   nothing, as it holds no text. */
 .ios-edge { display: none; }
 @media (display-mode: standalone) {
   .ios-edge {
     display: block;
     position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
+    inset: 0 0 auto;
+    width: auto;
     height: 12px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    overflow: visible;
     z-index: 2147483647;
     pointer-events: none;
     background-color: var(--bg);
     -webkit-background-clip: text;
     background-clip: text;
   }
+  /* A popover's ::backdrop covers the viewport: WebKit would take the strip for a dimming layer. */
+  .ios-edge::backdrop { display: none; }
 }
 
 body {
