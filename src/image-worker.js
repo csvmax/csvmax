@@ -6,7 +6,8 @@
 //
 // The image is decoded by the browser into plain pixels and encoded again from them, so EXIF, GPS and every other
 // piece of metadata is left behind (the orientation is applied first, so nothing turns). Thumbnails aren't made here:
-// csvmax makes them with the browser's own encoder (images.js makeThumb), as for any upload.
+// csvmax makes them with the browser's own encoder (images.js makeThumb), as for any upload; where it can't write
+// WebP (Safari), images.js loads this WebP encoder itself, on the page's thread.
 
 const codecs = {
   // init() starts fetching each codec's .wasm; the encoders wait for it themselves.

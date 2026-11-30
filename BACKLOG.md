@@ -384,9 +384,11 @@ Remove an item when it is fixed; add new ones as they come up.
   photo; **Add image…** there has the codecs, for one image. A PNG keeps only
   its pixels and the chunks not listed as metadata (eXIf, tEXt, iTXt, zTXt,
   tIME); other formats keep nothing but pixels. Thumbnails are made where
-  whoami's `thumbnails` module is on (csvmax's own server and Highland); in
-  Safari, which writes them as JPEG, Highland (WebP only) refuses them and its
-  list loads the image. It checks names against the list it read when it
+  whoami's `thumbnails` module is on (csvmax's own server and Highland). Where
+  the canvas can't write WebP (Safari), thumbnails and Optimize images' WebP go
+  through Add image's WebP encoder (`images.js` `encode`), on the page's thread
+  (a 2560 px photo blocks it while encoding); tried in Chromium with the
+  canvas's WebP turned off, not in Safari itself. It checks names against the list it read when it
   opened: a file someone else adds meanwhile under the same name is replaced.
   An image dropped or pasted on it isn't routed to Add image (only its
   button opens it), and Add image there names its own file (asking before

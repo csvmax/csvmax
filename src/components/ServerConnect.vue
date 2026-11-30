@@ -1,11 +1,17 @@
 <script setup>
 import { ref, computed, nextTick, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
-import { connection, host, connect, connectNext, homePath, demo, stopped, hostedUrl, serverInfo, ACCESS_TOKEN, viaAccess } from '../server.js'
+import { connection, host, connect, connectNext, homePath, demo, stopped, hostedUrl, serverInfo, ACCESS_TOKEN, viaAccess, remoteFiles } from '../server.js'
+import { Icon } from '../icons.js'
 import CopyCommand from './CopyCommand.vue'
 
 const KeysDialog = defineAsyncComponent(() => import('./KeysDialog.vue'))
 
 const emit = defineEmits(['disconnect'])
+// Server files, where it is offered (server.js remoteFiles): the page's own way to open it (App's openServerFiles,
+// BaseApp's openFiles), given as @server-files. A prop rather than an emit so the button shows only where a page
+// listens: Server files itself uses this form too, without it.
+const props = defineProps({ onServerFiles: Function })
+const files = ref(false)
 
 // In the demo the button is the one for connecting your own server: the demo isn't a connection of yours (it is kept
 // in this page only, server.js use), and connecting yours replaces it (submit).
@@ -41,6 +47,7 @@ async function openForm(middle) {
       admin.value = info?.server === 'csvmax' && info.admin === true
       login.value = mine.value?.token === ACCESS_TOKEN ? `${info?.key ?? ''}${info?.access === 'read-only' ? ', read-only' : ''}` : ''
     })
+  if (props.onServerFiles && mine.value) remoteFiles(mine.value).then((yes) => (files.value = yes))
   await nextTick()
   // The remote server's URL when the form shows (below the local folder's Copy), else the panel's first button.
   // On csvmax's own server, the key: its URL is filled in.
@@ -79,6 +86,11 @@ async function submit() {
 function manageKeys() {
   close()
   managing.value = true
+}
+
+function serverFiles() {
+  close()
+  props.onServerFiles()
 }
 
 function disconnect() {
@@ -142,6 +154,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
         <p v-else class="note">Files opened from it save back there as you edit.</p>
         <p v-if="mine.tab" class="note">Opened from a link, for this tab only.</p>
         <div class="actions">
+          <button v-if="files && onServerFiles" type="button" class="files" @click="serverFiles"><Icon name="hard-drive" />Server files</button>
           <button v-if="admin" type="button" @click="manageKeys">Manage keys…</button>
           <button type="button" class="primary" @click="disconnect">{{ viaAccess ? 'Log out' : 'Disconnect' }}</button>
         </div>
@@ -246,6 +259,7 @@ input:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
 .actions button:hover:not(:disabled) { background: var(--hover); }
 .actions .primary { font-weight: 600; background: var(--fill); border-color: var(--fill); color: var(--fill-ink); }
 .actions .primary:hover:not(:disabled) { background: var(--red); border-color: var(--red); color: #fff; }
+.actions .files { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; padding-left: 12px; }
 .actions button:disabled { opacity: 0.6; cursor: default; }
 .local { display: flex; flex-direction: column; gap: 8px; }
 .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }

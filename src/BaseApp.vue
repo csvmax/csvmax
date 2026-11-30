@@ -1811,7 +1811,7 @@ watch(tables, (list) => {
       <footer v-if="desktop" class="desk-foot">
         <span class="hint">Click an icon to open it · Drag a window by its title bar (double-click it to maximize), resize it from its edges</span>
         <div class="spacer" />
-        <ServerConnect @disconnect="disconnect" />
+        <ServerConnect @disconnect="disconnect" @server-files="openFiles" />
       </footer>
     </template>
 

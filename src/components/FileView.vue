@@ -24,8 +24,9 @@ const loadError = ref('')
 const saving = ref(false)
 const markdown = computed(() => isMarkdownPath(props.path))
 const svg = computed(() => /\.svg$/i.test(props.path))
-// Markdown and SVG show both their text and how they look.
-const tabs = computed(() => (markdown.value || (svg.value && kind.value === 'text') ? ['preview', 'text'] : []))
+const json = computed(() => /\.json$/i.test(props.path))
+// Markdown, SVG and JSON show both their text and how they look.
+const tabs = computed(() => (markdown.value || ((svg.value || json.value) && kind.value === 'text') ? ['preview', 'text'] : []))
 const tab = ref('text')
 const dirty = computed(() => kind.value === 'text' && text.value !== saved.value)
 
@@ -74,11 +75,48 @@ async function looksText(blob) {
 watch(
   () => props.path,
   (path) => {
-    tab.value = markdown.value || svg.value ? 'preview' : 'text'
+    tab.value = markdown.value || svg.value || json.value ? 'preview' : 'text'
     load(path)
   },
   { immediate: true }
 )
+// JSON's preview: the text laid out with a 2-space indent, in colored pieces ({ text, cls }). It is the file's own
+// tokens indented again, not JSON.stringify of what it parses to, so numbers past a double's precision and escapes in
+// strings show as written. Text that doesn't parse shows as it is, under the parse error.
+const JSON_TOKEN = /"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null|[{}[\]:,]|\s+/g
+const jsonPreview = computed(() => {
+  if (!json.value || tab.value !== 'preview' || kind.value !== 'text') return null
+  try {
+    JSON.parse(text.value)
+  } catch (e) {
+    return { error: e.message }
+  }
+  const tokens = text.value.match(JSON_TOKEN).filter((t) => !/^\s/.test(t))
+  const parts = []
+  const put = (t, cls = '') => (parts.at(-1)?.cls === cls && !cls ? (parts.at(-1).text += t) : parts.push({ text: t, cls }))
+  let depth = 0
+  const newline = () => put(`\n${'  '.repeat(depth)}`)
+  tokens.forEach((t, i) => {
+    if (t === '{' || t === '[') {
+      if (tokens[i + 1] === (t === '{' ? '}' : ']')) return put(t)
+      depth++
+      put(t)
+      newline()
+    } else if (t === '}' || t === ']') {
+      if (tokens[i - 1] === (t === '}' ? '{' : '[')) return put(t)
+      depth--
+      newline()
+      put(t)
+    } else if (t === ',') {
+      put(t)
+      newline()
+    } else if (t === ':') put(': ')
+    else if (t[0] === '"') put(t, tokens[i + 1] === ':' ? 'key' : 'str')
+    else put(t, t === 'true' || t === 'false' ? 'bool' : t === 'null' ? 'null' : 'num')
+  })
+  return { parts }
+})
+
 /** The file changed on the server (a version restored): read it again. */
 const reload = () => load(props.path)
 defineExpose({ dirty, reload })
@@ -146,6 +184,11 @@ function download() {
           <div class="page"><ComarkReader :source="text"><p class="muted">Rendering…</p></ComarkReader></div>
         </div>
         <div v-else-if="tab === 'preview' && svg" class="media"><img :src="url" :alt="path" /></div>
+        <div v-else-if="jsonPreview" class="json">
+          <p v-if="jsonPreview.error" class="json-error" role="status"><span class="dot" />Not valid JSON: {{ jsonPreview.error }}</p>
+          <pre v-if="jsonPreview.error">{{ text }}</pre>
+          <pre v-else><span v-for="(p, i) in jsonPreview.parts" :key="i" :class="p.cls">{{ p.text }}</span></pre>
+        </div>
       </template>
       <div v-else-if="kind === 'image'" class="media"><img :src="url" :alt="path" /></div>
       <iframe v-else-if="kind === 'pdf'" class="pdf" :src="url" :title="path" />
@@ -181,6 +224,17 @@ function download() {
 .editor { flex: 1; min-height: 0; padding: 14px 20px; border: none; resize: none; background: var(--surface); color: var(--ink); font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.6; tab-size: 4; }
 .preview { flex: 1; overflow: auto; padding: 20px 28px 40px; font-size: 15px; line-height: 1.6; }
 .page { max-width: 960px; margin: 0 auto; }
+.json { flex: 1; overflow: auto; }
+.json pre { margin: 0; padding: 14px 20px; font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.6; tab-size: 4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.json-error { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 20px; border-bottom: 1px solid var(--line); color: var(--red); font-size: 13px; }
+/* JSON's colors: keys, strings, numbers, booleans and null, each lighter in the dark theme. */
+.json { --j-key: #1f49a6; --j-str: #2a7a32; --j-num: #b0570a; --j-bool: #8a3ab9; }
+[data-theme='dark'] .json { --j-key: #8fb0ef; --j-str: #8fca8a; --j-num: #e8a765; --j-bool: #cc9cf0; }
+.json .key { color: var(--j-key); }
+.json .str { color: var(--j-str); }
+.json .num { color: var(--j-num); }
+.json .bool { color: var(--j-bool); font-weight: 600; }
+.json .null { color: var(--muted-2); font-style: italic; }
 .media { display: flex; flex: 1; align-items: center; justify-content: center; overflow: auto; padding: 20px; background: repeating-conic-gradient(var(--hover) 0 25%, transparent 0 50%) 0 0 / 20px 20px; }
 .media img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .pdf { flex: 1; border: none; background: var(--surface); }

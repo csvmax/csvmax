@@ -2517,7 +2517,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
       <span v-if="doc && tab === 'table'" class="hint">Double-click or Enter to edit · Right-click for rows and columns</span>
       <span v-else-if="doc && tab === 'gallery'" class="hint">Click a card to open it · {{ sort ? 'Clear the sort to drag cards' : 'Drag to reorder' }}</span>
       <!-- A desktop has one, at the bottom of the page (BaseApp). -->
-      <ServerConnect v-if="!desktop" ref="connectButton" :inert="!!busy" @disconnect="disconnectServer" />
+      <ServerConnect v-if="!desktop" ref="connectButton" :inert="!!busy" @disconnect="disconnectServer" @server-files="openServerFiles" />
     </footer>
 
     <SqlDialog

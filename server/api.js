@@ -33,7 +33,7 @@ export const MAX_ENC = 25 * 1024 * 1024
 // Public pages (servePage, folderPage): the Markdown files they render, and the largest.
 const MARKDOWN = /\.(md|markdown)$/i
 const MAX_PAGE = 1024 * 1024
-// Thumbnails csvmax makes in the browser (320 px WebP, or JPEG where the browser can't write WebP) for these images.
+// Thumbnails csvmax makes in the browser (320 px WebP; JPEG only where neither the canvas nor csvmax's WebP encoder works) for these images.
 export const THUMBABLE = /\.(png|jpe?g|webp|avif|gif|bmp)$/i
 const MAX_THUMB = 128 * 1024
 const maxFor = (key) => (/\.base\.enc$/i.test(key) ? MAX_ENC : MAX)

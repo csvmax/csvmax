@@ -1,5 +1,6 @@
-// Images made smaller in the browser, with its own decoder and a canvas (no codecs downloaded): thumbnails for S and M
-// cards on csvmax's own server, and photos optimized before Upload… sends them. Drawing an image on a canvas and
+// Images made smaller in the browser, with its own decoder and a canvas: thumbnails for S and M cards on csvmax's own
+// server and Highland, and photos optimized before Upload… sends them. No codecs are downloaded, except WebP's where
+// the canvas can't write WebP (Safari; encode). Drawing an image on a canvas and
 // encoding it again leaves its metadata (EXIF, GPS location, camera details) behind; the orientation EXIF gave is
 // applied first, so nothing turns.
 
@@ -21,13 +22,24 @@ async function draw(blob, max) {
   return { canvas, resized, width, height }
 }
 
-/** The canvas as type; Safari can't write WebP and gives PNG instead, so then JPEG. */
+/**
+ * The canvas as type. Safari can't write WebP (it gives PNG instead): there the canvas's pixels go through the WebP
+ * encoder Add image uses (@jsquash/webp, its own chunk and .wasm, fetched only then, on this thread), and JPEG if that
+ * fails to load or encode.
+ */
 async function encode(canvas, type, quality) {
   const blob = await canvas.convertToBlob({ type, quality })
-  return blob.type === type || type !== 'image/webp' ? blob : canvas.convertToBlob({ type: 'image/jpeg', quality })
+  if (blob.type === type || type !== 'image/webp') return blob
+  try {
+    const { default: webp } = await import('@jsquash/webp/encode.js')
+    const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height)
+    return new Blob([await webp(pixels, { quality: Math.round(quality * 100) })], { type })
+  } catch {
+    return canvas.convertToBlob({ type: 'image/jpeg', quality })
+  }
 }
 
-/** A thumbnail of an image: at most THUMB_SIZE px on its longest side, WebP (JPEG in Safari). GIF: its first frame. */
+/** A thumbnail of an image: at most THUMB_SIZE px on its longest side, WebP (in Safari too: encode). GIF: its first frame. */
 export async function makeThumb(blob) {
   const { canvas } = await draw(blob, THUMB_SIZE)
   return encode(canvas, 'image/webp', 0.7)
@@ -63,7 +75,7 @@ function stripPng(bytes) {
 /**
  * An image as Upload… sends it with Optimize images on: at most MAX_SIDE px on its longest side, JPEG and WebP
  * compressed again at 85%, its metadata (GPS location included) left out. PNG stays lossless: redrawn when it is
- * resized, else only its metadata chunks cut out, whichever is smaller. AVIF and BMP become WebP (or JPEG). Anything
+ * resized, else only its metadata chunks cut out, whichever is smaller. AVIF and BMP become WebP (JPEG only where no WebP encoder works). Anything
  * else (SVG, GIF, files the browser can't decode) comes back as it is, with optimized false.
  * Resolves to { file, optimized, width, height }.
  */
@@ -83,7 +95,7 @@ export async function optimize(file) {
     const stripped = resized ? null : new Blob([stripPng(new Uint8Array(await file.arrayBuffer()))], { type: 'image/png' })
     blob = stripped && stripped.size <= redrawn.size ? stripped : redrawn
   } else blob = await encode(canvas, TYPES[ext] === 'image/jpeg' ? 'image/jpeg' : 'image/webp', QUALITY)
-  // The name keeps its extension unless the format changed (AVIF and BMP, or WebP where the browser writes JPEG).
+  // The name keeps its extension unless the format changed (AVIF and BMP, or JPEG where no WebP encoder works).
   const outExt = { 'image/jpeg': ext === 'jpeg' ? 'jpeg' : 'jpg', 'image/webp': 'webp', 'image/png': 'png' }[blob.type]
   const name = outExt === ext || (outExt === 'jpg' && ext === 'jpeg') ? file.name : file.name.replace(/\.[^.]+$/, `.${outExt}`)
   return { file: new File([blob], name, { type: blob.type }), optimized: true, width, height }
