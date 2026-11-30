@@ -88,6 +88,28 @@ html, body, #app {
   height: 100%;
 }
 
+/* iOS 27 draws a frosted blur over the top ~40 px of a Home Screen app (status bar and our header) unless a fixed,
+   full-width element more than 10 px tall with a background color sits at the top edge (WebKit's
+   fixedContainerEdges; bugs.webkit.org 325807, 329103). This is that element: the status bar takes its color, the
+   page's --bg (a base's while one is open), and background-clip: text paints nothing, as it holds no text. It has to
+   be a real element (a ::before isn't sampled) and must not be hidden with opacity, visibility or display. */
+.ios-edge { display: none; }
+@media (display-mode: standalone) {
+  .ios-edge {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 12px;
+    z-index: 2147483647;
+    pointer-events: none;
+    background-color: var(--bg);
+    -webkit-background-clip: text;
+    background-clip: text;
+  }
+}
+
 body {
   margin: 0;
   background: var(--bg);
