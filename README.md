@@ -1134,6 +1134,17 @@ save a CSVY copy of it and point the table there.
   in it takes Esc (a menu, a cell or field editor, the query editor); the
   focus moves into a window when it opens, back to the icon when it closes.
   The desktop starts empty each time the base opens: windows aren't saved.
+  **Server files** (the connection box) opens as a window too, and a `.csv`
+  or `.csvy` file clicked there that isn't one of the base's tables opens in
+  a table window of its own, titled with the file's name: the same table,
+  editable, saving to its file as on its own page, moved, resized, minimized
+  and maximized as the others, one window per file (clicking the file again
+  brings it to the front or restores it). It isn't part of the base: no links
+  or lookups into the base's tables (a CSVY file whose columns name other
+  tables shows them as it does on its own page), and adding it to the base is
+  in Edit details, which closes its window and opens the table's. Closing its
+  window, Show as Tabs and leaving the base save its edits first, then close
+  it.
   **Show as Tabs** goes back; with windows open, minimized ones too, it asks
   first ("Close all windows and switch to tabs?"). The choice is saved in the base file
   (`layout: desktop`; tabs when absent, inside the encrypted content for an
@@ -1714,9 +1725,11 @@ icon), and the server's address is in the connection box at bottom right.
 - A file opens in a view: text files in an editor (Save, ⌘S), Markdown with a
   preview, images, PDFs; others download. **History** lists its earlier
   versions (with who wrote each) and restores one, on servers that keep them.
-- A `.csv`, `.csvy` or `.base.enc` file opens in csvmax itself (in a
-  window, from a base's desktop). A `.base.yaml` asks first: **Open base**,
-  or **Edit as text** in a notepad window.
+- A `.csv`, `.csvy` or `.base.enc` file opens in csvmax itself. From a
+  base's desktop, one of the base's tables opens its own window, and any
+  other `.csv` or `.csvy` file opens in a window of its own on the desktop
+  (see Bases' Desktop mode) instead of leaving the base. A `.base.yaml` asks
+  first: **Open base**, or **Edit as text** in a notepad window.
 - A read-only key sees everything and can download, but gets no upload, edit,
   move or delete.
 

@@ -636,6 +636,18 @@ Remove an item when it is fixed; add new ones as they come up.
   under 1024 px wide) is a guess, not measured on devices.
 - The demo's base picker and the Open file dialog don't show whether a base
   opens as a desktop.
+- File windows (a `.csv` or `.csvy` file that isn't one of the base's tables,
+  opened from the Server files window): only Server files opens them; the Open
+  file dialog in a base still leaves the base for the file's page. They don't
+  go into Recent files. A CSVY file's link column in one says "open the base
+  to edit it" though a base is open (its own page's wording: the file isn't
+  in this base). On a small screen (tabs) they are hidden, edits kept, with
+  their row windows, and come back with the desktop; switched to tabs
+  elsewhere, each saves and closes, and one whose save fails and is kept
+  stays hidden until the desktop comes back. A file joining the base from
+  elsewhere (the base file merged in) is read by the table's App while its
+  window may still be saving: the table picks the save up with its change
+  check when its window opens.
 
 ## Encrypted bases
 

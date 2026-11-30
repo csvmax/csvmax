@@ -70,6 +70,9 @@ const props = defineProps({
   // iconColor: the base's, for their icons.
   views: { type: Array, default: () => [] },
   iconColor: { type: String, default: '#1f49a6' },
+  // A server file Server files opened in a window on a base's desktop (BaseApp's file windows), not one of its tables:
+  // laid out as a table of the base (tableKey, desktop), but without the base (no links), and a plain CSV opens too.
+  loose: Boolean,
 })
 // open-base (key, { create }): open that base (create: a new one, not on the server yet), after this file saved what
 // was waiting. In base mode: tab (the table's view, for the URL), moved (from, to: Rename / Move… or the Gone dialog
@@ -1096,7 +1099,7 @@ const busy = ref('')
 // A base's table whose file isn't on the server (or was deleted or closed from here).
 const missing = ref(false)
 // A base's table listed as a plain CSV file: bases hold CSVY files only, so it isn't opened.
-const unsupported = inBase && !server.isCsvy(props.tableKey)
+const unsupported = inBase && !props.loose && !server.isCsvy(props.tableKey)
 // A base follows its table's file when it moves from here (Rename / Move…, Save mine as a copy), and marks a table
 // with edits on their way or not saved.
 if (inBase) {
@@ -2426,6 +2429,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
               <button class="primary" @click="emit('edit-base')">Edit details…</button>
             </div>
           </template>
+          <p v-else-if="missing && loose" class="lead"><span class="mono">{{ tableKey }}</span> isn’t on {{ server.host.value }}.</p>
           <template v-else-if="missing">
             <p class="lead"><span class="mono">{{ tableKey }}</span> isn’t on {{ server.host.value }}.</p>
             <p>The base lists it as this table. Point the table at another file, or take it out, in Edit details.</p>

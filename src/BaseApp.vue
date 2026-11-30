@@ -147,10 +147,11 @@ watch(dock, (el, was) => {
   if (el) dockObserver.observe(el)
   else dockHeight.value = 0
 })
-/** Every window closed: tables', rows' and reports'. */
+/** Every window closed: tables', rows' and reports'; file windows once they saved (closeFileWindows). */
 function closeAll() {
   settle(desk.el.value)
-  desk.clear()
+  for (const key of Object.keys(desk.wins)) if (!files.value.some((f) => fileKey(f) === key)) desk.close(key)
+  closeFileWindows()
   rowStack.value = []
   sqlReport.value = null
   for (const app of apps.values()) app.closeReport()
@@ -174,7 +175,7 @@ function applyLayout(next) {
 }
 async function onSwitchBack(id) {
   switchBack.value = false
-  if (id === 'switch' && (!notepads.value || (await notepads.value.leave()))) applyLayout('tabs')
+  if (id === 'switch' && (!notepads.value || (await notepads.value.leave())) && (await closeFileWindows())) applyLayout('tabs')
 }
 // Switched to tabs elsewhere (the base file merged in): the windows close here too.
 watch(
@@ -327,7 +328,7 @@ async function show(snap) {
   tables.value = list
   if (!kept.has(activeId.value)) activeId.value = list[0]?.id ?? null
   if (sqlReport.value?.index >= fields.reports.length) sqlReport.value = null
-  rowStack.value = rowStack.value.filter((l) => kept.has(l.id))
+  rowStack.value = rowStack.value.filter((l) => kept.has(l.id) || isFile(l.id))
   hub.relink()
 }
 
@@ -762,6 +763,7 @@ function onMoved(id, to) {
 /** Every table saves what's waiting (or asks), and the base file too: false when one should stay open. */
 async function leaveAll() {
   if (notepads.value && !(await notepads.value.leave())) return false
+  for (const app of fileApps.values()) if (!(await app.leave())) return false
   for (const app of apps.values()) if (!(await app.leave())) return false
   await saving.catch(() => {})
   if (sealedBase && sealing && saveState.value.state !== 'saved') {
@@ -951,6 +953,9 @@ async function applyDetails(next) {
   const kept = new Set(list.map((t) => t.id))
   for (const t of tables.value)
     if (!kept.has(t.id) && apps.has(t.id) && !(await apps.get(t.id).leave())) throw new Error(`${t.path} has changes that aren’t saved`)
+  // A file open in a window of its own that becomes a table saves first: the table's App reads it as saved (handOver).
+  for (const f of files.value)
+    if (list.some((t) => t.path === f.path) && !(await (fileApps.get(f.id)?.leave() ?? true))) throw new Error(`${f.path} has changes that aren’t saved`)
   const { tables: _, apps: appList, ...fields } = next
   // The apps' files first (new ones, HTML changed, renamed): the base file names them. Their viewOf names the tables as
   // they are named now.
@@ -973,7 +978,7 @@ async function applyDetails(next) {
     base.value = nextBase
     tables.value = list
     if (!kept.has(activeId.value)) activeId.value = list[0]?.id ?? null
-    rowStack.value = rowStack.value.filter((l) => kept.has(l.id))
+    rowStack.value = rowStack.value.filter((l) => kept.has(l.id) || isFile(l.id))
     hub.relink()
     dropVaults()
     return sealSave()
@@ -984,7 +989,7 @@ async function applyDetails(next) {
   base.value = nextBase
   tables.value = list
   if (!kept.has(activeId.value)) activeId.value = list[0]?.id ?? null
-  rowStack.value = rowStack.value.filter((l) => kept.has(l.id))
+  rowStack.value = rowStack.value.filter((l) => kept.has(l.id) || isFile(l.id))
   hub.relink()
 }
 
@@ -1357,16 +1362,92 @@ function onNoteSaved(path) {
   if (path === props.baseKey) syncBase()
   const t = tables.value.find((x) => x.path === path)
   if (t) apps.get(t.id)?.check()
+  const f = files.value.find((x) => x.path === path)
+  if (f) fileApps.get(f.id)?.check()
   filesWin.value?.reload()
 }
 const filesWin = ref(null)
-/** A table or base opened from Server files: this base's table in its window, another base, or the file on its own. */
+/**
+ * A table or base opened from Server files: this base's table in its window, another base, another CSV or CSVY file in
+ * a window of its own (openFile), or (not on a desktop) the file on its own page.
+ */
 function openFromFiles(key) {
   const t = tables.value.find((x) => x.path === key)
   if (t) return openTable(t)
   if (server.isBase(key)) return openOtherBase(key)
+  if (desktop.value && server.isTable(key)) return openFile(key)
   openServerFile(key)
 }
+
+// --- File windows: a CSV or CSVY file that isn't one of the base's tables, opened from Server files on a desktop, in a
+// window as a table's ('f<id>' on the desk): its App (loose) has the table UI and saves to the file, without the base
+// (no links, lookups or Button apps). Kept out of tables, so the base file, its snapshots, links, reports and apps never
+// see them; ids come from the tables' counter, so a row window (rowStack) names one or the other. One window per file;
+// closing it saves what's waiting and drops its App, as switching to tabs and leaving the base do. A file that becomes
+// one of the base's tables (Edit details, or the base changed elsewhere) hands its window over to the table's.
+const files = ref([])
+const fileApps = new Map()
+const setFileApp = (id, el) => (el ? fileApps.set(id, el) : fileApps.delete(id))
+const fileSections = new Map()
+const setFileSection = (id, el) => (el ? fileSections.set(id, el) : fileSections.delete(id))
+const fileStates = ref({})
+const fileKey = (f) => `f${f.id}`
+const isFile = (id) => files.value.some((f) => f.id === id)
+const fileShown = (f) => desktop.value && desk.visible(fileKey(f))
+// A row of it open in a window keeps it laid out (the row is its grid's), as a table's.
+const fileOffstage = (f) => desktop.value && !fileShown(f) && rowStack.value.some((l) => l.id === f.id)
+const fileName = (f) => f.path.split('/').at(-1)
+/** path in its window: opened, or restored and brought to the front, with the focus in it. */
+function openFile(path) {
+  let f = files.value.find((x) => x.path === path)
+  if (!f) {
+    files.value = [...files.value, { id: nextId++, path }]
+    f = files.value.at(-1)
+  }
+  desk.open(fileKey(f), { w: 980, h: 600, fill: 0.82 })
+  desk.restore(fileKey(f))
+  nextTick(() => {
+    const el = fileSections.get(f.id)
+    if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true })
+  })
+}
+/** A file window closed: what's waiting saves first (or asks); false when it stays open. */
+async function closeFile(f) {
+  settle(fileSections.get(f.id))
+  if (!(await (fileApps.get(f.id)?.leave() ?? true))) return false
+  desk.close(fileKey(f))
+  files.value = files.value.filter((x) => x.id !== f.id)
+  rowStack.value = rowStack.value.filter((l) => l.id !== f.id)
+  delete fileStates.value[f.id]
+  // The focus back to Server files, where it was opened from (a table opened in its place takes it after).
+  nextTick(() => desk.elOf(FILES)?.focus({ preventScroll: true }))
+  return true
+}
+/** Every file window closed, each saving first: false when one stays open (and those after it). */
+async function closeFileWindows() {
+  for (const f of [...files.value]) if (!(await closeFile(f))) return false
+  return true
+}
+function onFileKey(e, f) {
+  if (!escCloses(e)) return
+  e.preventDefault()
+  closeFile(f)
+}
+watchEffect(() => {
+  for (const f of files.value) desk.label(fileKey(f), fileName(f), 'table-2')
+})
+// A file that is now one of the base's tables: its window closes, saved, and the table's opens in its place.
+watch(
+  () => [tables.value.map((t) => t.path).join('\n'), files.value.map((f) => f.path).join('\n')],
+  () => {
+    for (const f of files.value)
+      if (tables.value.some((t) => t.path === f.path))
+        closeFile(f).then((ok) => {
+          const t = ok && desktop.value && tables.value.find((x) => x.path === f.path)
+          if (t) openTable(t)
+        })
+  }
+)
 async function openOtherBase(key, create = false) {
   if (key === props.baseKey && !create) return
   if (await leaveAll()) emit('open-base', key, { create })
@@ -1673,6 +1754,50 @@ watch(tables, (list) => {
               />
             </template>
           </App>
+        </section>
+        <!-- Files Server files opened that aren't the base's tables: a window each on a desktop, hidden (kept) in tabs. -->
+        <section
+          v-for="f in files"
+          v-show="fileShown(f) || fileOffstage(f)"
+          :key="f.id"
+          :ref="(el) => setFileSection(f.id, el)"
+          class="table-win"
+          :class="{ offstage: fileOffstage(f), window: fileShown(f), front: desk.front(fileKey(f)), max: desk.wins[fileKey(f)]?.max }"
+          :style="fileShown(f) ? desk.style(fileKey(f)) : undefined"
+          role="dialog"
+          :aria-label="fileName(f)"
+          tabindex="-1"
+          :data-win="fileKey(f)"
+          @pointerdown.capture="fileShown(f) && desk.raise(fileKey(f))"
+          @focusin="fileShown(f) && desk.raise(fileKey(f))"
+          @keydown="desktop && onFileKey($event, f)"
+        >
+          <WindowEdges v-if="!desk.wins[fileKey(f)]?.max" :win-key="fileKey(f)" />
+          <div class="win-bar" @pointerdown="!$event.target.closest('button') && desk.grab($event, fileKey(f))" @dblclick="!$event.target.closest('button') && desk.toggleMax(fileKey(f))">
+            <BaseIcon icon="table-2" :color="base.iconColor" class="win-tile" />
+            <span class="win-title" :title="f.path">{{ fileName(f) }}</span>
+            <span v-if="fileStates[f.id] === 'saving' || fileStates[f.id] === 'error'" class="mark" :class="fileStates[f.id]" :title="fileStates[f.id] === 'error' ? 'Not saved' : 'Saving…'" />
+            <WindowControls :win-key="fileKey(f)" maximize />
+            <button class="win-close" :aria-label="`Close ${fileName(f)}`" title="Close (Esc)" @click="closeFile(f)"><span class="x" /></button>
+          </div>
+          <App
+            :ref="(el) => setFileApp(f.id, el)"
+            :table-key="f.path"
+            loose
+            :active="fileShown(f)"
+            :offstage="fileOffstage(f)"
+            :layers="desktop ? layersOf(f.id) : []"
+            :desktop="desktop"
+            :front="desktop && desk.front(fileKey(f))"
+            :icon-color="base.iconColor"
+            @state="(s) => (fileStates[f.id] = s)"
+            @moved="(from, to) => (f.path = to)"
+            @open-dialog="showOpen"
+            @disconnect="disconnect"
+            @close-layer="closeLayer"
+            @go-layer="goLayer"
+            @open-row="(row) => openRowWindow(f.id, row)"
+          />
         </section>
         <!-- The apps opened: in tabs, the one picked fills the page under its own header; on a desktop, each a window. -->
         <section
