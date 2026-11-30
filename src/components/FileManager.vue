@@ -364,8 +364,8 @@ function disconnect() {
 <template>
   <div ref="root" class="files-app" :class="{ page }" @dragenter.prevent="onDragEnter" @dragover.prevent @dragleave="onDragLeave" @drop.prevent="onDrop">
     <header v-if="page">
+      <a class="back" :href="server.withLink(server.homePath)" aria-label="Back to csvmax" title="Back to csvmax: close Server files"><Icon name="arrow-left" /></a>
       <span class="tab on"><Icon name="folder" class="space-icon" />Server files</span>
-      <a class="tab" :href="server.withLink(server.homePath)" title="Back to csvmax: open a table or a base">csvmax</a>
       <span v-if="info && !writable" class="ro" title="This key can list and read files, but not change them"><Icon name="lock" />Read-only</span>
       <div class="spacer" />
       <button
@@ -547,7 +547,9 @@ function disconnect() {
 header { display: flex; align-items: flex-end; gap: 4px; padding: 16px 20px 0; border-bottom: 2px solid var(--edge); }
 .spacer { flex: 1; }
 .tab { display: flex; align-items: center; gap: 8px; font-weight: 600; letter-spacing: 0.02em; padding: 8px 16px 10px; border-bottom: 2px solid transparent; margin-bottom: -2px; color: var(--ink); text-decoration: none; }
-a.tab:hover { background: var(--hover); }
+/* Back to csvmax (/app), left of the tab: a square as tall as it, standing on the header's rule. */
+.back { display: grid; place-items: center; align-self: stretch; width: 40px; margin: 1px 4px -2px 0; border-bottom: 2px solid transparent; color: var(--ink); font-size: 20px; }
+.back:hover { background: var(--hover); background-clip: padding-box; }
 .tab.on { background: var(--fill); color: var(--fill-ink); border-bottom-color: var(--fill); }
 .space-icon :deep(path) { fill: var(--yellow); stroke: var(--yellow); }
 .ro { display: flex; align-items: center; gap: 6px; margin: 0 0 9px 10px; padding: 3px 9px; border: 1px solid var(--edge); font-size: 12.5px; font-weight: 600; }
