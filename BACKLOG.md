@@ -823,3 +823,7 @@ Remove an item when it is fixed; add new ones as they come up.
   blocks (indentation is kept).
 - Opening a CSVY file also sets header row, delimiter, both text sizes (Table
   and Gallery), the card popup's size and zoom, and row height, which are global settings and carry over to the next plain CSV file.
+- The iOS 27 Home Screen app's top-edge blur is kept off by an undocumented
+  WebKit behavior (`.ios-edge` in src/style.css, renewed by src/theme.js after
+  dialogs, page and background changes). An iOS update can bring the blur back;
+  if a step in csvmax brings it back without a reload, renew the strip there too.
