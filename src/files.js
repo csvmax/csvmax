@@ -143,8 +143,8 @@ export function setOptimize(on) {
 /**
  * Uploads [{ path, file }] (full keys), refusing what the server can't keep and asking before replacing what
  * `exists(path)` says is there. Images are optimized first while Optimize images is on (the key keeps the name the
- * optimized file has: photo.avif becomes photo.webp), and get their thumbnail on csvmax's own server. Resolves to the
- * keys written; the status line tells the rest.
+ * optimized file has: photo.avif becomes photo.webp), and get their thumbnail where the server keeps them (server.js
+ * makesThumbs). Resolves to the [{ path, file }] written, as sent; the status line tells the rest.
  */
 export async function uploadFiles(items, exists) {
   const refused = []
@@ -200,7 +200,7 @@ export async function uploadFiles(items, exists) {
       try {
         const saved = await server.uploadFile(i.path, i.file)
         if (thumbs) await server.storeThumb(i.path, i.file, saved.uploaded)
-        written.push(i.path)
+        written.push(i)
       } catch (e) {
         failed.push(`${i.path}: ${e.message}`)
       }

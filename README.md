@@ -107,11 +107,12 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   one: Highland's thumbnails module and csvmax's own server (Cloudflare)
   keep 320 px WebP thumbnails, `GET /` marks the images that have a current
   one with `"thumb": true`, and `GET <url>/<key>?thumb` sends it (a public
-  link loads its own `?thumb`). On csvmax's own server csvmax makes them in
-  the browser (the Worker never decodes images): when Upload… sends an
-  image, and, with a read-write key, the first time a card shows an image
-  that has none (two at a time), then keeps them with
-  `POST <url>/<key>?thumb&of=<uploaded>`.
+  link loads its own `?thumb`). csvmax makes them in the browser (neither
+  server decodes images): when Upload…, Server files or Add image sends an
+  image, and, with a read-write key, the first time a card or Server files
+  shows an image that has none (two at a time), then keeps them with
+  `POST <url>/<key>?thumb&of=<uploaded>` (Highland takes WebP ones only, so
+  not Safari's, which are JPEG).
   Which images have one is read from the list once per open file or base.
   An image without a thumbnail, or whose thumbnail can't be downloaded or
   read, loads whole, so a card never breaks over it. L cards always load
@@ -481,19 +482,13 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
     chip with the name for one file and a paperclip with "3 files" for several (all of
     them in the tooltip); the card popup lists each with a thumbnail. Main
     image and main content use the first file.
-  - **Upload…** (in the picker, on a Highland server) opens Highland's pick
-    page (`<server>/ui/pick/`) in a frame, to upload files or folders there
-    (with its image optimization and thumbnails) or pick there. What comes
-    back fills the cell (added to it with Allow multiple). It opens in the
+  - **Upload…** (in the picker) opens csvmax's uploader, on every server
+    (Highland, csvmax's own, a local folder from `npx csvmax`). What it
+    uploads fills the cell (added to it with Allow multiple). It opens in the
     column's **Upload folder** when one is set (typed, or picked with
     **Pick…**, folders only), else the folder of the cell's first path, else
-    the folder the column's paths are in most, and follows the column's Files
-    to pick, Allow multiple and the app's theme. The token goes to the frame
-    by `postMessage`, only to the server's origin, never in its URL; messages
-    count only from that origin and that frame. Its code is fetched with the
-    first Upload….
-    On any other server (a local folder from `npx csvmax` among them) it opens
-    csvmax's own uploader: pick the folder in the server's tree (or make one
+    the folder the column's paths are in most. Its code is fetched with the
+    first Upload…. Pick the folder in the server's tree (or make one
     with **New folder…**; it exists once a file is in it), then drop files on
     the dialog or **Choose files…**. Only the column's kind is uploaded
     (images, Markdown, or `.csvy` for a base's tables; anything else is listed
@@ -508,7 +503,14 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
     sends each file with `POST <url>/<key>` (up to 10 MB), and once
     all are there their paths fill the cell; when some fail, **Try again** or
     **Use the N uploaded**. With Store public URLs the paths are then made
-    public as picked ones are. It has no Folders only: there, the picker has
+    public as picked ones are. Where the server keeps thumbnails (whoami's
+    `thumbnails` module: csvmax's own and Highland), each image gets one, made
+    in the browser. For images and All files, **Add image…** opens the
+    **Add image** window (see Server files) on the folder picked, to set one
+    image's format, quality and size by hand; the image it uploads is the
+    cell's pick at once (with Allow multiple, once the list's other files are
+    uploaded too). It isn't offered to a read-only key or a server whose whoami
+    says it keeps text only. It has no Folders only: there, the picker has
     no Upload….
   - **Open uploader first** (off to start with): double-click, Enter, or a
     click on the field in the card or row popup opens the uploader straight
@@ -516,7 +518,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
     its buttons) fills the cell once Done is pressed. Its **Pick or type a
     path…** button goes back to the picker with its Path box; closing it
     leaves the cell as it was. With Files to pick set to Folders, the picker
-    opens as before on a server that isn't Highland.
+    opens as before.
   - **Store public URLs**: a pick or upload makes the file public on the
     server (`POST /<path>?public`, or the link it already has, a public
     folder's included) and writes its public URL (`…/p/<id>/name`) instead of
@@ -1079,9 +1081,8 @@ save a CSVY copy of it and point the table there.
   **New table…** asks for a folder (the base's to start with) and a name,
   creates a CSVY file on the server right away with one column, `Name` (the
   server refuses empty files), and adds it to the list; Save keeps it in the
-  base. Upload… in the path picker lets you upload (or, on a Highland server,
-  pick) files there, and adds only CSVY files: anything else is refused with
-  a note. Renaming a table
+  base. Upload… in the path picker lets you upload files there, and adds
+  only CSVY files: anything else is refused with a note. Renaming a table
   rewrites the base's SQL reports that name it.
 - **SQL reports** in the base's menu are saved in the base file. A query names
   the tables in brackets by their names, as the tabs show them:
@@ -1671,8 +1672,27 @@ opens the same place.
   it), sizes, file counts and dates; thumbnails for images.
 - Upload files or whole folders (buttons, or drop them anywhere), with
   **Optimize images** (csvmax's own: resized, location removed) and a
-  thumbnail made in the browser; paste an image to upload it as
-  `pasted-<time>.png`. New folder, New file (a text file, edited in place).
+  thumbnail made in the browser. New folder, New file (a text file, edited
+  in place).
+- **Add image…** (Highland's image window): drop, paste or choose one image
+  (PNG, JPEG, WebP, GIF, AVIF or BMP) and see it beside its optimized copy,
+  with both sizes and the saving. Keep its format or **Convert to WebP**, set
+  the **Quality** (10 to 100), pick a size (Original, 50%, Max 1920 px, Max
+  1280 px, or a width or height of your own, aspect ratio locked), name it
+  (a path such as `pics/a.png` puts it in a folder) and **Make public**.
+  **Optimize** re-encodes it with Squoosh's codecs (MozJPEG, WebP, OxiPNG
+  with libimagequant's palette for PNG, Lanczos resizing) in a Web Worker:
+  its orientation is applied and EXIF, GPS and other metadata dropped.
+  **Upload original** sends the file as it is. An image uploaded public (or
+  into a public folder) shows the **Uploaded** view: its public link,
+  thumbnail link and path to copy, Copy Markdown and Open; images uploaded
+  into a public folder by the other uploads show it too, one row each. One
+  image dropped or pasted on the list opens this window; several files, a
+  folder, or an SVG are uploaded as before (Optimize images applies only to
+  those). A screenshot pasted is named `pasted-<time>.png`. The codecs
+  (about 1.3 MB of WebAssembly, 0.5 MB compressed, for the build the browser
+  supports) load only when the window first opens. Not offered to a read-only key, or on a Highland space with
+  its binary module off.
 - Per row: download, public link (files and folders), rename (a path such as
   `archive/notes.md` moves it too), move (a folder picker), delete. Tick rows
   for **Move…** and **Delete…** on many at once (one bulk request, checked
@@ -1898,6 +1918,7 @@ scripts/mock-server.mjs     a local file server for trying Connect to your serve
 src/
   main.js                   entry
   update.js                 "csvmax was updated. Reload" when a lazy part of an older build fails to load
+  image-worker.js           Add image's Web Worker: Squoosh's codecs (@jsquash MozJPEG, WebP, OxiPNG, resize) and libimagequant, each .wasm fetched when first needed
   favicon.js                the browser tab's favicon: the app's own, the open file's kind or a base's tile
   Root.vue                  one file (App) or a base (BaseApp, lazy); ?open= links; local mode's #local=; the demo's welcome popup over a base; Exit demo (exitDemo)
   demo.js                   the demo's server and key (Try the demo), when its welcome popup or picker shows (and whether it was asked for), the tab's demo mark
@@ -1938,9 +1959,10 @@ src/
     CustomizeCards.vue      Customize cards (Gallery toolbar): title, fields and their order, main content, main image, cover on cards, image-only cards
     MainImage.vue           a card's main image: in the popup's sidebar or as a card's cover or an image-only card; URL or server image, placeholder
     PathPicker.vue          the Server path picker (lazy): the server's tree filtered to a kind, search, Path box (one per line with Allow multiple), Upload…, public links, Connect when not connected
-    HighlandPick.vue        Upload… on a Highland server: its pick page in a frame inside a modal, its postMessage handshake (lazy)
     StoppedDialog.vue       local mode's npx csvmax stopped: blocks the page; unsaved files to download, the command to run again, Disconnect
-    UploadDialog.vue        Upload… on any other server: folder tree, New folder, drop or choose files, numbered names, upload (lazy)
+    UploadDialog.vue        Upload… in the Server path picker: folder tree, New folder, drop or choose files, numbered names, Optimize images, Add image…, upload (lazy)
+    ImageDialog.vue         Add image (Highland's image window): one image optimized, resized, named and uploaded, Make public; from Server files and the uploader (lazy)
+    UploadedView.vue        Add image's Uploaded view: public, thumbnail and path links of images just uploaded public
     PathPreview.vue         a Server path field in the card popup (lazy): its .md file read, its image, a list with thumbnails for several, or Missing
     FieldDialog.vue         the Field settings dialog: name, types by group in a sidebar, the type's settings, Data ⇄ Formula confirmation
     ChipFields.vue          Chips settings in it: single/multi-select, Allow new values, One color, the options list (palette, rename, drag, delete, add)

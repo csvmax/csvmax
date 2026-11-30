@@ -1,17 +1,22 @@
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
-import { host, listFiles, fileTree, uploadFile, keyProblem, isImageKey, isMarkdownKey, isCsvy, makesThumbs, storeThumb } from '../server.js'
+import { ref, computed, watch, onMounted, defineAsyncComponent } from 'vue'
+import { host, listFiles, fileTree, uploadFile, keyProblem, isImageKey, isMarkdownKey, isCsvy, makesThumbs, storeThumb, serverInfo } from '../server.js'
 import { Icon } from '../icons.js'
 import { NO_FILL } from '../pickers.js'
 
-// Upload… in the Server path picker on a server that isn't Highland (any server with README's API; npx csvmax's local
-// folder among them): files from this computer, chosen or dropped, POSTed into a folder of the server, which is picked
+// Loaded, with its WebAssembly codecs, only when it opens.
+const ImageDialog = defineAsyncComponent(() => import('./ImageDialog.vue'))
+
+// Upload… in the Server path picker, on every server (Highland, csvmax's own, npx csvmax's local folder, any server
+// with README's API): files from this computer, chosen or dropped, POSTed into a folder of the server, which is picked
 // in its tree or made with New folder (a folder is there once a file is in it). A name already taken gets " 2" (and
-// so on) unless Replace is checked. Only the kind the column takes is uploaded. Same contract as HighlandPick:
-// done(files) with [{ path }] uploaded, or null when closed; with back, "Pick or type a path…" emits back.
-// Fetched with the first Upload… (PathPicker loads it lazily). With Optimize images (on unless turned off, remembered in
-// this browser), photos are made smaller here before they go (images.js optimize: at most 2560 px, recompressed, no
-// location or other metadata); the list shows both sizes.
+// so on) unless Replace is checked. Only the kind the column takes is uploaded. done(files) with [{ path }] uploaded,
+// or null when closed; with back, "Pick or type a path…" emits back. Fetched with the first Upload… (PathPicker loads
+// it lazily). With Optimize images (on unless turned off, remembered in this browser), photos are made smaller here
+// before they go (images.js optimize: at most 2560 px, recompressed, no location or other metadata); the list shows
+// both sizes. Add image… (for images and All files) opens Highland's image window (ImageDialog) on the folder picked:
+// one image, its format, quality and size set by hand. The image it uploads counts as uploaded here, and on its own
+// (without Allow multiple, or nothing else in the list) it is the pick at once.
 const OPTIMIZE_KEY = 'csvmax:optimize-images'
 const props = defineProps({
   accept: { type: String, default: 'all' },
@@ -61,6 +66,21 @@ function prepare(p) {
 }
 const busy = ref(false)
 const over = ref(false)
+
+// Add image…: for a column that takes images, with a key that can write to a server that keeps binary files (not a
+// Highland space with its binary module off, nor a read-only key, as whoami says when the server answers it).
+const imageOpen = ref(false)
+const addsImages = ref(false)
+if (props.accept === 'images' || props.accept === 'all')
+  serverInfo().then((info) => (addsImages.value = info?.modules?.binary !== false && info?.access !== 'read-only'))
+const imageFolder = computed(() => (target.value ? `${target.value}/` : ''))
+function onImageUploaded(path, blob) {
+  imageOpen.value = false
+  const item = { file: new File([blob], path.split('/').pop(), { type: blob.type }), state: 'done', key: path }
+  picked.value = props.multi ? [...picked.value.filter((p) => p.state !== 'refused'), item] : [item]
+  if (!props.multi || !ready.value.length) finish(uploaded.value.map((p) => ({ path: p.key })))
+  else refresh()
+}
 
 async function refresh() {
   listError.value = ''
@@ -161,7 +181,7 @@ async function upload() {
       p.key = at.get(p)
       const file = sent(p)
       const saved = await uploadFile(p.key, file)
-      // On csvmax's own server, its thumbnail for S and M cards, made from the file just sent.
+      // Where the server keeps thumbnails (makesThumbs), its thumbnail for S and M cards, made from the file just sent.
       if (await (thumbs ??= makesThumbs())) await storeThumb(p.key, file, saved.uploaded)
       p.state = 'done'
     } catch (e) {
@@ -255,6 +275,9 @@ onMounted(() => {
         <Icon name="upload" class="drop-icon" />
         <span>Drop {{ multi ? 'files' : 'a file' }} here, or</span>
         <button type="button" class="plain" :disabled="busy" @click="input.click()">Choose {{ multi ? 'files' : 'a file' }}…</button>
+        <button v-if="addsImages" type="button" class="plain" :disabled="busy" title="One image: its format, quality and size set here before it’s uploaded" @click="imageOpen = true">
+          <Icon name="file-image" /> Add image…
+        </button>
         <input ref="input" type="file" hidden :multiple="multi" :accept="kind.input" @change="chose" />
       </div>
 
@@ -279,13 +302,14 @@ onMounted(() => {
         <span>Replace files with the same name <span class="muted-inline">(else the new one is numbered: photo 2.jpg)</span></span>
       </label>
       <div class="actions">
-        <button v-if="uploaded.length && ready.length && !busy" type="button" @click="finish(uploaded.map((p) => ({ path: p.key })))">Use the {{ uploaded.length }} uploaded</button>
+        <button v-if="uploaded.length && !busy" type="button" @click="finish(uploaded.map((p) => ({ path: p.key })))">Use the {{ uploaded.length }} uploaded</button>
         <button type="button" @click="dialog.close()">Cancel</button>
         <button type="submit" class="primary" :disabled="busy || !ready.length">
           {{ busy ? 'Uploading…' : picked.some((p) => p.state === 'error') ? 'Try again' : ready.length > 1 ? `Upload ${ready.length} files` : 'Upload' }}
         </button>
       </div>
     </form>
+    <ImageDialog v-if="imageOpen" :folder="imageFolder" :exists="(path) => taken.has(path)" @close="imageOpen = false" @uploaded="onImageUploaded" />
   </dialog>
 </template>
 
@@ -353,6 +377,7 @@ input:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
 }
 .drop.over { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 8%, transparent); color: var(--ink); }
 .drop-icon { font-size: 18px; }
+.drop .plain { display: inline-flex; align-items: center; gap: 6px; }
 .picked { display: flex; flex-direction: column; max-height: 160px; margin-right: 6px; overflow: auto; border: 1px solid var(--line); font-size: 13px; }
 .picked li { display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 2px 4px 2px 10px; }
 .picked li + li { border-top: 1px solid var(--line); }

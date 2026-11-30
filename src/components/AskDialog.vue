@@ -1,15 +1,24 @@
+<script>
+const mounted = []
+</script>
+
 <script setup>
-import { ref, watch, nextTick } from 'vue'
+import { ref, watch, nextTick, onBeforeUnmount } from 'vue'
 import { question } from '../files.js'
 
 // Server files' questions (files.js ask), Highland's AskDialog: a title, a message, an optional list (files that clash)
-// and text input, and its buttons. Escape or Cancel answers null.
+// and text input, and its buttons. Escape or Cancel answers null. Server files has one and so does Add image
+// (ImageDialog, also opened from the uploader): only the one mounted last shows the question, so it is asked once.
 const dialog = ref(null)
 const field = ref(null)
 const value = ref('')
+const me = {}
+mounted.push(me)
+onBeforeUnmount(() => mounted.splice(mounted.indexOf(me), 1))
 
 watch(question, async (q) => {
   if (!q) return dialog.value?.open && dialog.value.close()
+  if (mounted.at(-1) !== me) return
   value.value = q.input ?? ''
   await nextTick()
   if (!dialog.value.open) dialog.value.showModal()

@@ -440,12 +440,6 @@ export function serverInfo(conn = connection.value) {
   return infos.get(id)
 }
 
-/** Whether the server is Highland: it answers whoami, and isn't csvmax's own (server/api.js says server: "csvmax"). */
-export const isHighland = async (conn) => {
-  const info = await serverInfo(conn)
-  return !!info && info.server !== 'csvmax'
-}
-
 // --- csvmax's own server (server/api.js) ------------------------------------------------------------------------------
 // The page csvmax's Cloudflare Worker serves is told where its file server is (<meta name="csvmax-server">), so the
 // Connect form has it filled in and asks only for a key. Its admin key (whoami admin) manages the others (KeysDialog).
@@ -658,18 +652,19 @@ export async function thumbUrl(value) {
   if (thumbs?.url !== url) thumbs = { url, files: fileList().then((files) => new Map(files.map((f) => [f.key, f])), () => new Map()) }
   const file = (await thumbs.files).get(value)
   if (file?.thumb === true) return download(value, '?thumb').catch(() => null)
-  // csvmax's own server keeps the thumbnails csvmax makes: one without is made now, from the image, and kept there.
+  // A server that keeps the thumbnails csvmax makes (makesThumbs): one without is made now, from the image, and kept there.
   if (file && RASTER.test(value) && (await makesThumbs())) return backfillThumb(file)
   return null
 }
 
-// --- Thumbnails on csvmax's own server ---------------------------------------------------------------------------------
-// It keeps a thumbnail per image (POST /<key>?thumb&of=<uploaded>), but never decodes images: csvmax makes them here, as
-// it uploads one, and for an image that has none the first time a card shows it (with a read-write key).
-/** Whether this connection takes thumbnails from csvmax. */
+// --- Thumbnails csvmax makes: on its own server and on Highland ------------------------------------------------------
+// Both keep a thumbnail per image (POST /<key>?thumb; csvmax's own checks ?of=<uploaded>, Highland takes WebP only and
+// ignores ?of), but never decode images: csvmax makes them here, as it uploads one, and for an image that has none the
+// first time a card or Server files shows it (with a read-write key), as Highland's own file manager does.
+/** Whether this connection takes thumbnails from csvmax: whoami's thumbnails module on, and a read-write key. */
 export async function makesThumbs(conn = connection.value) {
   const info = conn && !demo.value ? await serverInfo(conn) : null
-  return info?.server === 'csvmax' && info.access === 'read-write' && info.modules?.thumbnails === true
+  return info?.access === 'read-write' && info.modules?.thumbnails === true
 }
 /** Make key's thumbnail from image (a Blob of its version uploaded at uploaded) and keep it on the server; the thumbnail, or null. */
 export async function storeThumb(key, image, uploaded) {

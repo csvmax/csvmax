@@ -42,13 +42,16 @@ Any server with this API works; the URL is yours, csvmax never has one built in.
   **Server files**: it shows for a server whose whoami answers without it,
   outside the demo) turns on demo mode for
   the `demo` space, lets `?open=` links check that their key is read-only, and
-  makes **Upload…** in the Server path picker frame `<url>/ui/pick/` (without it, csvmax's own uploader;
-  also when whoami says `"server": "csvmax"`, as this repository's own server does); `GET`, `POST` and `DELETE
+  tells the uploaders whether to offer **Add image…** (not with `"modules": {"binary": false}` or a read-only key)
+  and to make thumbnails (with `"modules": {"thumbnails": true}` and a read-write key); `GET`, `POST` and `DELETE
   <url>/<key>?public` read, turn on and turn off a file's or a folder's (`<folder>/?public`) public link (`{"path",
   "public", "url", "via"?}`, `via` naming the public folder a file is public through) for **Store public URLs** and
   Server files; `GET /` then marks files `"public": true` (and `"via"`) and adds `"publicFolders"` and
   `"publicSubfolders"` (`[{"key", "via"}]`), as Highland lists them; `"thumb": true` on an image in `GET /` and
-  `GET <url>/<key>?thumb` (its thumbnail, or a 404) give S and M gallery cards **Thumbnails**.
+  `GET <url>/<key>?thumb` (its thumbnail, or a 404) give S and M gallery cards **Thumbnails**; with whoami's
+  `thumbnails` module on, csvmax makes a 320 px thumbnail (WebP; JPEG in Safari) of each image it uploads, and of one
+  listed without, and stores it with `POST <url>/<key>?thumb&of=<uploaded>` (`of`: the image's `uploaded`, so a
+  thumbnail of a version replaced meanwhile is refused; Highland ignores it and takes WebP only).
   `GET <url>/?bases` (Highland's csvmax module) answers every `*.base.yaml`
   file at once, `{"bases": [{"key", "size", "uploaded", "name", "icon",
   "iconColor", "background", "welcome", "tables"}]}` with `size` and

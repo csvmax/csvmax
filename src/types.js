@@ -204,7 +204,7 @@ function optionList(list) {
  *             read as they are; CsvTable gives such a column its options (chips.js legacyOptions) when it opens
  *   serverpath  { type, pick: 'all' | 'images' | 'markdown' | 'folders', multi, public, uploadFolder, uploadFirst }: a path from the server
  *             root; multi: several, one per line; public: picks are made public and cells keep their public URLs;
- *             uploadFolder: where Highland's uploader opens ('' for the cell's or the column's folder); uploadFirst:
+ *             uploadFolder: where the uploader (UploadDialog) opens ('' for the cell's or the column's folder); uploadFirst:
  *             editing a cell opens the uploader instead of the picker
  *   formula   { type, formula, format (a value type, or null for results as they are), after (the column
  *             left of it, null when first) }

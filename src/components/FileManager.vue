@@ -15,6 +15,8 @@ import ServerConnect from './ServerConnect.vue'
 
 const PathPicker = defineAsyncComponent(() => import('./PathPicker.vue'))
 const HistoryDialog = defineAsyncComponent(() => import('./HistoryDialog.vue'))
+// Loaded, with its WebAssembly codecs, only when it opens.
+const ImageDialog = defineAsyncComponent(() => import('./ImageDialog.vue'))
 
 // Server files: Highland's file manager (its ui/src/App.vue) in csvmax, over the server it is connected to, only a
 // remote one (server.js remoteFiles). page: the whole page at /app/server-files (Root), with a header and the
@@ -30,6 +32,8 @@ const remote = ref(null) // null while asked
 const writable = computed(() => info.value?.access === 'read-write')
 const links = computed(() => writable.value && info.value?.modules?.public === true)
 const keepsHistory = computed(() => info.value?.modules?.history === true)
+// Add image…: a read-write key on a server that keeps binary files (not a Highland space with its binary module off).
+const addsImages = computed(() => writable.value && info.value?.modules?.binary === true)
 
 // --- Where we are: a folder ('' or ending in '/') or a file, in the page's URL (page) ---
 const split = (path) => (path === '' || path.endsWith('/') ? { folder: path, file: null } : { folder: parentOf(path), file: path })
@@ -262,14 +266,43 @@ function onSaved(result) {
   reload()
 }
 
-// --- Uploads: files and whole folders, by picker, drag and drop or paste ---
+// --- Uploads: files and whole folders, by picker, drag and drop or paste; one image through Add image ---
 const filePicker = ref(null)
 const folderPicker = ref(null)
+/** Uploads [{ path, file }] (paths relative to base); images that land in a public folder open the Uploaded view. */
 async function upload(items, base = route.value.folder) {
   if (!writable.value || !items.length) return
   const written = await uploadFiles(items.map((i) => ({ ...i, path: base + i.path })), (path) => byPath.value.has(path))
-  if (written.length) await reload()
+  if (!written.length) return
+  await reload()
+  const publicImages = written.filter((i) => isImagePath(i.path) && publicThrough(parentOf(i.path)))
+  if (publicImages.length && links.value && addsImages.value) showUploaded(publicImages)
 }
+/** Opens Add image's Uploaded view with the public links of images uploaded into a public folder. */
+async function showUploaded(images) {
+  try {
+    const found = await Promise.all(images.map((i) => server.publicLink(i.path)))
+    const items = images.map((i, k) => ({ ...found[k], path: i.path, blob: i.file })).filter((i) => i.public)
+    items.sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }))
+    if (!items.length) return
+    imageFile.value = null
+    uploadedImages.value = items
+    imageOpen.value = true
+  } catch (e) {
+    notify(`Uploaded, but their public links couldn’t be read: ${e.message}`, 'error')
+  }
+}
+// Add image (ImageDialog): Add image…, or one image dropped or pasted, which it optimizes with its own codecs; Optimize
+// images is for the other uploads.
+const imageFile = ref(null)
+const imageOpen = ref(false)
+const uploadedImages = ref(null) // opens it in its Uploaded view
+function openImage(file = null) {
+  imageFile.value = file
+  uploadedImages.value = null
+  imageOpen.value = true
+}
+const optimizable = (file) => /^image\/(png|jpeg|webp|gif|avif|bmp)$/.test(file.type)
 function onPicked(e, folder) {
   const items = [...e.target.files].map((file) => ({ path: folder ? file.webkitRelativePath : file.name, file }))
   e.target.value = ''
@@ -278,7 +311,7 @@ function onPicked(e, folder) {
 const dragging = ref(0)
 const canDrop = computed(() => writable.value && !route.value.file)
 function onDragEnter(e) {
-  if (canDrop.value && e.dataTransfer?.types.includes('Files')) dragging.value++
+  if (canDrop.value && !imageOpen.value && e.dataTransfer?.types.includes('Files')) dragging.value++
 }
 function onDragLeave() {
   if (dragging.value) dragging.value--
@@ -289,18 +322,22 @@ async function onDrop(e) {
   // Entries are taken before anything is awaited: the drop's data goes away after this event.
   const dropped = [...e.dataTransfer.items].map((i) => i.webkitGetAsEntry?.()).filter(Boolean)
   const plain = [...e.dataTransfer.files]
+  // One image (not a folder) opens Add image; without entries the files are all there is.
+  if (plain.length === 1 && dropped.every((d) => d.isFile) && optimizable(plain[0]) && addsImages.value) return openImage(plain[0])
   const items = dropped.length ? (await Promise.all(dropped.map((d) => entryFiles(d)))).flat() : plain.map((file) => ({ path: file.name, file }))
   upload(items)
 }
-// A pasted image (a screenshot) or files are uploaded into the folder shown: a screenshot as pasted-<time>.png.
+// Pasted files are uploaded into the folder shown; one image (a screenshot: pasted-<time>.png) opens Add image.
 function onPaste(e) {
-  if (!writable.value || route.value.file || !remote.value || e.target.closest?.('input, textarea, dialog')) return
+  if (!writable.value || route.value.file || !remote.value || imageOpen.value || e.target.closest?.('input, textarea, dialog')) return
   if (!props.page && !root.value?.contains(e.target)) return
-  const pasted = [...(e.clipboardData?.files ?? [])]
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')
+  const named = (file) => (file.name && file.name !== 'image.png' ? file : new File([file], `pasted-${stamp}.${file.type.split('/')[1] || 'png'}`, { type: file.type }))
+  const pasted = [...(e.clipboardData?.files ?? [])].map(named)
   if (!pasted.length) return
   e.preventDefault()
-  const stamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')
-  upload(pasted.map((file) => ({ path: file.name && file.name !== 'image.png' ? file.name : `pasted-${stamp}.${file.type.split('/')[1] || 'png'}`, file })))
+  if (pasted.length === 1 && optimizable(pasted[0]) && addsImages.value) return openImage(pasted[0])
+  upload(pasted.map((file) => ({ path: file.name, file })))
 }
 
 async function download(entry) {
@@ -421,6 +458,7 @@ function disconnect() {
             <span class="div" />
             <button @click="filePicker.click()"><Icon name="upload" /> Upload files</button>
             <button @click="folderPicker.click()"><Icon name="upload" /> Upload folder</button>
+            <button v-if="addsImages" class="primary" title="Optimize an image (format, quality, size) and upload it here" @click="openImage()"><Icon name="file-image" /> Add image…</button>
           </template>
           <button class="icon-only" title="Reload the list" aria-label="Reload" @click="reload"><Icon name="refresh" /></button>
         </template>
@@ -520,7 +558,7 @@ function disconnect() {
           <label class="optimize" title="At most 2560 px, recompressed, location and other metadata removed">
             <input type="checkbox" :checked="optimizeOn" @change="setOptimize($event.target.checked)" /> Optimize images
           </label>
-          <span class="hint">Drop files or folders anywhere to upload; paste an image to upload it</span>
+          <span class="hint">Drop files or folders anywhere to upload{{ addsImages ? '; drop or paste one image to optimize it' : '' }}</span>
         </template>
         <ServerConnect v-if="page" @disconnect="disconnect" />
       </footer>
@@ -536,6 +574,17 @@ function disconnect() {
       :moving="describe(moving)"
       :blocked="moving.filter((e) => e.folder).map((e) => e.path.slice(0, -1))"
       @done="pickedFolder"
+    />
+    <ImageDialog
+      v-if="imageOpen"
+      :file="imageFile"
+      :folder="route.folder"
+      :exists="(path) => byPath.has(path)"
+      :via="publicThrough(route.folder)"
+      :uploaded="uploadedImages"
+      :links="links"
+      @close="imageOpen = false"
+      @uploaded="reload"
     />
     <HistoryDialog v-if="historyOf" :name="historyOf" @restored="onRestored" @close="historyOf = ''" />
     <AskDialog />
@@ -564,6 +613,8 @@ header { display: flex; align-items: flex-end; gap: 4px; padding: 16px 20px 0; b
 button { font: inherit; color: var(--ink); }
 .bar button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: none; background: transparent; white-space: nowrap; }
 .bar button:hover { background: var(--hover); }
+.bar button.primary { margin-left: 6px; padding: 5px 14px; font-weight: 600; background: var(--fill); color: var(--fill-ink); }
+.bar button.primary:hover { background: var(--red); color: #fff; }
 .bar button.danger:hover { color: var(--red); }
 .bar .icon-only { padding: 5px 8px; font-size: 15px; }
 .bar .copy-path { padding: 3px 8px; color: var(--muted-2); font-size: 12px; }

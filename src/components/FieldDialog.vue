@@ -145,7 +145,7 @@ const pathPick = ref(pathStart.pick)
 // Several paths per cell, one per line; and public URLs instead of paths.
 const pathMulti = ref(pathStart.multi)
 const pathPublic = ref(pathStart.public)
-// Where Highland's uploader opens for this column ('' for the cell's or the column's folder), and whether editing a
+// Where the uploader (UploadDialog) opens for this column ('' for the cell's or the column's folder), and whether editing a
 // cell opens it instead of the picker.
 const uploadFolder = ref(pathStart.uploadFolder)
 const uploadFirst = ref(pathStart.uploadFirst)

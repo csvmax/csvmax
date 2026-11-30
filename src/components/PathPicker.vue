@@ -1,20 +1,19 @@
 <script setup>
 import { ref, computed, onMounted, nextTick, defineAsyncComponent } from 'vue'
-import { connection, host, connect, listFiles, fileTree, pathKey, pathValues, isUrlValue, isImageKey, isMarkdownKey, isTable, isCsvy, isHighland, publicUrl, demo, DEMO_OFF } from '../server.js'
+import { connection, host, connect, listFiles, fileTree, pathKey, pathValues, isUrlValue, isImageKey, isMarkdownKey, isTable, isCsvy, publicUrl, demo, DEMO_OFF } from '../server.js'
 import { Icon } from '../icons.js'
 import { NO_FILL } from '../pickers.js'
 import CopyCommand from './CopyCommand.vue'
 
-// Highland's pick page in a frame, or on any other server csvmax's own uploader: only fetched with the first Upload….
-const HighlandPick = defineAsyncComponent(() => import('./HighlandPick.vue'))
+// csvmax's uploader: only fetched with the first Upload….
 const UploadDialog = defineAsyncComponent(() => import('./UploadDialog.vue'))
 
 // The Server path picker: a cell's path from the server root, picked from the server's files as the Open file
 // dialog shows them (a tree, a search that opens folders with matches), only the kind the column takes (types.js
 // PATH_PICKS), or typed in the Path box. With multi ("Allow multiple") a click checks a file or unchecks it, and the
-// Paths box holds one per line. On a Highland server, Upload… opens its pick page (HighlandPick) to upload or pick
-// there; on any other (npx csvmax's local folder among them), csvmax's own uploader (UploadDialog), which has no
-// Folders only. What comes back fills the cell (added to the checked ones with multi). With makePublic ("Store public
+// Paths box holds one per line. Upload… opens csvmax's uploader (UploadDialog) on every server (Highland and npx
+// csvmax's local folder among them), with Add image… for images; it uploads files only, so Folders only has none.
+// What comes back fills the cell (added to the checked ones with multi). With makePublic ("Store public
 // URLs") every path is made public (server.js publicUrl) and its URL written instead; if one can't be, nothing
 // is. Not connected, it says how to connect a folder (npx csvmax, which opens its own tab: the table goes into the
 // folder first) and connects a remote server right here; the Path box works either way. Opened with server.js
@@ -38,8 +37,8 @@ const props = defineProps({
 })
 const emit = defineEmits(['done'])
 
-// tables: CSVY files, for a base's tables (BaseDetails); the others are a Server path column's picks, which
-// Highland's pick page takes as its accept too (tables isn't one: Upload… sends all and checks what comes back).
+// tables: CSVY files, for a base's tables (BaseDetails); the others are a Server path column's picks (types.js
+// PATH_PICKS), which the uploader takes as its accept too.
 const TITLES = { all: 'Pick a file', images: 'Pick an image', markdown: 'Pick a Markdown file', folders: 'Pick a folder', tables: 'Pick a CSVY file' }
 const MULTI_TITLES = { all: 'Pick files', images: 'Pick images', markdown: 'Pick Markdown files', folders: 'Pick folders', tables: 'Pick CSVY files' }
 const NONE = { all: 'No files', images: 'No images', markdown: 'No Markdown files', folders: 'No folders', tables: 'No CSVY files' }
@@ -61,10 +60,8 @@ const parts = current.split('/')
 const expanded = ref(new Set(parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/'))))
 const folders = props.pick === 'folders'
 
-// Highland's pick page when the server is Highland (it answers GET /?whoami, and isn't csvmax's own), else csvmax's uploader, which only
-// uploads files: none for Folders only.
-const highland = ref(false)
-const canUpload = computed(() => highland.value || !folders)
+// csvmax's uploader only uploads files: none for Folders only.
+const canUpload = !folders
 const uploading = ref(false)
 // Making the picks public.
 const busy = ref(false)
@@ -72,7 +69,6 @@ const busy = ref(false)
 async function refresh() {
   error.value = ''
   files.value = null
-  isHighland().then((yes) => (highland.value = yes))
   try {
     files.value = await listFiles()
   } catch (e) {
@@ -183,21 +179,9 @@ const uploadFolder = computed(() => {
   return first ? first.split('/').slice(0, -1).join('/') : props.folder
 })
 /**
- * What Highland's pick page sent back: its paths (from the root, without the leading /), or with makePublic its
- * public URLs; null when it was closed or canceled, which ends the edit too when the uploader opened first.
+ * What csvmax's uploader uploaded: their paths, made public by finish with makePublic; null when it was closed, which
+ * ends the edit too when the uploader opened first.
  */
-function onPicked(picked) {
-  uploading.value = false
-  if (!picked?.length) return dialog.value.open || done(null)
-  if (props.makePublic) {
-    const bare = picked.find((f) => typeof f.publicUrl !== 'string')
-    if (bare) return void ((pickError.value = `Nothing written: the server sent no public link for ${pathKey(bare.path)}.`), showPicker())
-  }
-  const values = picked.map((f) => (props.makePublic ? f.publicUrl : pathKey(f.path)))
-  finish(props.multi ? [...pathValues(path.value), ...values] : values.slice(0, 1))
-}
-
-/** What csvmax's uploader uploaded: their paths, made public by finish with makePublic; null when it was closed. */
 function onUploaded(files) {
   uploading.value = false
   if (!files?.length) return dialog.value.open || done(null)
@@ -211,10 +195,10 @@ function backToPicker() {
   showPicker()
 }
 
-onMounted(async () => {
+onMounted(() => {
   if (connection.value) refresh()
-  // Open uploader first: the uploader alone, when there is one (Folders only has none off Highland); else the picker.
-  if (props.uploadFirst && connection.value && !demo.value && ((highland.value = await isHighland()) || !folders)) uploading.value = true
+  // Open uploader first: the uploader alone, when there is one (Folders only has none); else the picker.
+  if (props.uploadFirst && connection.value && !demo.value && canUpload) uploading.value = true
   else showPicker()
 })
 </script>
@@ -229,7 +213,7 @@ onMounted(async () => {
           type="button"
           class="upload"
           :disabled="busy || demo"
-          :title="demo ? DEMO_OFF : highland ? `Upload files to ${host}, or pick them there, in its own file picker` : `Upload files from this computer to ${host}`"
+          :title="demo ? DEMO_OFF : `Upload files from this computer to ${host}`"
           @click="uploading = true"
         >
           Upload…
@@ -332,22 +316,12 @@ onMounted(async () => {
   </dialog>
   <!-- Beside the picker, not in it: with Open uploader first it shows while the picker is closed. -->
   <UploadDialog
-    v-if="uploading && !highland"
+    v-if="uploading"
     :accept="pick"
     :multi="multi"
     :folder="uploadFolder"
     :back="!shown"
     @done="onUploaded"
-    @back="backToPicker"
-  />
-  <HighlandPick
-    v-else-if="uploading"
-    :accept="pick === 'tables' ? 'all' : pick"
-    :multi="multi"
-    :make-public="makePublic"
-    :folder="uploadFolder"
-    :back="!shown"
-    @done="onPicked"
     @back="backToPicker"
   />
 </template>

@@ -7,4 +7,9 @@ export default defineConfig({
   base: '/app/',
   plugins: [vue()],
   build: { target: 'es2020', outDir: 'dist/app', emptyOutDir: true },
+  // Add image's codecs (src/image-worker.js): the worker splits them into chunks, each loaded when it's first needed, so
+  // it is a module worker. Their Emscripten and wasm-bindgen glue finds its .wasm next to itself (new URL(…,
+  // import.meta.url), emitted into assets/); pre-bundling for the dev server would move it.
+  worker: { format: 'es' },
+  optimizeDeps: { exclude: ['@jsquash/jpeg', '@jsquash/oxipng', '@jsquash/webp', '@jsquash/resize', 'libimagequant-wasm'] },
 })

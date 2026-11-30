@@ -4,7 +4,7 @@ import { thumbUrl, imageUrl } from '../server.js'
 import { Icon } from '../icons.js'
 
 // A small picture of an image in Server files' list (Highland's Thumb), fetched once its row scrolls near: its stored
-// thumbnail (server.js thumbUrl, which on csvmax's own server makes a missing one with a read-write key), else the image.
+// thumbnail (server.js thumbUrl, which makes a missing one where the server keeps them with a read-write key), else the image.
 const props = defineProps({ path: String, uploaded: String })
 
 const el = ref(null)

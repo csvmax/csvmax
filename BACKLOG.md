@@ -203,14 +203,26 @@ Remove an item when it is fixed; add new ones as they come up.
 ## Server files (the file manager)
 
 - Brought over from Highland's `/ui/`, but not tried against a live Highland
-  server: only `wrangler dev` (the Worker, local R2) and the mock. Highland's
-  REST shapes and CORS (every method, any header) look right for it on paper.
-- Left out from Highland's file manager: its Add image dialog (Squoosh codecs,
-  resize and quality per image; csvmax's Optimize images is the browser's
-  encoder), the Uploaded view, its own keys page, sign-in and space switcher
-  (csvmax has Connect and Manage keys…), the Markdown zoom, and the history
-  diff against the current file (csvmax's History dialog previews a version
-  instead). Images open in the file view, not Highland's image dialog.
+  server: only `wrangler dev` (the Worker, local R2), the mock, and Highland
+  itself in `wrangler dev` (local R2) for Add image, uploads, the uploader,
+  thumbnails and public links. Highland's REST shapes and CORS (every method,
+  any header) look right for the rest on paper.
+- Left out from Highland's file manager: its own keys page, sign-in and space
+  switcher (csvmax has Connect and Manage keys…), the Markdown zoom, and the
+  history diff against the current file (csvmax's History dialog previews a
+  version instead). Images open in the file view, not Highland's image dialog.
+- Add image (Highland's image window): tried in headless Chromium only, not
+  Safari or Firefox (it needs module workers and OffscreenCanvas in a worker:
+  Safari 16.4+). It loads and warms every codec when it opens (about 0.5 MB
+  compressed), also to send the original. One image at a time. It differs from
+  Highland's in one way: an image is shown only once its size is read (Highland
+  shows it at once, and an Optimize pressed in that moment encodes it at 0 × 0,
+  a 1 × 1 image; worth fixing there too). The server's 10 MB limit applies (on
+  Highland too, whose own is 100 MB): over it, Upload stays off until it is
+  optimized smaller.
+- Optimize images (the checkbox) and Add image both make images smaller, with
+  different encoders: one image dropped or pasted opens Add image; several
+  files, a folder, an SVG, or Upload files go through Optimize images.
 - Writes from Server files are REST writes to the server (`source: rest`),
   not Highland's `ui` (its file manager sends `X-Highland-Source: ui`, which
   csvmax doesn't send and its own server doesn't read): a save there and a
@@ -221,8 +233,10 @@ Remove an item when it is fixed; add new ones as they come up.
   with a pointer to csvmax's own New file… and New base….
 - The desktop window opens at the root each time; it doesn't keep the folder
   it showed.
-- Paste uploads files and images from the clipboard (an image as
-  `pasted-<time>.png`), not text.
+- Paste uploads files from the clipboard, not text; one image (a screenshot
+  as `pasted-<time>.png`) opens Add image instead.
+- Only the most recently mounted AskDialog shows a question (Server files has
+  one, and so does Add image, which also opens over the uploader).
 
 ## Local mode (npx csvmax)
 
@@ -363,21 +377,20 @@ Remove an item when it is fixed; add new ones as they come up.
   another server or a dead link only shows as "Can't show it" or "Missing"
   once it fails to load. ⌘Z after converting a column puts the paths back but
   leaves the links on in Highland (by design; turn them off there).
-- On a Highland server (it answers `GET /?whoami`), Upload… frames
-  `<server>/ui/pick/`, which only allows the production
-  origins (Highland's list: https://csv-max.web.app and https://csvmax.com) and
-  `http://localhost:5173`: a dev server on another port, or a preview
-  channel, gets a frame the browser refuses (the modal says the page didn't
-  answer after 20 seconds). A click on Upload… before `?whoami` has answered
-  opens csvmax's own uploader instead, even on Highland.
-- csvmax's own uploader (any other server) takes files, not folders (a folder
-  dropped is listed as refused) and uploads them one at a time. Optimize images
-  uses the browser's own encoder (a canvas), not Highland's codecs: no PNG
-  palette quantization, and quality 85% for every photo. A PNG keeps only its
-  pixels and the chunks not listed as metadata (eXIf, tEXt, iTXt, zTXt, tIME);
-  other formats keep nothing but pixels. Thumbnails are made only on csvmax's
-  own server (Highland's are made by its pick page). It checks names against the list it read when it
+- csvmax's uploader (every server, Highland's pick page no longer used) takes
+  files, not folders (a folder dropped is listed as refused) and uploads them
+  one at a time. Optimize images uses the browser's own encoder (a canvas), not
+  Highland's codecs: no PNG palette quantization, and quality 85% for every
+  photo; **Add image…** there has the codecs, for one image. A PNG keeps only
+  its pixels and the chunks not listed as metadata (eXIf, tEXt, iTXt, zTXt,
+  tIME); other formats keep nothing but pixels. Thumbnails are made where
+  whoami's `thumbnails` module is on (csvmax's own server and Highland); in
+  Safari, which writes them as JPEG, Highland (WebP only) refuses them and its
+  list loads the image. It checks names against the list it read when it
   opened: a file someone else adds meanwhile under the same name is replaced.
+  An image dropped or pasted on it isn't routed to Add image (only its
+  button opens it), and Add image there names its own file (asking before
+  replacing one) rather than numbering it as the list does.
 - Customize cards keeps the order of the fields that are shown; hidden ones go
   back to table order, and a column added later isn't on cards until checked.
 - An edit in the popup doesn't re-run filters (as in the table): a card that
@@ -541,8 +554,6 @@ Remove an item when it is fixed; add new ones as they come up.
   and dialogs keep the app's colors.
 - New table… writes its file as soon as Create table is pressed: canceling Edit
   details afterwards leaves the file on the server, outside the base.
-- Upload… for a base's tables shows every file in Highland's pick page (it has
-  no CSVY filter); a pick that isn't a CSVY file is refused afterwards.
 
 ## Full screen
 
