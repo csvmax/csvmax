@@ -37,3 +37,25 @@ const syncThemeColor = () => {
 }
 new MutationObserver(syncThemeColor).observe(root, { attributes: true, attributeFilter: ['data-theme', 'style'] })
 syncThemeColor()
+
+// In the installed app (iOS 27), .ios-edge (index.html, style.css) keeps the system's blur off the top edge. iOS reads
+// it at load and doesn't always read it again: after a modal dialog (above every z-index) covered the edge, or the
+// page under it changed, opening another base brought the blur back until a reload. So then the strip is put back
+// as a new element, which iOS reads again: after a dialog closes, the page (#app's content) changes, or the theme or
+// background does.
+if (matchMedia('(display-mode: standalone)').matches) {
+  let queued = false
+  const renewEdge = () => {
+    if (queued) return
+    queued = true
+    requestAnimationFrame(() => {
+      queued = false
+      const edge = document.querySelector('.ios-edge')
+      edge?.replaceWith(edge.cloneNode())
+    })
+  }
+  document.addEventListener('close', renewEdge, true)
+  new MutationObserver(renewEdge).observe(root, { attributes: true, attributeFilter: ['data-theme', 'style'] })
+  const app = document.getElementById('app')
+  if (app) new MutationObserver(renewEdge).observe(app, { childList: true })
+}
