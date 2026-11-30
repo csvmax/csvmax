@@ -4,7 +4,7 @@ import * as server from '../server.js'
 import { theme, toggleTheme } from '../theme.js'
 import { Icon } from '../icons.js'
 import {
-  ask, notify, status, formatSize, formatDate, isImagePath, opensInCsvmax, fileIcon, baseName, parentOf, pathProblem,
+  ask, notify, status, formatSize, formatDate, isImagePath, isTextPath, opensInCsvmax, fileIcon, baseName, parentOf, pathProblem,
   useListing, searchWords, uploadFiles, entryFiles, optimizeOn, setOptimize,
 } from '../files.js'
 import AskDialog from './AskDialog.vue'
@@ -12,6 +12,8 @@ import FileView from './FileView.vue'
 import FileThumb from './FileThumb.vue'
 import PublicLink from './PublicLink.vue'
 import ServerConnect from './ServerConnect.vue'
+import Notepads from './Notepads.vue'
+import { createDesk } from '../windows.js'
 
 const PathPicker = defineAsyncComponent(() => import('./PathPicker.vue'))
 const HistoryDialog = defineAsyncComponent(() => import('./HistoryDialog.vue'))
@@ -21,10 +23,12 @@ const ImageDialog = defineAsyncComponent(() => import('./ImageDialog.vue'))
 // Server files: Highland's file manager (its ui/src/App.vue) in csvmax, over the server it is connected to, only a
 // remote one (server.js remoteFiles). page: the whole page at /app/server-files (Root), with a header and the
 // folder or file in the URL; else a base's desktop window (BaseApp), where it keeps its place itself. A CSV or CSVY
-// file or a base opens in csvmax (open, with its key: the page goes there, a window's base decides); anything else
-// opens here (FileView).
+// file or a base opens in csvmax (open, with its key: the page goes there, a window's base decides; a plain base file
+// asks first, as it can be edited as text instead); anything else opens here (FileView). A text file's notepad icon
+// opens it in a notepad window (Notepads): on the page, windows over the file list; in a base, the desktop's
+// (notepad, with whether the key can write).
 const props = defineProps({ page: Boolean })
-const emit = defineEmits(['open'])
+const emit = defineEmits(['open', 'notepad'])
 
 const root = ref(null)
 const info = ref(null) // GET /?whoami
@@ -60,7 +64,7 @@ function onPopState() {
   }
   route.value = next
 }
-const onBeforeUnload = (e) => fileView.value?.dirty && e.preventDefault()
+const onBeforeUnload = (e) => (fileView.value?.dirty || notepads.value?.dirty()) && e.preventDefault()
 
 // --- The files, and the folders made here that have nothing in them yet (a folder exists while it holds files) ---
 const made = reactive(new Set())
@@ -95,7 +99,7 @@ const clearSearch = () => (query.value = '')
 // "/" focuses the box, unless typing somewhere or a dialog is open; Escape in it brings the folder back.
 function onKeydown(e) {
   if (route.value.file || !remote.value || document.querySelector('dialog[open]')) return
-  if (!props.page && !root.value?.contains(e.target)) return
+  if ((!props.page && !root.value?.contains(e.target)) || notes?.el.value?.contains(e.target)) return
   const typing = e.target.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"]')
   if (e.key === '/' && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) {
     e.preventDefault()
@@ -130,11 +134,39 @@ const isNewFile = computed(() => !!route.value.file && route.value.file === newF
 const fileReady = computed(() => !!openInfo.value || isNewFile.value)
 const fileMissing = computed(() => route.value.file && loaded.value && !listError.value && !fileReady.value)
 
-/** A row clicked: a folder opens, a table or a base opens in csvmax, anything else here. */
-function openEntry(e) {
+const plainBase = (path) => /\.base\.yaml$/i.test(path)
+/** A row clicked: a folder opens, a table or a base opens in csvmax (a plain base file asks), anything else here. */
+async function openEntry(e) {
+  if (!e.folder && plainBase(e.path)) {
+    const a = await ask({
+      title: `Open ${e.name}`,
+      message: 'Open it as a base in csvmax, or edit its YAML in a notepad window.',
+      buttons: [
+        { id: 'text', label: 'Edit as text' },
+        { id: 'base', label: 'Open base', primary: true },
+      ],
+    })
+    if (a?.button === 'text') openNotepad(e.path)
+    else if (a?.button === 'base') emit('open', e.path)
+    return
+  }
   if (!e.folder && opensInCsvmax(e.path)) return emit('open', e.path)
   go(e.path)
 }
+
+// --- Notepads: on the page a desk of its own, a layer over the list; in a base, BaseApp's desktop (emit) ---
+const notes = props.page ? createDesk() : null
+const notepads = ref(null)
+function openNotepad(path) {
+  if (!props.page) return emit('notepad', path, writable.value)
+  notepads.value?.show(path, writable.value)
+}
+/** A notepad saved its file: the list shows its size and time, and the file shown here its text (unless edited). */
+function onNoteSaved(path) {
+  reload()
+  if (route.value.file === path && !fileView.value?.dirty) fileView.value?.reload()
+}
+defineExpose({ reload: () => remote.value && reload() })
 // A table or base named in the URL (a link from elsewhere): csvmax opens it.
 watch(() => route.value.file, (f) => f && opensInCsvmax(f) && emit('open', f), { immediate: true })
 
@@ -401,8 +433,7 @@ function disconnect() {
 <template>
   <div ref="root" class="files-app" :class="{ page }" @dragenter.prevent="onDragEnter" @dragover.prevent @dragleave="onDragLeave" @drop.prevent="onDrop">
     <header v-if="page">
-      <a class="back" :href="server.withLink(server.homePath)" aria-label="Back to csvmax" title="Back to csvmax: close Server files"><Icon name="arrow-left" /></a>
-      <span class="tab on"><Icon name="hard-drive" />Server files</span>
+      <a class="back" :href="server.withLink(server.homePath)" aria-label="Back to csvmax" title="Back to csvmax: close Server files"><Icon name="arrow-left" /><span class="strut">&#8203;</span></a>
       <span v-if="info && !writable" class="ro" title="This key can list and read files, but not change them"><Icon name="lock" />Read-only</span>
       <div class="spacer" />
       <button
@@ -432,7 +463,7 @@ function disconnect() {
     <template v-else-if="remote">
       <nav class="bar" aria-label="Folder">
         <ol class="crumbs">
-          <li><a :href="server.filesPage('')" @click.prevent="go('')">{{ server.host.value }}</a></li>
+          <li><a class="root" :href="server.filesPage('')" :title="`Every file on ${server.host.value}`" @click.prevent="go('')"><Icon name="hard-drive" />Server files</a></li>
           <li v-for="c in crumbs" :key="c.path"><Icon name="chevron-right" class="sep-icon" /><a :href="server.filesPage(c.path)" @click.prevent="go(c.path)">{{ c.name }}</a></li>
           <li v-if="route.file"><Icon name="chevron-right" class="sep-icon" /><span class="mono here">{{ baseName(route.file) }}</span></li>
         </ol>
@@ -466,85 +497,99 @@ function disconnect() {
         <input ref="filePicker" type="file" multiple hidden @change="onPicked($event, false)" />
         <input ref="folderPicker" type="file" webkitdirectory hidden @change="onPicked($event, true)" />
       </nav>
+      <div class="work">
+        <FileView
+          v-if="route.file && fileReady && !opensInCsvmax(route.file)"
+          :key="route.file"
+          ref="fileView"
+          :path="route.file"
+          :info="openInfo"
+          :writable="writable"
+          :history="keepsHistory"
+          :links="links"
+          @saved="onSaved"
+          @public="reload"
+          @history="historyOf = route.file"
+          @rename="rename({ path: route.file, name: baseName(route.file), folder: false })"
+          @delete="remove([{ path: route.file, name: baseName(route.file), folder: false }])"
+        />
 
-      <FileView
-        v-if="route.file && fileReady && !opensInCsvmax(route.file)"
-        :key="route.file"
-        ref="fileView"
-        :path="route.file"
-        :info="openInfo"
-        :writable="writable"
-        :history="keepsHistory"
-        :links="links"
-        @saved="onSaved"
-        @public="reload"
-        @history="historyOf = route.file"
-        @rename="rename({ path: route.file, name: baseName(route.file), folder: false })"
-        @delete="remove([{ path: route.file, name: baseName(route.file), folder: false }])"
-      />
-
-      <main v-else class="list-pane">
-        <p v-if="fileMissing" class="empty">
-          <span class="lead">No file at <span class="mono">{{ route.file }}</span></span>It may have been moved, renamed or deleted.
-          <a :href="server.filesPage(route.folder)" @click.prevent="go(route.folder)">Open {{ route.folder || server.host.value }}</a>
-        </p>
-        <p v-else-if="listError" class="empty error"><span class="dot" />Couldn’t list the files: {{ listError }}</p>
-        <div v-else-if="loaded && searching && !results.length" class="empty">
-          <p class="lead">Nothing matches “{{ query.trim() }}”</p>
-          <p>Names and paths anywhere on {{ server.host.value }} are searched. <a href="#" @click.prevent="clearSearch">Back to {{ route.folder ? '/' + route.folder : server.host.value }}</a> (Escape)</p>
+        <main v-else class="list-pane">
+          <p v-if="fileMissing" class="empty">
+            <span class="lead">No file at <span class="mono">{{ route.file }}</span></span>It may have been moved, renamed or deleted.
+            <a :href="server.filesPage(route.folder)" @click.prevent="go(route.folder)">Open {{ route.folder || server.host.value }}</a>
+          </p>
+          <p v-else-if="listError" class="empty error"><span class="dot" />Couldn’t list the files: {{ listError }}</p>
+          <div v-else-if="loaded && searching && !results.length" class="empty">
+            <p class="lead">Nothing matches “{{ query.trim() }}”</p>
+            <p>Names and paths anywhere on {{ server.host.value }} are searched. <a href="#" @click.prevent="clearSearch">Back to {{ route.folder ? '/' + route.folder : server.host.value }}</a> (Escape)</p>
+          </div>
+          <div v-else-if="loaded && !shown.length" class="empty">
+            <p class="lead">{{ folderExists ? 'Nothing here yet' : 'No such folder' }}</p>
+            <p v-if="writable">Drop files or folders here, or use Upload. {{ route.folder ? 'The folder is kept once a file is in it.' : '' }}</p>
+            <p v-else>This server has no files {{ route.folder ? 'in this folder' : 'yet' }}.</p>
+          </div>
+          <table v-else-if="loaded" class="files">
+            <thead>
+              <tr>
+                <th v-if="writable" class="pick"><input type="checkbox" :checked="allSelected" aria-label="Select all" @change="toggleAll" /></th>
+                <th class="name-col">Name</th>
+                <th class="num">Size</th>
+                <th class="date">Modified</th>
+                <th class="row-actions"><span class="sr">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="e in shown" :key="e.path" :class="{ sel: selected.has(e.path) }">
+                <td v-if="writable" class="pick"><input type="checkbox" :checked="selected.has(e.path)" :aria-label="`Select ${e.name}`" @change="toggle(e.path)" /></td>
+                <td class="name-col">
+                  <a
+                    class="entry"
+                    :href="e.folder || !opensInCsvmax(e.path) ? server.filesPage(e.path) : server.pagePath(e.path)"
+                    :title="e.folder || !opensInCsvmax(e.path) ? undefined : plainBase(e.path) ? `Open ${e.name} as a base, or edit it as text` : `Open ${e.name} in csvmax`"
+                    @click.prevent="searching ? openResult(e) : openEntry(e)"
+                  >
+                    <Icon v-if="e.folder" name="folder" class="kind folder" />
+                    <FileThumb v-else-if="isImagePath(e.name)" :path="e.path" :uploaded="e.uploaded" />
+                    <Icon v-else :name="fileIcon(e.name)" class="kind" />
+                    <span class="entry-name">{{ e.name }}</span>
+                    <Icon v-if="e.public && links" name="globe" class="globe" :title="e.via ? `Public through folder /${e.via}` : 'Public link on'" />
+                    <span v-if="searching" class="where mono">/{{ parentOf(e.path) }}</span>
+                    <span v-if="e.folder" class="meta">{{ e.empty ? 'empty, until a file goes in' : `${e.count} file${e.count === 1 ? '' : 's'}` }}</span>
+                  </a>
+                </td>
+                <td class="num">{{ e.empty ? '' : formatSize(e.size) }}</td>
+                <td class="date">{{ e.uploaded ? formatDate(e.uploaded) : '' }}</td>
+                <td class="row-actions">
+                  <button
+                    v-if="!e.folder && isTextPath(e.name)"
+                    class="act"
+                    :title="writable ? 'Edit in a notepad window' : 'Open in a notepad window (read-only)'"
+                    aria-label="Notepad"
+                    @click="openNotepad(e.path)"
+                  >
+                    <Icon name="notepad-text" />
+                  </button>
+                  <button v-if="!e.folder" class="act" title="Download" aria-label="Download" @click="download(e)"><Icon name="download" /></button>
+                  <button v-if="!e.folder && keepsHistory && !isImagePath(e.name)" class="act" title="History" aria-label="History" @click="historyOf = e.path"><Icon name="history" /></button>
+                  <template v-if="writable">
+                    <span v-if="e.folder && !e.empty && links" class="act-wrap"><PublicLink :path="e.path" compact @change="reload" /></span>
+                    <span v-else-if="!e.folder && links" class="act-wrap"><PublicLink :path="e.path" compact @change="reload" /></span>
+                    <button class="act" title="Rename" aria-label="Rename" @click="rename(e)"><Icon name="pencil" /></button>
+                    <button class="act" title="Move" aria-label="Move" @click="moving = [e]"><Icon name="move" /></button>
+                    <button class="act danger" title="Delete" aria-label="Delete" @click="remove([e])"><Icon name="trash" /></button>
+                  </template>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <p v-else class="empty">Loading…</p>
+        </main>
+        <!-- The page's notepads: windows over the list or the file shown. -->
+        <div v-if="notes" :ref="(el) => (notes.el.value = el)" class="notepad-layer">
+          <Notepads ref="notepads" :desk="notes" own @saved="onNoteSaved" />
         </div>
-        <div v-else-if="loaded && !shown.length" class="empty">
-          <p class="lead">{{ folderExists ? 'Nothing here yet' : 'No such folder' }}</p>
-          <p v-if="writable">Drop files or folders here, or use Upload. {{ route.folder ? 'The folder is kept once a file is in it.' : '' }}</p>
-          <p v-else>This server has no files {{ route.folder ? 'in this folder' : 'yet' }}.</p>
-        </div>
-        <table v-else-if="loaded" class="files">
-          <thead>
-            <tr>
-              <th v-if="writable" class="pick"><input type="checkbox" :checked="allSelected" aria-label="Select all" @change="toggleAll" /></th>
-              <th class="name-col">Name</th>
-              <th class="num">Size</th>
-              <th class="date">Modified</th>
-              <th class="row-actions"><span class="sr">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="e in shown" :key="e.path" :class="{ sel: selected.has(e.path) }">
-              <td v-if="writable" class="pick"><input type="checkbox" :checked="selected.has(e.path)" :aria-label="`Select ${e.name}`" @change="toggle(e.path)" /></td>
-              <td class="name-col">
-                <a
-                  class="entry"
-                  :href="e.folder || !opensInCsvmax(e.path) ? server.filesPage(e.path) : server.pagePath(e.path)"
-                  :title="!e.folder && opensInCsvmax(e.path) ? `Open ${e.name} in csvmax` : undefined"
-                  @click.prevent="searching ? openResult(e) : openEntry(e)"
-                >
-                  <Icon v-if="e.folder" name="folder" class="kind folder" />
-                  <FileThumb v-else-if="isImagePath(e.name)" :path="e.path" :uploaded="e.uploaded" />
-                  <Icon v-else :name="fileIcon(e.name)" class="kind" />
-                  <span class="entry-name">{{ e.name }}</span>
-                  <Icon v-if="e.public && links" name="globe" class="globe" :title="e.via ? `Public through folder /${e.via}` : 'Public link on'" />
-                  <span v-if="searching" class="where mono">/{{ parentOf(e.path) }}</span>
-                  <span v-if="e.folder" class="meta">{{ e.empty ? 'empty, until a file goes in' : `${e.count} file${e.count === 1 ? '' : 's'}` }}</span>
-                </a>
-              </td>
-              <td class="num">{{ e.empty ? '' : formatSize(e.size) }}</td>
-              <td class="date">{{ e.uploaded ? formatDate(e.uploaded) : '' }}</td>
-              <td class="row-actions">
-                <button v-if="!e.folder" class="act" title="Download" aria-label="Download" @click="download(e)"><Icon name="download" /></button>
-                <button v-if="!e.folder && keepsHistory && !isImagePath(e.name)" class="act" title="History" aria-label="History" @click="historyOf = e.path"><Icon name="history" /></button>
-                <template v-if="writable">
-                  <span v-if="e.folder && !e.empty && links" class="act-wrap"><PublicLink :path="e.path" compact @change="reload" /></span>
-                  <span v-else-if="!e.folder && links" class="act-wrap"><PublicLink :path="e.path" compact @change="reload" /></span>
-                  <button class="act" title="Rename" aria-label="Rename" @click="rename(e)"><Icon name="pencil" /></button>
-                  <button class="act" title="Move" aria-label="Move" @click="moving = [e]"><Icon name="move" /></button>
-                  <button class="act danger" title="Delete" aria-label="Delete" @click="remove([e])"><Icon name="trash" /></button>
-                </template>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <p v-else class="empty">Loading…</p>
-      </main>
+      </div>
 
       <footer class="status">
         <span class="meta">{{ route.file ? route.file : totals }}</span>
@@ -593,14 +638,15 @@ function disconnect() {
 
 <style scoped>
 .files-app { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg); color: var(--ink); }
-header { display: flex; align-items: flex-end; gap: 4px; padding: 16px 20px 0; border-bottom: 2px solid var(--edge); }
+header { display: flex; align-items: flex-end; gap: 4px; min-height: 56px; padding: 16px 20px 0; border-bottom: 2px solid var(--edge); }
 .spacer { flex: 1; }
-.tab { display: flex; align-items: center; gap: 8px; font-weight: 600; letter-spacing: 0.02em; padding: 8px 16px 10px; border-bottom: 2px solid transparent; margin-bottom: -2px; color: var(--ink); text-decoration: none; }
-/* Back to csvmax (/app), left of the tab: a square as tall as it, standing on the header's rule. */
-.back { display: grid; place-items: center; align-self: stretch; width: 40px; margin: 1px 4px -2px 0; border-bottom: 2px solid transparent; color: var(--ink); font-size: 20px; }
-.back:hover { background: var(--hover); background-clip: padding-box; }
-.tab.on { background: var(--fill); color: var(--fill-ink); border-bottom-color: var(--fill); }
-.ro { display: flex; align-items: center; gap: 6px; margin: 0 0 9px 10px; padding: 3px 9px; border: 1px solid var(--edge); font-size: 12.5px; font-weight: 600; }
+/* Back to csvmax (/app): a square button as tall as the theme switch, clear of the header's rule as it is (as the
+   Full screen button is in App's header). */
+.back { display: flex; align-items: center; margin: 0 4px 8px 0; padding: 5px 7px; border: 1px solid var(--edge); color: var(--ink); font-size: 13px; text-decoration: none; }
+.back .icon { font-size: 15px; }
+.strut { width: 0; }
+.back:hover { background: var(--hover); }
+.ro { display: flex; align-items: center; gap: 6px; margin: 0 0 9px 6px; padding: 3px 9px; border: 1px solid var(--edge); font-size: 12.5px; font-weight: 600; }
 .theme { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 5px 10px; margin: 0 12px 8px 0; border: 1px solid var(--edge); background: transparent; color: var(--ink); }
 .theme:hover { background: var(--hover); }
 .bullet { width: 10px; height: 10px; border-radius: 50%; background: var(--ink); }
@@ -630,10 +676,15 @@ button { font: inherit; color: var(--ink); }
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 0; padding: 0; list-style: none; font-weight: 600; }
 .crumbs li { display: flex; align-items: center; gap: 2px; }
 .crumbs a { padding: 3px 6px; color: var(--ink); text-decoration: none; }
+.crumbs .root { display: flex; align-items: center; gap: 7px; }
+.crumbs .root .icon { font-size: 17px; }
 .crumbs a:hover { background: var(--hover); }
 .sep-icon { color: var(--muted); }
 .here { padding: 3px 6px; font-weight: 500; font-size: 13px; }
 
+.work { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
+/* The page's notepad windows (Notepads): over the list or the file shown, under the bar and the status line. */
+.notepad-layer { position: absolute; inset: 0; z-index: 40; overflow: hidden; isolation: isolate; pointer-events: none; }
 .list-pane { position: relative; flex: 1; min-height: 0; overflow: auto; background: var(--surface); }
 .files { width: 100%; border-collapse: collapse; }
 .files th { position: sticky; top: 0; z-index: 1; padding: 8px 10px; border-bottom: 1px solid var(--edge); background: var(--surface); color: var(--muted-2); font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-align: left; text-transform: uppercase; }

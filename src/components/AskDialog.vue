@@ -8,17 +8,23 @@ import { question } from '../files.js'
 
 // Server files' questions (files.js ask), Highland's AskDialog: a title, a message, an optional list (files that clash)
 // and text input, and its buttons. Escape or Cancel answers null. Server files has one and so does Add image
-// (ImageDialog, also opened from the uploader): only the one mounted last shows the question, so it is asked once.
+// (ImageDialog, also opened from the uploader), and so do notepads (Notepads): the one mounted last of those that can
+// show (none of its parents hidden: a minimized window's isn't) shows the question, so it is asked once.
 const dialog = ref(null)
 const field = ref(null)
 const value = ref('')
-const me = {}
+const me = {
+  canShow() {
+    for (let el = dialog.value?.parentElement; el; el = el.parentElement) if (getComputedStyle(el).display === 'none') return false
+    return !!dialog.value
+  },
+}
 mounted.push(me)
 onBeforeUnmount(() => mounted.splice(mounted.indexOf(me), 1))
 
 watch(question, async (q) => {
   if (!q) return dialog.value?.open && dialog.value.close()
-  if (mounted.at(-1) !== me) return
+  if (mounted.findLast((m) => m.canShow()) !== me) return
   value.value = q.input ?? ''
   await nextTick()
   if (!dialog.value.open) dialog.value.showModal()

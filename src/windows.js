@@ -1,8 +1,9 @@
 // A base's Desktop mode (BaseApp, README's Bases): the windows on its desktop, each a box { x, y, w, h, z } in the
 // desktop's pixels, with min (minimized: a bar on the desktop's dock, minAt its place in line there), max (maximized:
 // it fills the desktop above the dock, its box kept for Restore) and its bar's title and icon, by key ('t<id>' a table, 'r<key>' a row, 'sql' the base's SQL report, 'q:<path>' a table's own
-// report, 'b<n>' an app a Button field opened). BaseApp makes one desk and provides it ('desk'); the windows (BaseApp's table windows, CardPopup and
-// SqlDialog with a windowKey) take it. Nothing is kept: the desktop starts empty each time the base opens.
+// report, 'b<n>' an app a Button field opened, 'files' Server files, 'n:<path>' a notepad). BaseApp makes one desk and provides it ('desk'); the windows (BaseApp's table windows, CardPopup and
+// SqlDialog with a windowKey, NotepadWindow) take it. Nothing is kept: the desktop starts empty each time the base opens.
+// The Server files page has a desk of its own for its notepads (FileManager, Notepads).
 import { nextTick, reactive, ref } from 'vue'
 
 const MIN = { w: 320, h: 200 }

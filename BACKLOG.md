@@ -235,8 +235,28 @@ Remove an item when it is fixed; add new ones as they come up.
   it showed.
 - Paste uploads files from the clipboard, not text; one image (a screenshot
   as `pasted-<time>.png`) opens Add image instead.
-- Only the most recently mounted AskDialog shows a question (Server files has
-  one, and so does Add image, which also opens over the uploader).
+- Only the most recently mounted AskDialog that isn't hidden shows a question
+  (Server files has one, Add image another, which also opens over the
+  uploader, and the notepads a third, so a question still shows while the
+  Server files window is minimized).
+- Notepad windows: no change check, so a save overwrites a change made
+  elsewhere since the window opened (last write wins, as in the file view),
+  and a version restored with History isn't read again by a notepad open on
+  that file. The same file open in a notepad and the file view are two
+  editors that don't know of each other (the file view reloads after a
+  notepad save only when it has no edits).
+- A notepad keeps its path: a file renamed, moved or deleted while open in one
+  is written again at its old path by its next Save.
+- Notepads are UTF-8 only (anything else says it isn't text), and a
+  byte-order mark is dropped when saved. Files without an extension get the
+  notepad icon too. Windows aren't kept: a reload closes them, and nothing
+  remembers a place or size. On the page the first ones open over the left of
+  the list (the names); move them aside.
+- In a base, saving its own `.base.yaml` or one of its tables from a notepad
+  is read back as a change from elsewhere (the base file's merge, a table's
+  change check; a table with edits not saved gets the conflict question).
+  The layout switched to tabs elsewhere closes notepads without asking, as it
+  does row windows.
 
 ## Local mode (npx csvmax)
 

@@ -38,6 +38,18 @@ const ext = (path) => (/\.([^./]+)$/.exec(path)?.[1] ?? '').toLowerCase()
 const IMAGES = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'ico', 'bmp'])
 export const isImagePath = (path) => IMAGES.has(ext(path))
 export const isMarkdownPath = (path) => ['md', 'markdown'].includes(ext(path))
+// Files a notepad window opens (Notepads.vue): text by their extension, or with none (README, Makefile); dotfiles
+// such as .gitignore have theirs as a name.
+const TEXT = new Set(
+  ('md markdown mdx txt text log csv csvy tsv json jsonc json5 jsonl ndjson geojson yaml yml toml ini cfg conf env properties ' +
+    'xml svg html htm xhtml css scss sass less js mjs cjs jsx ts mts cts tsx vue svelte astro py rb go rs java kt kts swift ' +
+    'c h cc cpp hpp cs m php pl lua r sh bash zsh fish ps1 bat cmd sql graphql gql proto dart scala clj ex exs erl hs elm ' +
+    'tex bib rst adoc org diff patch lock gitignore gitattributes editorconfig dockerfile makefile srt vtt ics vcf rtf').split(' ')
+)
+export const isTextPath = (path) => {
+  const name = baseName(path)
+  return !name.includes('.') || TEXT.has(ext(name))
+}
 /** What csvmax opens itself (a table or a base); the rest the file manager shows. */
 export const opensInCsvmax = (path) => server.isTable(path) || server.isBase(path)
 export const fileIcon = (path) => (server.isBase(path) ? 'base' : { csv: 'file-csv', csvy: 'file-csvy', md: 'file-text', markdown: 'file-text', txt: 'file-text' }[ext(path)] ?? 'file')

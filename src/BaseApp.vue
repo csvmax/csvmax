@@ -172,9 +172,9 @@ function applyLayout(next) {
   if (sealedBase) onVaultWrite()
   else saveLive().catch(() => {})
 }
-function onSwitchBack(id) {
+async function onSwitchBack(id) {
   switchBack.value = false
-  if (id === 'switch') applyLayout('tabs')
+  if (id === 'switch' && (!notepads.value || (await notepads.value.leave()))) applyLayout('tabs')
 }
 // Switched to tabs elsewhere (the base file merged in): the windows close here too.
 watch(
@@ -761,6 +761,7 @@ function onMoved(id, to) {
 
 /** Every table saves what's waiting (or asks), and the base file too: false when one should stay open. */
 async function leaveAll() {
+  if (notepads.value && !(await notepads.value.leave())) return false
   for (const app of apps.values()) if (!(await app.leave())) return false
   await saving.catch(() => {})
   if (sealedBase && sealing && saveState.value.state !== 'saved') {
@@ -1346,6 +1347,22 @@ function onFilesKey(e) {
   e.preventDefault()
   closeFiles()
 }
+// Notepads (Notepads.vue, loaded with the first): text files Server files opens in windows on the desktop, beside its own.
+const Notepads = shallowRef(null)
+const notepads = ref(null)
+async function openNotepad(path, writable) {
+  Notepads.value ??= (await import('./components/Notepads.vue')).default
+  await nextTick()
+  notepads.value?.show(path, writable)
+}
+/** A notepad saved its file: the base file or a table of it is read again as a change from elsewhere, and Server files' list. */
+function onNoteSaved(path) {
+  if (path === props.baseKey) syncBase()
+  const t = tables.value.find((x) => x.path === path)
+  if (t) apps.get(t.id)?.check()
+  filesWin.value?.reload()
+}
+const filesWin = ref(null)
 /** A table or base opened from Server files: this base's table in its window, another base, or the file on its own. */
 function openFromFiles(key) {
   const t = tables.value.find((x) => x.path === key)
@@ -1467,6 +1484,7 @@ load()
 
 // Leaving the page with an encrypted base's changes not saved: they go now, and the browser asks meanwhile.
 const onBeforeUnload = (e) => {
+  if (notepads.value?.dirty()) e.preventDefault()
   if (saveState.value.state === 'saved' && !(sealedBase && Object.values(states.value).includes('saving'))) return
   if (sealedBase && sealing) sealSave().catch(() => {})
   e.preventDefault()
@@ -1753,7 +1771,7 @@ watch(tables, (list) => {
             <WindowControls :win-key="FILES" maximize />
             <button class="win-close" aria-label="Close Server files" title="Close (Esc)" @click="closeFiles"><span class="x" /></button>
           </div>
-          <div class="app-body"><FileManager @open="openFromFiles" /></div>
+          <div class="app-body"><FileManager ref="filesWin" @open="openFromFiles" @notepad="openNotepad" /></div>
         </section>
         <!-- Apps Button fields opened: windows on a desktop, popups on a layer over the page in tabs. -->
         <DeskScope :desk="desktop ? desk : popupDesk">
@@ -1799,6 +1817,8 @@ watch(tables, (list) => {
             </section>
           </div>
         </DeskScope>
+        <!-- Notepads Server files opened: hidden (not closed) while a small screen shows tabs. -->
+        <component :is="Notepads" v-if="Notepads" v-show="desktop" ref="notepads" :desk="desk" :color="base.iconColor" @saved="onNoteSaved" />
         <div v-if="desktop && desk.docked().length" ref="dock" class="dock" role="list" aria-label="Minimized windows">
           <div v-for="key in desk.docked()" :key="key" role="listitem">
             <button class="dock-bar" :title="`${desk.wins[key].title} — restore`" @click="desk.restore(key)">

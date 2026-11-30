@@ -1666,7 +1666,9 @@ or the same path on your own Worker), with **Server files** in the Open file
 dialog, or from a base in desktop layout, where it is the first icon and
 opens in a window. The URL follows the folder or file shown
 (`/app/server-files/photos/2026/`), so the browser's Back works and a link
-opens the same place.
+opens the same place. The page's header has only ← (back to csvmax) and the
+theme switch; the breadcrumb starts at **Server files** (its hard-drive
+icon), and the server's address is in the connection box at bottom right.
 
 - Folders with breadcrumbs, a search across the whole server (`/` focuses
   it), sizes, file counts and dates; thumbnails for images.
@@ -1693,6 +1695,18 @@ opens the same place.
   (about 1.3 MB of WebAssembly, 0.5 MB compressed, for the build the browser
   supports) load only when the window first opens. Not offered to a read-only key, or on a Highland space with
   its binary module off.
+- **Notepad**: a text file's row (Markdown, JSON, YAML, CSV and CSVY, TXT,
+  SVG, code and the like; not images, PDFs or other binaries) has a notepad
+  icon that opens it in a plain text editor in a window of its own, moved,
+  resized, minimized and maximized as a base's desktop windows are. **Save**
+  or ⌘S writes it; closing a window with changes not saved asks (Save, Don't
+  save, Cancel), as do closing the base and Show as Tabs; leaving the page
+  gets the browser's warning. One window per file:
+  its icon again brings it to the front. Several can be open at once. On the
+  page they float over the file list (minimized ones on a dock at its bottom
+  right) and stay open while you change folders; in a base's desktop they are
+  desktop windows beside the Server files window, on its dock. A read-only
+  key shows the text read-only, without Save.
 - Per row: download, public link (files and folders), rename (a path such as
   `archive/notes.md` moves it too), move (a folder picker), delete. Tick rows
   for **Move…** and **Delete…** on many at once (one bulk request, checked
@@ -1700,8 +1714,9 @@ opens the same place.
 - A file opens in a view: text files in an editor (Save, ⌘S), Markdown with a
   preview, images, PDFs; others download. **History** lists its earlier
   versions (with who wrote each) and restores one, on servers that keep them.
-- A `.csv`, `.csvy`, `.base.yaml` or `.base.enc` file opens in csvmax
-  itself (in a window, from a base's desktop).
+- A `.csv`, `.csvy` or `.base.enc` file opens in csvmax itself (in a
+  window, from a base's desktop). A `.base.yaml` asks first: **Open base**,
+  or **Edit as text** in a notepad window.
 - A read-only key sees everything and can download, but gets no upload, edit,
   move or delete.
 
@@ -1976,6 +1991,8 @@ src/
     WindowControls.vue      a desktop window's Minimize and Maximize / Restore buttons
     AppFrame.vue            a base's app in its sandboxed frames, answering its calls (appbridge.js), told its table as a view, or a Button's table, param and row
     DeskScope.vue           provides a desk (windows.js) to what is in it: Button-opened apps' popups in tabs have one of their own
+    Notepads.vue            Server files' notepad windows, one per file, on the page's own desk (with its dock) or a base's desktop (lazy)
+    NotepadWindow.vue       one notepad: a server text file in a plain editor in a desk window, Save and ⌘S, asks before closing with changes
     AppButtons.vue          the header's base-level apps: a named button, icon buttons, or two and a dropdown; one dropdown on a small screen
     PickMenu.vue            the dropdown the header's apps and the view switcher share: pick one, the one shown checked
     AppDialog.vue           Edit details' New app… and Edit HTML…: an app's name and HTML, with Copy prompt for AI
