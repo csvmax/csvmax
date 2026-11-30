@@ -20,7 +20,7 @@ export const DEFAULT_ICON = 'database'
 const suggested = Object.fromEntries(
   Object.entries(
     import.meta.glob(
-      '/node_modules/lucide-static/icons/{database,table-2,book-open,library,notebook,graduation-cap,film,tv,clapperboard,headphones,camera,gamepad-2,users,contact,briefcase,building,house,store,shopping-cart,package,truck,plane,map-pin,globe,calendar,list-todo,kanban,target,wallet,receipt,piggy-bank,chart-line,chart-pie,rocket,lightbulb,flask-conical,code,heart,star,trophy,utensils,coffee,leaf,paw-print,app-window,folder-open}.svg',
+      '/node_modules/lucide-static/icons/{database,table-2,book-open,library,notebook,graduation-cap,film,tv,clapperboard,headphones,camera,gamepad-2,users,contact,briefcase,building,house,store,shopping-cart,package,truck,plane,map-pin,globe,calendar,list-todo,kanban,target,wallet,receipt,piggy-bank,chart-line,chart-pie,rocket,lightbulb,flask-conical,code,heart,star,trophy,utensils,coffee,leaf,paw-print,app-window,hard-drive}.svg',
       { query: '?raw', import: 'default', eager: true }
     )
   ).map(([path, svg]) => [path.split('/').at(-1).slice(0, -4), svg.replace(/^[\s\S]*?<svg[^>]*>|<\/svg>\s*$/g, '').trim()])

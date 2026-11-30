@@ -170,7 +170,7 @@ defineExpose({ refresh })
 
       <div class="foot">
         <button v-if="serverFiles" class="files" :title="`Every file on ${host}: folders, images, uploads, public links`" @click="pick('server-files')">
-          <Icon name="folder" class="kind folder" />Server files
+          <Icon name="hard-drive" class="kind" />Server files
         </button>
         <!-- A file from this computer goes to the server first (App's upload), as does one dropped on the page. -->
         <button

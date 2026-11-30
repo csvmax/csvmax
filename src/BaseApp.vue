@@ -1334,7 +1334,7 @@ server.remoteFiles().then((yes) => (serverFiles.value = yes))
 function openFiles() {
   if (!desktop.value) return void leaveAll().then((ok) => ok && location.assign(server.withLink(server.filesPath)))
   desk.open(FILES, { w: 980, h: 600, fill: 0.82 })
-  desk.label(FILES, 'Server files', 'folder-open')
+  desk.label(FILES, 'Server files', 'hard-drive')
   desk.restore(FILES)
 }
 function closeFiles() {
@@ -1553,7 +1553,7 @@ watch(tables, (list) => {
               :title="`Every file on ${server.host.value} — ${desk.visible(FILES) ? 'bring its window to the front' : desk.has(FILES) ? 'restore its window' : 'open it in a window'}`"
               @click="openFiles"
             >
-              <BaseIcon icon="folder-open" :color="base.iconColor" class="table-tile" />
+              <BaseIcon icon="hard-drive" :color="base.iconColor" class="table-tile" />
               <span class="table-name">Server files</span>
             </button>
           </div>
@@ -1748,7 +1748,7 @@ watch(tables, (list) => {
         >
           <WindowEdges v-if="!desk.wins[FILES]?.max" :win-key="FILES" />
           <div class="win-bar" @pointerdown="!$event.target.closest('button') && desk.grab($event, FILES)" @dblclick="!$event.target.closest('button') && desk.toggleMax(FILES)">
-            <BaseIcon icon="folder-open" :color="base.iconColor" class="win-tile" />
+            <BaseIcon icon="hard-drive" :color="base.iconColor" class="win-tile" />
             <span class="win-title">Server files</span>
             <WindowControls :win-key="FILES" maximize />
             <button class="win-close" aria-label="Close Server files" title="Close (Esc)" @click="closeFiles"><span class="x" /></button>
