@@ -18,12 +18,36 @@ Any server with this API works; the URL is yours, csvmax never has one built in.
   answers 409 with `{"error", "conflicts": [...]}` and changes nothing, unless
   the body has `"overwrite": true`. A missing file is a 404.
 - `DELETE <url>/<key>` deletes a file (404 when missing).
+- Only on this repository's server and Highland, for **Server files** (the file
+  manager): folders and bulk changes, in Highland's shapes. A key ending in `/`
+  is a folder: `PATCH <url>/<folder>/` with `{"to": "<new folder>/"}` moves
+  every file under it (400 into itself, 404 when no file is under it, 409 with
+  `conflicts` as for a file) and `DELETE <url>/<folder>/` deletes them all.
+  `POST <url>/` with `{"operations": [...]}` (1 to 1,000) runs
+  `{"op": "delete", "path"}` and `{"op": "rename", "from", "to",
+  "overwrite"?}` (files or folders) in order. Every operation is checked
+  first and none runs unless all pass: otherwise it answers the failures'
+  status (400 when they differ) with `{"error", "failures": [{"index", "op",
+  "path" | "from", "to", "status", "error", "conflicts"?}]}`. Then each result is
+  `{"op", "path", "status": 200, "deleted": [...]}` or `{"op", "from", "to",
+  "status": 200, "moved": [{"from", "to"}]}` in `{"results": [...]}`; storage
+  failing partway is a 500 whose failed result says what was done (`deleted`
+  and `notDeleted`, or `moved` and `notMoved`) and whose later ones are 424s,
+  not run. A single `PATCH` or `DELETE` answers its one result the same way,
+  with its own status. Public links follow moved files and folders and go with
+  deleted ones.
 - Optional, as Highland has them: `GET <url>/?whoami` (a JSON object with
-  `space` and `access`: `read-write` or `read-only`) turns on demo mode for
+  `space` and `access`: `read-write` or `read-only`; `"local": true` when the
+  files are on the user's own computer, as `npx csvmax` says, which hides
+  **Server files**: it shows for a server whose whoami answers without it,
+  outside the demo) turns on demo mode for
   the `demo` space, lets `?open=` links check that their key is read-only, and
   makes **Upload…** in the Server path picker frame `<url>/ui/pick/` (without it, csvmax's own uploader;
-  also when whoami says `"server": "csvmax"`, as this repository's own server does); `GET` and `POST <url>/<key>?public` read and turn
-  on a file's public link (`{"public", "url"}`) for **Store public URLs**; `"thumb": true` on an image in `GET /` and
+  also when whoami says `"server": "csvmax"`, as this repository's own server does); `GET`, `POST` and `DELETE
+  <url>/<key>?public` read, turn on and turn off a file's or a folder's (`<folder>/?public`) public link (`{"path",
+  "public", "url", "via"?}`, `via` naming the public folder a file is public through) for **Store public URLs** and
+  Server files; `GET /` then marks files `"public": true` (and `"via"`) and adds `"publicFolders"` and
+  `"publicSubfolders"` (`[{"key", "via"}]`), as Highland lists them; `"thumb": true` on an image in `GET /` and
   `GET <url>/<key>?thumb` (its thumbnail, or a 404) give S and M gallery cards **Thumbnails**.
   `GET <url>/?bases` (Highland's csvmax module) answers every `*.base.yaml`
   file at once, `{"bases": [{"key", "size", "uploaded", "name", "icon",
@@ -63,8 +87,10 @@ Any server with this API works; the URL is yours, csvmax never has one built in.
   deleted.
 - Only on this repository's Cloudflare server (whoami `modules.history`):
   `GET <url>/<key>?history` lists a file's kept versions, newest first,
-  `{"key", "versions": [{"version", "size", "uploaded"}]}` (a deleted file's
-  too); `GET <url>/<key>?version=<version>` reads one; `POST
+  `{"key", "versions": [{"version", "size", "uploaded", "replaced", "source",
+  "key"}]}` (a deleted file's too; `source` is who wrote that version: `rest`,
+  `bulk` for `POST /` operations, or `mcp`, and `key` the name of the key that
+  did; Highland's `id` and `time` work the same in csvmax); `GET <url>/<key>?version=<version>` reads one; `POST
   <url>/<key>?restore=<version>` puts it back as the file and answers as a
   `POST` does (the version it replaces is kept first). 404 for a version it
   doesn't have.
@@ -74,7 +100,18 @@ Any server with this API works; the URL is yours, csvmax never has one built in.
   Its tools (`server/mcp.js`) are Highland's MCP tools (same names, inputs and
   descriptions) over the requests above, with `sql_query`, `table_metadata`
   and `base_metadata` from Highland's csvmax module; a read-only key lists only
-  the reading tools.
+  the reading tools. Deletes and renames there run the same code as `POST /`.
+- Only on this repository's Cloudflare server and mock (not `npx csvmax`),
+  as Highland's csvmax module has them over HTTP:
+  `POST <url>/csvmax/query` with `{"file", "query"}` (SQL over the table as
+  `data`), `{"file", "report"}` (a report the file defines) or only
+  `{"file"}` (its columns and reports) answers `{"columns", "rows", "ms"}`, or
+  the rows as CSV with `?format=csv` (a read-only key may query); `GET
+  <url>/<file>?meta[&sampleRows=N]` (N from 0 to 20) describes a `.csv` or
+  `.csvy` table (`{"path", "size", "version", "columns": [{"name", "type"}],
+  "rows", "sample"?}`) or a base (`{"path", "size", "version", "base",
+  "tables": [...]}`), a 400 for any other file. `csvmax` is then a reserved
+  top-level name, as on Highland.
 - Every request sends `Authorization: Bearer <token>`.
 - Files are any bytes, up to 10 MB (413 above that; an empty body is a 400).
   An encrypted base holds a whole base in one file: Highland, `npx csvmax` and
@@ -84,7 +121,7 @@ Any server with this API works; the URL is yours, csvmax never has one built in.
   (`image/png`, `text/csv; charset=utf-8`, …). A server may keep text only
   (UTF-8 without null bytes) and refuse other bodies with a 415, but then
   images in Server path columns can't be uploaded or shown. `mcp` is
-  reserved. Errors are JSON `{"error": "..."}`.
+  reserved (and `csvmax/` where `POST /csvmax/query` is served). Errors are JSON `{"error": "..."}`.
 - **CORS**: the browser only lets the page talk to the server if it answers
   preflight `OPTIONS` requests and its responses with
   `Access-Control-Allow-Origin` (this site's origin, or `*`),

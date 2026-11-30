@@ -25,6 +25,7 @@ const apiFor = (env) =>
     publicBase: (request) => `${new URL(request.url).origin}/p`,
     cors: true,
     mcp: true,
+    sql: true,
     // The MCP's csvmax_apps_guide: the guide this deploy serves (public/apps-guide.md, in the build).
     appsGuide: async (request) => {
       const res = await env.ASSETS.fetch(new Request(`${new URL(request.url).origin}/app/apps-guide.md`))

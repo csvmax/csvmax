@@ -18,7 +18,6 @@
 //   meta?                { get(name), put(name, value) }: JSON the server keeps for itself (keys, public links), never
 //                        listed as a file; without it there are no named keys and no public links
 import { load } from 'js-yaml'
-import { handleMcp } from './mcp.js'
 
 export class Refused extends Error {
   constructor(status, message, extra = {}) {
@@ -138,6 +137,33 @@ const sha256 = async (text) => hex(await crypto.subtle.digest('SHA-256', new Tex
 
 const json = (status, body, headers = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers } })
+// Bulk deletes and renames (POST / with {"operations": [...]}, and the single PATCH and DELETE), as Highland's.
+export const MAX_OPERATIONS = 1000
+
+/** HTTP status and body for a bulk request (Highland's batchResponse). */
+export function batchResponse(outcome) {
+  if (!outcome.ran) {
+    const statuses = new Set(outcome.failures.map((f) => f.status))
+    return {
+      status: statuses.size === 1 ? [...statuses][0] : 400,
+      body: { error: `${outcome.failures.length} operation(s) failed their checks; nothing was run`, failures: outcome.failures },
+    }
+  }
+  const ok = outcome.results.every((r) => r.status === 200)
+  return { status: ok ? 200 : 500, body: ok ? { results: outcome.results } : { error: 'An operation failed partway; see results', results: outcome.results } }
+}
+/** HTTP status and body for a single delete or rename: that operation's own result (Highland's singleResponse). */
+export function singleResponse(outcome) {
+  const result = outcome.ran ? outcome.results[0] : (({ index, ...rest }) => rest)(outcome.failures[0])
+  return { status: result.status, body: result }
+}
+/** The fields that name an operation in its result. */
+const describe = (op) => {
+  const o = op && typeof op === 'object' && !Array.isArray(op) ? op : {}
+  return o.op === 'rename' ? { op: o.op, from: o.from, to: o.to } : { op: o.op, path: o.path }
+}
+const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
+
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'Authorization, Content-Type, Mcp-Protocol-Version, Mcp-Session-Id',
@@ -151,11 +177,13 @@ const CORS = {
  * null for none. binary false: text only (others are a 403, as Highland's binary module off). bases false: no ?bases.
  * cors: send CORS headers to any origin. identify(request): who a request without a known key is ({ key, access,
  * admin? }) or null, as Cloudflare Access's login (access.js). mcp: answer <api>/mcp as an MCP server (mcp.js), the
- * same keys; off where mcp could be a file of its own (npx csvmax's folder). appsGuide(request): csvmax's apps guide as text, for
- * the MCP's csvmax_apps_guide. Returns { handle(request, path), servePublic(request, path),
+ * same keys; off where mcp could be a file of its own (npx csvmax's folder). sql: Highland's csvmax module over HTTP, POST
+ * /csvmax/query and GET <file>?meta (csvmax.js and server/sql/, loaded on first use; csvmax is reserved then); off for npx
+ * csvmax, which doesn't ship them. local: whoami says the files are on this computer (npx csvmax), so the app offers no
+ * Server files. appsGuide(request): csvmax's apps guide as text, for the MCP's csvmax_apps_guide. Returns { handle(request, path), servePublic(request, path),
  * servePage(request, path) }, path being what follows the API's own (or /p/, /p-md/) prefix, as sent.
  */
-export function createApi({ store, tokens = new Map(), adminToken = '', space = 'files', publicBase = null, binary = true, bases = true, cors = false, identify = null, mcp = false, appsGuide = null }) {
+export function createApi({ store, tokens = new Map(), adminToken = '', space = 'files', publicBase = null, binary = true, bases = true, cors = false, identify = null, mcp = false, sql = false, local = false, appsGuide = null }) {
   const corsed = (res) => {
     if (!cors) return res
     const out = new Response(res.body, res)
@@ -214,22 +242,7 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
       if (k.endsWith('/') && key.startsWith(k)) return `${base}/${id}/${key.slice(k.length).split('/').map(encodeURIComponent).join('/')}`
     return null
   }
-  async function publicLink(request, key) {
-    const base = publicBase?.(request)
-    if (!base || !store.meta) throw new Refused(404, 'This server has no public links')
-    const folder = key.endsWith('/')
-    const files = folder ? await store.list() : null
-    if (folder ? !files.some((f) => f.key.startsWith(key)) : !(await store.get(key))) throw new Refused(404, `No such object: ${key}`)
-    let all = await links()
-    if (request.method === 'POST') {
-      if (!all[key]) await store.meta.put('public', (all = { ...all, [key]: randomHex(8) }))
-    } else if (request.method !== 'GET') throw new Refused(405, 'Method not allowed')
-    const url = linkOf(all, key, base)
-    // A Markdown file's page (servePage): the same link under /p-md/.
-    const page = url && MARKDOWN.test(key) && `${base}-md${url.slice(base.length)}`
-    return json(200, url ? { public: true, url, ...(page && { renderedUrl: page }) } : { public: false })
-  }
-  // The MCP's public_link (Highland's): a file's or folder's ("/") link read, turned on (on true, an existing one kept) or
+  // A file's or folder's public link (?public, and the MCP's public_link, as Highland's): a file's or folder's ("/") link read, turned on (on true, an existing one kept) or
   // off (false). Inside a public folder the URLs are the folder's, "via" names it, and its link can't be changed (409).
   async function publicState(request, key, on) {
     const base = publicBase?.(request)
@@ -258,14 +271,220 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
       ...(via && { via }),
     }
   }
-  async function followLinks(from, to) {
+  /**
+   * Public links after moves or deletes: each file's link follows it ([from, to]) or goes (to null), a file replaced by
+   * a move loses its own, and with folder the public folders at or under folder.from follow to folder.to (or go).
+   */
+  async function relink(pairs, folder = null) {
     if (!store.meta) return
     const all = await links()
-    if (!(from in all) && !(to && to in all)) return
     const next = { ...all }
-    delete next[from]
-    if (to) next[to] = all[from] ?? all[to]
-    await store.meta.put('public', next)
+    let changed = false
+    for (const [from, to] of pairs) {
+      if (to && to in next) delete next[to], (changed = true)
+      if (from in all) {
+        delete next[from]
+        if (to) next[to] = all[from]
+        changed = true
+      }
+    }
+    if (folder)
+      for (const k of Object.keys(all))
+        if (k.endsWith('/') && k.startsWith(folder.from)) {
+          delete next[k]
+          if (folder.to) next[folder.to + k.slice(folder.from.length)] = all[k]
+          changed = true
+        }
+    if (changed) await store.meta.put('public', next)
+  }
+
+  // A path from a JSON body (bulk path, from and to; PATCH to; csvmax's file): one leading "/" dropped, then checked; a
+  // folder keeps its trailing "/".
+  async function bodyKey(value, field) {
+    if (typeof value !== 'string') throw new Refused(400, `"${field}" must be a string`)
+    const key = value.replace(/^\//, '')
+    const bare = key.endsWith('/') ? key.slice(0, -1) : key
+    try {
+      await checked(bare)
+    } catch (e) {
+      if (/^Not a file path/.test(e.message)) throw new Refused(400, `Invalid path in "${field}": ${JSON.stringify(value)}`)
+      throw e
+    }
+    return key
+  }
+  async function parseOperation(raw) {
+    if (!isObject(raw)) throw new Refused(400, 'Operation must be an object')
+    if (raw.op === 'delete') return { op: 'delete', path: await bodyKey(raw.path, 'path') }
+    if (raw.op !== 'rename') throw new Refused(400, 'Unknown op: expected "delete" or "rename"')
+    const from = await bodyKey(raw.from, 'from')
+    const to = await bodyKey(raw.to, 'to')
+    if (raw.overwrite !== undefined && typeof raw.overwrite !== 'boolean') throw new Refused(400, '"overwrite" must be true or false')
+    const folder = from.endsWith('/')
+    if (folder && !to.endsWith('/')) throw new Refused(400, `"to" must end in "/" to move folder ${from}`)
+    if (!folder && to.endsWith('/')) throw new Refused(400, '"to" must be a file path, not a folder')
+    if (from === to) throw new Refused(400, `Source and target are the same: ${from}`)
+    if (folder && to.startsWith(from)) throw new Refused(400, `Cannot move folder ${from} into itself`)
+    return { op: 'rename', from, to, overwrite: raw.overwrite === true }
+  }
+  // One operation against files (the listing, earlier operations applied), applied to it: what it will do.
+  function plan(op, files) {
+    const under = (prefix) => [...files].filter((k) => k.startsWith(prefix)).sort()
+    if (op.op === 'delete') {
+      const keys = op.path.endsWith('/') ? under(op.path) : files.has(op.path) ? [op.path] : []
+      if (!keys.length) throw new Refused(404, op.path.endsWith('/') ? `No files under ${op.path}` : `No such object: ${op.path}`)
+      for (const k of keys) files.delete(k)
+      return { ...op, keys }
+    }
+    const folder = op.from.endsWith('/')
+    const moves = folder ? under(op.from).map((k) => ({ from: k, to: op.to + k.slice(op.from.length) })) : files.has(op.from) ? [{ from: op.from, to: op.to }] : []
+    if (!moves.length) throw new Refused(404, folder ? `No files under ${op.from}` : `No such object: ${op.from}`)
+    const conflicts = moves.map((m) => m.to).filter((t) => files.has(t))
+    if (conflicts.length && !op.overwrite)
+      throw new Refused(409, `${conflicts.length} target file(s) already exist; set "overwrite": true to replace them`, { conflicts })
+    // Moving a folder up (notes/sub/ -> notes/) can target files that are being moved themselves: refused even with overwrite.
+    const sources = new Set(moves.map((m) => m.from))
+    const clashes = conflicts.filter((t) => sources.has(t))
+    if (clashes.length) throw new Refused(409, `${clashes.length} target file(s) are also being moved by this rename`, { conflicts: clashes })
+    for (const m of moves) files.delete(m.from)
+    for (const m of moves) files.add(m.to)
+    return { ...op, moves }
+  }
+  /**
+   * Deletes and renames ([{ op: 'delete', path } | { op: 'rename', from, to, overwrite? }], paths ending in "/" for
+   * folders) as Highland's runOperations: every one checked against the listing first, as if the earlier ones had run,
+   * and none run unless all pass ({ ran: false, failures }). Then they run in order; R2 has no transactions, so a
+   * storage failure stops them, its result says what was done and the later ones are 424s ({ ran: true, results }).
+   * by: who writes, for history.
+   */
+  async function runOperations(raws, by) {
+    if (!Array.isArray(raws) || !raws.length || raws.length > MAX_OPERATIONS)
+      throw new Refused(400, `Expected 1 to ${MAX_OPERATIONS} operations, got ${Array.isArray(raws) ? raws.length : 0}`)
+    const failures = []
+    const fail = (index, op, e) => {
+      if (!(e instanceof Refused)) throw e
+      failures.push({ index, ...describe(op), status: e.status, error: e.message, ...(e.extra.conflicts && { conflicts: e.extra.conflicts }) })
+    }
+    const ops = []
+    for (const [index, raw] of raws.entries())
+      try {
+        ops[index] = await parseOperation(raw)
+      } catch (e) {
+        fail(index, raw, e)
+      }
+    const files = new Set((await store.list()).map((f) => f.key))
+    const plans = []
+    ops.forEach((op, index) => {
+      try {
+        plans[index] = plan(op, files)
+      } catch (e) {
+        fail(index, op, e)
+      }
+    })
+    if (failures.length) return { ran: false, failures: failures.sort((a, b) => a.index - b.index) }
+    const results = []
+    let failed = false
+    for (const p of plans) {
+      if (failed) {
+        results.push({ ...describe(p), status: 424, error: 'Not run: an earlier operation failed' })
+        continue
+      }
+      let error
+      if (p.op === 'delete') {
+        const deleted = []
+        try {
+          for (const k of p.keys) await store.remove(k), deleted.push(k)
+        } catch (e) {
+          console.error(e)
+          error = `Delete failed: ${e.message}`
+        }
+        await relink(deleted.map((k) => [k, null]), !error && p.path.endsWith('/') ? { from: p.path, to: null } : null)
+        const notDeleted = p.keys.filter((k) => !deleted.includes(k))
+        results.push({ ...describe(p), ...(error ? { status: 500, error, deleted, notDeleted } : { status: 200, deleted }) })
+      } else {
+        const moved = []
+        try {
+          for (const m of p.moves) await store.move(m.from, m.to, by), moved.push(m)
+        } catch (e) {
+          console.error(e)
+          error = `Move failed: ${e.message}`
+        }
+        // A public folder follows once all its files have moved; after a failure it stays with the files left.
+        await relink(moved.map((m) => [m.from, m.to]), !error && p.from.endsWith('/') ? { from: p.from, to: p.to } : null)
+        const notMoved = p.moves.filter((m) => !moved.includes(m))
+        results.push({ ...describe(p), ...(error ? { status: 500, error, moved, copied: [], notMoved } : { status: 200, moved }) })
+      }
+      if (error) failed = true
+    }
+    return { ran: true, results }
+  }
+  const jsonBody = async (request) => {
+    const bytes = await readBody(request, 1024 * 1024)
+    let body
+    try {
+      body = JSON.parse(new TextDecoder().decode(bytes))
+    } catch {}
+    if (!isObject(body)) throw new Refused(400, 'Body must be a JSON object')
+    return body
+  }
+  const opsAnswer = ({ status, body }) => json(status, body)
+
+  // POST /csvmax/query (Highland's handleCsvmax): {"file", "query"} or {"file", "report"}, JSON or CSV with ?format=csv;
+  // only {"file"} describes it.
+  async function csvmaxQuery(request, key, url) {
+    if (key !== 'csvmax/query') throw new Refused(404, `No such csvmax endpoint: /${key}. Use POST /csvmax/query`)
+    if (request.method !== 'POST') throw new Refused(405, `Method ${request.method} not allowed on /csvmax/query`)
+    const format = url.searchParams.get('format') ?? 'json'
+    if (format !== 'json' && format !== 'csv') throw new Refused(400, '"format" must be json or csv')
+    const started = Date.now()
+    const input = await jsonBody(request)
+    const { query } = await import('./csvmax.js')
+    let out
+    try {
+      out = await query(store, { file: input.file, query: input.query, report: input.report }, (p) => bodyKey(p, 'file'))
+    } catch (e) {
+      if (e?.constructor?.name === 'FileError') throw new Refused(e.status, e.message)
+      if (e?.constructor?.name === 'QueryError') throw new Refused(400, e.message)
+      throw e
+    }
+    const { mod, result } = out
+    if (!Array.isArray(result.rows)) return json(200, result)
+    if (format === 'csv') return new Response(mod.toCsv(result), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'no-store' } })
+    return json(200, { columns: result.columns, rows: result.rows, ms: Date.now() - started })
+  }
+
+  // GET <file>?meta[&sampleRows=N] (Highland's handleMeta): a table's metadata, or a base's.
+  async function meta(key, q) {
+    if (!sql) throw new Refused(404, 'This server has no ?meta')
+    const other = ['history', 'version', 'restore', 'public', 'thumb'].find((n) => q.has(n))
+    if (other) throw new Refused(400, `?meta can’t be combined with ?${other}`)
+    const given = q.get('sampleRows') ?? '0'
+    if (!/^\d{1,2}$/.test(given) || Number(given) > 20) throw new Refused(400, '"sampleRows" must be a whole number from 0 to 20')
+    const base = /\.base\.(ya?ml|enc)$/i.test(key)
+    if (!base && !/\.csvy?$/i.test(key))
+      throw new Refused(400, `?meta describes .csv, .csvy, .base.yaml and .base.enc files; ${key} is none of them. Read it with GET /${encodeURI(key)}`)
+    const m = await import('./csvmax.js')
+    return json(200, base ? await m.baseMeta(store, key, Number(given), (p) => bodyKey(p, 'path')) : await m.tableMeta(store, key, Number(given)))
+  }
+
+  // GET /'s public marks, as Highland lists them: a file public by its own link or through a public folder ("via": the
+  // nearest one above it), the public folders that hold files, and the folders inside public ones.
+  async function marked(files) {
+    if (!publicBase || !store.meta) return { count: files.length, files }
+    const all = await links()
+    const folders = Object.keys(all).filter((k) => k.endsWith('/'))
+    const nearest = (key) => folders.filter((f) => f !== key && key.startsWith(f)).sort((a, b) => b.length - a.length)[0]
+    const subfolders = new Set()
+    for (const f of files)
+      for (let i = f.key.indexOf('/'); i >= 0; i = f.key.indexOf('/', i + 1)) if (nearest(f.key.slice(0, i + 1))) subfolders.add(f.key.slice(0, i + 1))
+    return {
+      count: files.length,
+      files: files.map((f) => {
+        const via = nearest(f.key)
+        return all[f.key] || via ? { ...f, public: true, ...(via && { via }) } : f
+      }),
+      publicFolders: folders.filter((d) => files.some((f) => f.key.startsWith(d))).sort(),
+      publicSubfolders: [...subfolders].sort().map((key) => ({ key, via: nearest(key) })),
+    }
   }
 
   async function serve(file, key, extra = {}) {
@@ -277,6 +496,7 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
   // A key the API takes: no empty, . or .. parts, no backslash or null; then whatever the store refuses.
   async function checked(key) {
     if (key.split('/').some((p) => !p || p === '.' || p === '..' || /[\\\0]/.test(p))) throw new Refused(400, `Not a file path: ${key}`)
+    if (sql && key.split('/')[0] === 'csvmax') throw new Refused(400, 'csvmax is reserved on this server')
     await store.check(key)
   }
 
@@ -292,8 +512,14 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
       throw new Refused(400, 'Not a file path')
     }
     const q = url.searchParams
+    const method = request.method
 
-    if (mcp && key === 'mcp') return handleMcp(request, who, { store, checked, followLinks, binary, publicState: (k, on) => publicState(request, k, on), links: store.meta ? links : null, appsGuide: appsGuide && (() => appsGuide(request)) })
+    if (mcp && key === 'mcp') {
+      const { handleMcp } = await import('./mcp.js')
+      return handleMcp(request, who, { store, checked, runOperations, binary, publicState: (k, on) => publicState(request, k, on), links: store.meta ? links : null, appsGuide: appsGuide && (() => appsGuide(request)) })
+    }
+    // Reads only, so a read-only key may query too.
+    if (sql && (key === 'csvmax' || key.startsWith('csvmax/'))) return csvmaxQuery(request, key, url)
     if (!key && q.has('whoami'))
       return json(200, {
         server: 'csvmax',
@@ -301,18 +527,25 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
         key: who.key,
         access: who.access,
         ...(who.admin ? { admin: true } : {}),
+        ...(local ? { local: true } : {}),
         modules: { binary, public: !!(publicBase && store.meta), thumbnails: !!store.thumb, csvmax: bases, keys: !!(store.meta && adminToken), history: !!store.history, mcp },
       })
     if (!key && q.has('keys')) {
       if (!who.admin || !store.meta) throw new Refused(403, 'Only the admin key manages keys')
       return keys(request, url)
     }
-    if (request.method !== 'GET' && who.access !== 'read-write')
+    if (method !== 'GET' && who.access !== 'read-write')
       throw new Refused(403, 'This key is read-only: it can list and read files, but not change them')
-    if (key) await checked(key.endsWith('/') && q.has('public') ? key.slice(0, -1) : key)
-    if (key.endsWith('/') && q.has('public')) return publicLink(request, key)
+    // A folder (a trailing "/") is a path for ?public, DELETE and PATCH only.
+    const folderOk = key.endsWith('/') && (q.has('public') || method === 'DELETE' || method === 'PATCH')
+    if (key) await checked(folderOk ? key.slice(0, -1) : key)
+    if (key && q.has('public')) {
+      const on = { GET: undefined, POST: true, DELETE: false }
+      if (!(method in on)) throw new Refused(405, 'Method not allowed')
+      return json(200, await publicState(request, key, on[method]))
+    }
 
-    if (request.method === 'GET') {
+    if (method === 'GET') {
       if (!key && q.has('bases')) {
         if (!bases) throw new Refused(404, 'This server has no bases list')
         const list = await Promise.all(
@@ -330,11 +563,8 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
         if (request.headers.get('if-none-match') === headers.ETag) return new Response(null, { status: 304, headers })
         return new Response(text, { headers: { ...headers, 'Content-Type': 'application/json' } })
       }
-      if (!key) {
-        const files = (await store.list()).sort((a, b) => (a.key < b.key ? -1 : 1))
-        return json(200, { count: files.length, files })
-      }
-      if (q.has('public')) return publicLink(request, key)
+      if (!key) return json(200, await marked((await store.list()).sort((a, b) => (a.key < b.key ? -1 : 1))))
+      if (q.has('meta')) return meta(key, q)
       if (q.has('history')) {
         if (!store.history) throw new Refused(404, 'This server keeps no history')
         return json(200, { key, versions: await store.history(key) })
@@ -354,9 +584,13 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
       return serve(file, key)
     }
 
-    if (request.method === 'POST') {
-      if (!key) throw new Refused(400, 'missing key')
-      if (q.has('public')) return publicLink(request, key)
+    if (method === 'POST') {
+      // POST / with {"operations": [...]}: bulk deletes and renames, written as "bulk" in history (Highland's source).
+      if (!key) {
+        const { operations } = await jsonBody(request)
+        if (!Array.isArray(operations)) throw new Refused(400, '"operations" must be an array')
+        return opsAnswer(batchResponse(await runOperations(operations, { source: 'bulk', key: who.key })))
+      }
       // A thumbnail of the image's version uploaded at ?of (as GET / or its POST gave it): a 412 when it changed since.
       if (q.has('thumb')) {
         if (!store.putThumb) throw new Refused(404, 'This server keeps no thumbnails')
@@ -380,36 +614,15 @@ export function createApi({ store, tokens = new Map(), adminToken = '', space = 
       return json(200, await store.put(key, bytes, { by: { source: 'rest', key: who.key } }))
     }
 
-    if (request.method === 'DELETE') {
+    // A file, or with a trailing "/" every file under a folder, through the same checks as a bulk request.
+    if (method === 'DELETE') {
       if (!key) throw new Refused(400, 'missing key')
-      if (!(await store.get(key))) return json(404, { op: 'delete', path: key, status: 404, error: `No such object: ${key}` })
-      await store.remove(key)
-      await followLinks(key, null)
-      return json(200, { op: 'delete', path: key, status: 200, deleted: [key] })
+      return opsAnswer(singleResponse(await runOperations([{ op: 'delete', path: key }], { source: 'rest', key: who.key })))
     }
-
-    if (request.method === 'PATCH') {
+    if (method === 'PATCH') {
       if (!key) throw new Refused(400, 'missing key')
-      let body
-      try {
-        body = JSON.parse(new TextDecoder().decode(await readBody(request, 64 * 1024)))
-      } catch {}
-      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Refused(400, 'The body has to be JSON: {"to": "<new path>"}')
-      const rename = { op: 'rename', from: key, to: body.to }
-      if (typeof body.to !== 'string') return json(400, { ...rename, status: 400, error: '"to" must be a string' })
-      const to = body.to.replace(/^\/+/, '')
-      rename.to = to
-      if (body.overwrite !== undefined && typeof body.overwrite !== 'boolean')
-        return json(400, { ...rename, status: 400, error: '"overwrite" must be true or false' })
-      if (!to || to.endsWith('/')) return json(400, { ...rename, status: 400, error: `Invalid path in "to": ${JSON.stringify(body.to)}` })
-      if (key === to) return json(400, { ...rename, status: 400, error: `Source and target are the same: ${key}` })
-      await checked(to)
-      if (!(await store.get(key))) return json(404, { ...rename, status: 404, error: `No such object: ${key}` })
-      if (body.overwrite !== true && (await store.taken(to, key)))
-        return json(409, { ...rename, status: 409, error: `${to} already exists; set "overwrite": true to replace it`, conflicts: [to] })
-      const moved = await store.move(key, to, { source: 'rest', key: who.key })
-      await followLinks(key, to)
-      return json(200, { ...rename, ...moved, status: 200, moved: [{ from: key, to }] })
+      const body = await jsonBody(request)
+      return opsAnswer(singleResponse(await runOperations([{ op: 'rename', from: key, to: body.to, overwrite: body.overwrite }], { source: 'rest', key: who.key })))
     }
     throw new Refused(405, 'Method not allowed')
   }

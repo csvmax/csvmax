@@ -78,7 +78,7 @@ const token = randomBytes(24).toString('base64url')
 // The pages that may call this server: csvmax's own sites, its dev server, and --app's.
 const ORIGINS = new Set(['https://csvmax.com', 'https://csv-max.web.app', 'http://localhost:5173', app.origin])
 // The folder's file server API, as the Cloudflare Worker and the mock server have it (server/api.js).
-const api = createApi({ store: folderStore(rootReal), space: 'local', tokens: new Map([[token, { key: 'local', access: 'read-write' }]]) })
+const api = createApi({ store: folderStore(rootReal), space: 'local', local: true, tokens: new Map([[token, { key: 'local', access: 'read-write' }]]) })
 const authorized = (req) => {
   const sent = Buffer.from(String(req.headers.authorization ?? '').replace(/^Bearer /, ''))
   const mine = Buffer.from(token)

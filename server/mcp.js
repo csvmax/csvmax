@@ -4,13 +4,11 @@
 // Highland's (its createMcpServer): the same names, inputs and descriptions, over this server's store. A read-only key
 // gets only the reading tools (public_link reads only). A file's `version` is its ETag, which edit_file and write_file
 // pass to the store as the version to write over (R2's conditional put), so a write landing in between is refused.
-import { Refused, isText, encEntry, MAX, MAX_ENC } from './api.js'
+import { Refused, isText, MAX, MAX_ENC, batchResponse, singleResponse } from './api.js'
+import { tableMeta, baseMeta, query } from './csvmax.js'
 
 // sql_query, table_metadata and base_metadata are Highland's csvmax module (server/sql/, AlaSQL with its generated code
 // run through noeval.js, since Workers can't make code from strings), loaded on first use.
-const SQL_MAX = 5 * 1024 * 1024
-const META_MAX = 25 * 1024 * 1024
-const BASE_MAX = 1024 * 1024
 const MAX_SAMPLE_ROWS = 20
 const MAX_OPERATIONS = 1000
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05']
@@ -52,11 +50,6 @@ const INSTRUCTIONS =
 
 const APPS_GUIDE_FOOTER = `---
 On this server: read the base and its tables' columns with base_metadata (\`base.apps\` is the base's current apps list). Write the app with write_file at a path ending in \`.app.html\`, usually next to the base file. Then add its entry to the base file's \`apps:\` list with edit_file: one edit that inserts the entry (or the \`apps:\` key at the end, if the base has none), in the file's own indentation, leaving every other key and line as it is. Never rewrite a base file with write_file. An encrypted base (*.base.enc) can't be changed at all: give the user the app's HTML to paste in csvmax (the base's menu → Apps → New app…).`
-
-const ENCRYPTED_APPS_NOTE =
-  'This base is encrypted: its apps are inside its encrypted content, so no tool here can add, change or list ' +
-  'them, and writing this file would break the base. To add an app, give the user its complete HTML to paste in ' +
-  "csvmax, in the base's menu → Apps → New app…"
 
 const str = (description) => ({ type: 'string', description })
 const bool = (description) => ({ type: 'boolean', description })
@@ -189,8 +182,8 @@ const base64 = (bytes) => {
 const TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', svg: 'image/svg+xml', bmp: 'image/bmp', pdf: 'application/pdf' }
 const typeOf = (key) => TYPES[key.split('.').pop().toLowerCase()] ?? 'application/octet-stream'
 
-/** Answer one MCP request. ctx: what api.js gives (store, checked, followLinks, binary, publicState, links, appsGuide); who: the key's { access }. */
-export async function handleMcp(request, who, { store, checked, followLinks, binary, publicState, links, appsGuide }) {
+/** Answer one MCP request. ctx: what api.js gives (store, checked, runOperations, binary, publicState, links, appsGuide); who: the key's { access }. */
+export async function handleMcp(request, who, { store, checked, runOperations, binary, publicState, links, appsGuide }) {
   if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } })
   const out = (id, body) => Response.json({ jsonrpc: '2.0', id, ...body }, { headers: { 'Cache-Control': 'no-store' } })
   const fail = (id, code, message) => out(id ?? null, { error: { code, message } })
@@ -281,95 +274,14 @@ export async function handleMcp(request, who, { store, checked, followLinks, bin
     if (n !== undefined && !(Number.isInteger(n) && n >= 0 && n <= MAX_SAMPLE_ROWS)) throw new Refused(400, `"sampleRows" must be a whole number from 0 to ${MAX_SAMPLE_ROWS}`)
     return n ?? 0
   }
-  async function tableMeta(key, rows) {
-    const tables = await import('./sql/tables.js')
-    if (!tables.isTableFile(key)) {
-      if (/\.base\.enc$/i.test(key)) throw new Refused(400, `${key} is an encrypted csvmax base: its tables are encrypted in the csvmax app and this server can’t read them. Use base_metadata for its name and icon.`)
-      throw new Refused(400, `${key} isn’t a .csv or .csvy file${/\.base\.ya?ml$/i.test(key) ? '; use base_metadata for a base file' : ''}`)
-    }
-    const f = await file(key)
-    if (f.bytes.length > META_MAX) throw new Refused(413, `${key} is ${f.bytes.length} bytes; table metadata reads files up to ${META_MAX}.`)
-    if (!isText(f.bytes)) throw new Refused(400, `${key} isn’t a text file, so it can’t be read as CSV.`)
-    return { path: key, size: f.bytes.length, version: f.etag, ...tables.describeTable(key, new TextDecoder().decode(f.bytes), rows) }
-  }
-  // Every delete or rename is checked first against the listing, earlier ones applied, and runs only if all pass.
+  // Deletes and renames run through the HTTP API's own (api.js runOperations): everything checked before anything
+  // runs, a storage failure partway reported as Highland's batchResponse does. One gets its own result, a list the bulk one.
   async function operations(single, list) {
     readOnly()
     if ((single === undefined) === (list === undefined)) throw new Refused(400, 'Pass either a single file or folder, or a list, but not both')
-    const ops = list ?? [single]
-    if (ops.length > MAX_OPERATIONS) throw new Refused(400, `At most ${MAX_OPERATIONS} operations`)
-    const keys = new Set((await store.list()).map((f) => f.key))
-    const failures = []
-    const plan = []
-    for (const [index, op] of ops.entries()) {
-      try {
-        if (op.op === 'delete') {
-          const key = await keyOf(op.path, { folder: true })
-          const hit = key.endsWith('/') ? [...keys].filter((k) => k.startsWith(key)) : keys.has(key) ? [key] : []
-          if (!hit.length) throw new Refused(404, `No such object: ${key}`)
-          for (const k of hit) keys.delete(k)
-          plan.push({ op: 'delete', path: key, files: hit })
-        } else {
-          const from = await keyOf(op.from, { folder: true })
-          const to = await keyOf(op.to, { folder: true })
-          if (from.endsWith('/') !== to.endsWith('/')) throw new Refused(400, 'Both paths end in "/" to move a folder, or neither does')
-          if (from === to) throw new Refused(400, 'from and to are the same')
-          if (from.endsWith('/') && to.startsWith(from)) throw new Refused(400, `Can't move ${from} into itself`)
-          const hit = from.endsWith('/') ? [...keys].filter((k) => k.startsWith(from)) : keys.has(from) ? [from] : []
-          if (!hit.length) throw new Refused(404, `No such object: ${from}`)
-          const pairs = hit.map((k) => [k, to + k.slice(from.length)])
-          const conflicts = pairs.filter(([, t]) => keys.has(t) && !hit.includes(t)).map(([, t]) => t)
-          if (conflicts.length && op.overwrite !== true) throw new Refused(409, `Target exists: ${conflicts.join(', ')} (set overwrite to replace)`, { conflicts })
-          for (const [k] of pairs) keys.delete(k)
-          for (const [, t] of pairs) keys.add(t)
-          plan.push({ op: 'rename', from, to, pairs })
-        }
-      } catch (e) {
-        if (!(e instanceof Refused)) throw e
-        failures.push({ index, op: op.op, ...(op.op === 'delete' ? { path: op.path } : { from: op.from, to: op.to }), status: e.status, error: e.message })
-      }
-    }
-    if (failures.length) {
-      const body = list ? { error: `${failures.length} operation(s) failed their checks; nothing was run`, failures } : (({ index, ...rest }) => rest)(failures[0])
-      return { isError: true, content: [{ type: 'text', text: JSON.stringify(body) }] }
-    }
-    // R2 has no transactions (nor does Highland's): a storage failure partway stops the run, and the results say
-    // exactly what was and wasn't done, as Highland's batchResponse does.
-    const results = []
-    let failed = false
-    for (const p of plan) {
-      const done = []
-      try {
-        if (p.op === 'delete') {
-          for (const k of p.files) {
-            await store.remove(k)
-            await followLinks(k, null)
-            done.push(k)
-          }
-          if (p.path.endsWith('/')) await followLinks(p.path, null)
-          results.push({ op: 'delete', path: p.path, status: 200, deleted: p.files.length })
-        } else {
-          for (const [k, t] of p.pairs) {
-            await store.move(k, t, by)
-            await followLinks(k, t)
-            done.push(k)
-          }
-          if (p.from.endsWith('/')) await followLinks(p.from, p.to)
-          results.push({ op: 'rename', from: p.from, to: p.to, status: 200, moved: p.pairs.length })
-        }
-      } catch (e) {
-        console.error(e)
-        const what = p.op === 'delete' ? { path: p.path, deleted: done } : { from: p.from, to: p.to, moved: done }
-        results.push({ op: p.op, ...what, status: 500, error: `Storage failed partway: ${done.length} of ${(p.files ?? p.pairs).length} done` })
-        failed = true
-        break
-      }
-    }
-    if (failed) {
-      const body = list ? { error: 'An operation failed partway; see results', results } : results[0]
-      return { isError: true, content: [{ type: 'text', text: JSON.stringify(body) }] }
-    }
-    return JSON.stringify(list ? { results } : results[0])
+    const outcome = await runOperations(list ?? [single], by)
+    const { status, body } = list ? batchResponse(outcome) : singleResponse(outcome)
+    return status === 200 ? JSON.stringify(body) : { isError: true, content: [{ type: 'text', text: JSON.stringify(body) }] }
   }
 
   async function call(name, args) {
@@ -409,58 +321,11 @@ export async function handleMcp(request, who, { store, checked, followLinks, bin
       }
     }
     if (name === 'sql_query') {
-      const sql = await import('./sql/index.js')
-      // A path the API would refuse, a binary or a file over SQL_MAX is an error; a missing file is null (404).
-      const readText = async (path) => {
-        const key = await keyOf(path)
-        const f = await store.get(key)
-        if (!f) return null
-        const bytes = await bytesOf(f.body)
-        if (bytes.length > SQL_MAX) throw new Refused(413, `${key} is ${bytes.length} bytes; sql_query reads files up to ${SQL_MAX}`)
-        if (!isText(bytes)) throw new Refused(400, `${key} isn’t a text file, so it can’t be read as CSV`)
-        return new TextDecoder().decode(bytes)
-      }
-      return sql.forAgent(await sql.execute(readText, { file: args.file, query: args.query, report: args.report }))
+      const { mod, result } = await query(store, { file: args.file, query: args.query, report: args.report }, keyOf)
+      return mod.forAgent(result)
     }
-    if (name === 'table_metadata') return JSON.stringify(await tableMeta(await keyOf(args.path), sampleRows(args.sampleRows)))
-    if (name === 'base_metadata') {
-      const key = await keyOf(args.path)
-      const rows = sampleRows(args.sampleRows)
-      if (/\.base\.enc$/i.test(key)) {
-        const f = await file(key)
-        const head = encEntry({}, f.bytes)
-        if (head.error) throw new Refused(422, `Couldn’t read ${key}: ${head.error}`)
-        return JSON.stringify({ path: key, size: f.bytes.length, version: f.etag, encrypted: true, ...head, note: ENCRYPTED_APPS_NOTE })
-      }
-      if (!/\.base\.ya?ml$/i.test(key)) throw new Refused(400, `${key} isn’t a base file (*.base.yaml or *.base.enc)${/\.csvy?$/i.test(key) ? '; use table_metadata for a table file' : ''}`)
-      const f = await file(key)
-      if (f.bytes.length > BASE_MAX) throw new Refused(413, `${key} is ${f.bytes.length} bytes; base files are read up to ${BASE_MAX}.`)
-      if (!isText(f.bytes)) throw new Refused(400, `${key} isn’t a text file, so it can’t be read as YAML.`)
-      const { load } = await import('js-yaml')
-      let doc
-      try {
-        doc = load(new TextDecoder().decode(f.bytes))
-      } catch (e) {
-        throw new Refused(422, `Couldn’t read ${key}: ${e.reason ?? e.message}`)
-      }
-      if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Refused(422, `Couldn’t read ${key}: it isn’t a YAML mapping`)
-      const { tables: listed, ...base } = doc
-      const tables = []
-      // One at a time, so at most one table's text is in memory.
-      for (const entry of Array.isArray(listed) ? listed : []) {
-        const given = typeof entry === 'string' ? entry : typeof entry?.path === 'string' ? entry.path : ''
-        const path = given.trim().replace(/^\/+|\/+$/g, '')
-        const named = typeof entry?.name === 'string' ? entry.name.trim() : ''
-        const name = named || path.split('/').at(-1).replace(/\.csvy?$/i, '')
-        try {
-          if (!path) throw new Refused(400, 'The entry has no path')
-          tables.push({ name, ...(await tableMeta(await keyOf(path), rows)) })
-        } catch (e) {
-          tables.push({ name, path, error: e.message })
-        }
-      }
-      return JSON.stringify({ path: key, size: f.bytes.length, version: f.etag, base, tables })
-    }
+    if (name === 'table_metadata') return JSON.stringify(await tableMeta(store, await keyOf(args.path), sampleRows(args.sampleRows)))
+    if (name === 'base_metadata') return JSON.stringify(await baseMeta(store, await keyOf(args.path), sampleRows(args.sampleRows), keyOf, { note: true }))
     if (name === 'public_link') {
       if (args.public !== undefined) readOnly()
       if (args.public !== undefined && typeof args.public !== 'boolean') throw new Refused(400, '"public" has to be true or false')
