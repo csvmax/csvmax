@@ -39,7 +39,7 @@ import { themeNow } from './apps.js'
 
 const SqlDialog = defineAsyncComponent(() => import('./components/SqlDialog.vue'))
 const PathPicker = defineAsyncComponent(() => import('./components/PathPicker.vue'))
-// Server files (FileManager), the desktop's first icon on a remote server: fetched with its window.
+// Server files (FileManager), opened from the connection box or Open file: fetched with its window.
 const FileManager = defineAsyncComponent(() => import('./components/FileManager.vue'))
 const BaseDetails = defineAsyncComponent(() => import('./components/BaseDetails.vue'))
 
@@ -1327,11 +1327,9 @@ const newBaseDialog = ref('')
 async function openServerFile(key) {
   if (await leaveAll()) emit('leave', server.pagePath(key))
 }
-// --- Server files: on a remote server (server.js remoteFiles), the desktop's first icon opens the file manager in a
-// window as big as a table's; from Open file, it is that window on a desktop, else its own page. ---
+// --- Server files: from the connection box or Open file (on a remote server, server.js remoteFiles), the file manager
+// in a window as big as a table's on a desktop, else its own page. ---
 const FILES = 'files'
-const serverFiles = ref(false)
-server.remoteFiles().then((yes) => (serverFiles.value = yes))
 function openFiles() {
   if (!desktop.value) return void leaveAll().then((ok) => ok && location.assign(server.withLink(server.filesPath)))
   desk.open(FILES, { w: 980, h: 600, fill: 0.82 })
@@ -1340,7 +1338,6 @@ function openFiles() {
 }
 function closeFiles() {
   desk.close(FILES)
-  nextTick(() => desk.el.value?.querySelector('[data-files-icon]')?.focus({ preventScroll: true }))
 }
 function onFilesKey(e) {
   if (!escCloses(e)) return
@@ -1562,19 +1559,7 @@ watch(tables, (list) => {
         :tabindex="desktop ? -1 : undefined"
       >
         <div v-if="desktop" class="icons" role="list" aria-label="Apps and tables">
-          <!-- Server files first (on a remote server), then the base-level apps, in their order, then the tables. -->
-          <div v-if="serverFiles" role="listitem">
-            <button
-              class="table-icon"
-              :class="{ open: desk.has(FILES) }"
-              data-files-icon
-              :title="`Every file on ${server.host.value} — ${desk.visible(FILES) ? 'bring its window to the front' : desk.has(FILES) ? 'restore its window' : 'open it in a window'}`"
-              @click="openFiles"
-            >
-              <BaseIcon icon="hard-drive" :color="base.iconColor" class="table-tile" />
-              <span class="table-name">Server files</span>
-            </button>
-          </div>
+          <!-- The base-level apps, in their order, then the tables. -->
           <div v-for="a in levelApps" :key="a.path" role="listitem">
             <button
               class="table-icon"

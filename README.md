@@ -1663,8 +1663,8 @@ stand-in, files in memory) all run, each over its own store.
 only tables and bases: Highland's `/ui/` file manager, brought into csvmax
 with its look, light and dark. Open it at `/app/server-files` (csvmax.com's,
 or the same path on your own Worker), with **Server files** in the Open file
-dialog, or from a base in desktop layout, where it is the first icon and
-opens in a window. The URL follows the folder or file shown
+dialog, or with **Server files** in the connection box (click the server's name
+at bottom right); in a base in desktop layout it opens in a window. The URL follows the folder or file shown
 (`/app/server-files/photos/2026/`), so the browser's Back works and a link
 opens the same place. The page's header has only ← (back to csvmax) and the
 theme switch; the breadcrumb starts at **Server files** (its hard-drive
