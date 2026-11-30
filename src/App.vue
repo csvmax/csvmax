@@ -1363,6 +1363,11 @@ async function fetchServerFile(key) {
   return (await server.fetchFile(key)) ?? (newFiles().includes(key) ? { entry: null, content: '' } : null)
 }
 
+/** Server files (the Open file dialog's), on a remote server: its page, after this file saved what was waiting. */
+async function openServerFiles() {
+  if (await leaveServerFile()) location.assign(server.withLink(server.filesPath))
+}
+
 async function openServerFile(key) {
   if (!(await leaveServerFile())) return
   busy.value = `Opening ${key}…`
@@ -2540,6 +2545,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
       :note="openNote"
       :open-key="serverKey"
       :locked="locked"
+      @server-files="openServerFiles"
       @open-server="openServerFile"
       @open-base="openBase"
       @new-base="pathDialog = 'base'"

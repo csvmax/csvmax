@@ -1656,6 +1656,39 @@ repository has one implementation of it, `server/api.js`, which the
 Cloudflare server below, `npx csvmax` and `scripts/mock-server.mjs` (a local
 stand-in, files in memory) all run, each over its own store.
 
+### Server files
+
+**Server files** is a file manager for every file on a remote server, not
+only tables and bases: Highland's `/ui/` file manager, brought into csvmax
+with its look, light and dark. Open it at `/app/server-files` (csvmax.com's,
+or the same path on your own Worker), with **Server files** in the Open file
+dialog, or from a base in desktop layout, where it is the first icon and
+opens in a window. The URL follows the folder or file shown
+(`/app/server-files/photos/2026/`), so the browser's Back works and a link
+opens the same place.
+
+- Folders with breadcrumbs, a search across the whole server (`/` focuses
+  it), sizes, file counts and dates; thumbnails for images.
+- Upload files or whole folders (buttons, or drop them anywhere), with
+  **Optimize images** (csvmax's own: resized, location removed) and a
+  thumbnail made in the browser; paste an image to upload it as
+  `pasted-<time>.png`. New folder, New file (a text file, edited in place).
+- Per row: download, public link (files and folders), rename (a path such as
+  `archive/notes.md` moves it too), move (a folder picker), delete. Tick rows
+  for **Move…** and **Delete…** on many at once (one bulk request, checked
+  before anything runs).
+- A file opens in a view: text files in an editor (Save, ⌘S), Markdown with a
+  preview, images, PDFs; others download. **History** lists its earlier
+  versions (with who wrote each) and restores one, on servers that keep them.
+- A `.csv`, `.csvy`, `.base.yaml` or `.base.enc` file opens in csvmax
+  itself (in a window, from a base's desktop).
+- A read-only key sees everything and can download, but gets no upload, edit,
+  move or delete.
+
+It shows only for a remote server: csvmax's own Cloudflare server below, or
+Highland. Not with `npx csvmax` (whose files are in a folder on your
+computer; its whoami says `"local": true`) and not in the demo.
+
 ### Host your own on Cloudflare
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/csvmax/csvmax)
@@ -1694,7 +1727,11 @@ R2's free tiers cover personal use.
   page listing its folders and files, with sort, a quick search and its
   `index.md` or `README.md` above. Thumbnails for S and M cards (made by csvmax in the browser, kept
   under `.csvmax/thumbs/`), and **Upload…** is csvmax's own uploader, with
-  Optimize images.
+  Optimize images. **Server files** (above) at `/app/server-files`, with the
+  REST requests it needs, as Highland's: bulk `POST /` with `{"operations"}`,
+  folder `PATCH` and `DELETE`, and `?public` on folders. Also Highland's
+  `POST /api/csvmax/query` (SQL or a saved report over a table, JSON or CSV)
+  and `GET /api/<file>?meta`, so scripts can use them without MCP.
 - The API is at `/api/`, and also answers other origins (CORS), so
   csvmax.com or a dev server can connect to it with its URL and a key.
 - **Agents (MCP)**: `https://<your worker>/api/mcp` is an MCP server
@@ -1709,7 +1746,7 @@ R2's free tiers cover personal use.
   `restore_version`. A read-only key gets only the reading ones. `version` (a
   file's ETag, as on Highland) makes `edit_file` and `write_file` refuse,
   atomically, a file that changed since; `file_history` says when each version
-  was replaced and which key wrote it (REST or MCP). `sql_query` runs a read-only SELECT (AlaSQL, as Run SQL) over a CSV or
+  was replaced and which key wrote it (REST, bulk or MCP). `sql_query` runs a read-only SELECT (AlaSQL, as Run SQL) over a CSV or
   CSVY file, the table `data`, joining other files named as `[path/file.csv]`,
   or runs one of its saved reports by title; formula columns are worked out
   first, as the app shows them. It is Highland's csvmax module

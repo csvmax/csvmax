@@ -95,9 +95,10 @@ Remove an item when it is fixed; add new ones as they come up.
   at it.
 - Edits made in the second before closing the page are lost if you leave
   anyway; the page only warns, it can't save while closing.
-- Rename, move and delete are for one file at a time: folders can't be
-  renamed or deleted from csvmax (Highland can, with a trailing `/`), and a
-  move keeps the file's format.
+- In the Open file dialog, rename, move and delete are for one file at a time,
+  and a move keeps the file's format. Folders and many files at once are in
+  Server files, which shows only for a remote server: with `npx csvmax` a
+  folder is renamed or deleted in your own file manager.
 - Another tab learns where its file went only when it was moved from the same
   browser (`csvmax:server-moves`, the last 50); moved from another device,
   the tab only knows it is gone and offers to save it as a copy. The same
@@ -130,8 +131,6 @@ Remove an item when it is fixed; add new ones as they come up.
 - Named keys and public links are each one JSON file in the bucket
   (`.csvmax/keys.json`, `.csvmax/public.json`), read and written whole without
   a lock: two changes at the same moment (two keys made at once) can lose one.
-- A public link can't be turned off from csvmax (there is no request for it);
-  moving the file keeps its link, deleting it drops the link.
 - Manage keys… has no "copy a link" for a read-only key: the `?open=` link is
   written by hand (Demo mode and links).
 - A move is a copy and a delete (R2 has no rename): the moved file gets a new
@@ -151,10 +150,10 @@ Remove an item when it is fixed; add new ones as they come up.
 - File history (Highland's rules): saves by one key keep a version only once
   it is 15 minutes old, so the edits between two kept versions are only in
   the newer one. Each kept version lists the file's history folder in R2 to
-  prune it to 20. History… only shows
-  for files the Open file dialog lists (CSV and CSVY) and the open file, not
-  for a deleted file (its versions are kept, but only the API reaches them),
-  nor in a base's tables. The preview leaves a CSVY's front matter out and
+  prune it to 20. History… shows for files the Open file dialog lists (CSV
+  and CSVY), the open file and any text file in Server files, not for a
+  deleted file (its versions are kept, but only the API reaches them), nor in
+  a base's tables. The preview leaves a CSVY's front matter out and
   shows the first 30 rows.
 - Public pages (`/p-md/`, folder pages, `server/pages/` and `pages/`,
   Highland's): each page lists the bucket once (to check its relative links,
@@ -178,8 +177,10 @@ Remove an item when it is fixed; add new ones as they come up.
   tools/list, every tool) against the mock and `wrangler dev`, not with a real
   MCP client. Stateless and JSON only: no sessions, no server-sent events, no
   notifications from the server. As on Highland, R2 has no transactions:
-  folder renames and deletes run file by file, and a storage failure partway
-  stops and reports which files were done. History follows Highland's rules
+  folder renames and deletes (MCP, and REST's bulk `POST /`, `PATCH` and
+  `DELETE`, which run the same code) go file by file, and a storage failure
+  partway stops and reports which files were done; a move's `copied` is
+  always empty, as each file is copied and deleted before the next. History follows Highland's rules
   (`server/history.js`) but not its layout: versions sit under the file's key,
   not a history id with tombstones, so a version kept before a move is copied
   along. The tool code is a hand copy of Highland's:
@@ -195,6 +196,33 @@ Remove an item when it is fixed; add new ones as they come up.
   (412), and the card loads the image.
 - A key is checked by hashing it on every request (SHA-256, the stored list
   read from R2 for any key that isn't the admin's).
+- `POST /api/csvmax/query` and `GET /api/<file>?meta` are Highland's over
+  `server/csvmax.js`, with `sql_query`'s CPU limits; tried with curl against
+  the mock and `wrangler dev`, not by a real script or agent.
+
+## Server files (the file manager)
+
+- Brought over from Highland's `/ui/`, but not tried against a live Highland
+  server: only `wrangler dev` (the Worker, local R2) and the mock. Highland's
+  REST shapes and CORS (every method, any header) look right for it on paper.
+- Left out from Highland's file manager: its Add image dialog (Squoosh codecs,
+  resize and quality per image; csvmax's Optimize images is the browser's
+  encoder), the Uploaded view, its own keys page, sign-in and space switcher
+  (csvmax has Connect and Manage keys…), the Markdown zoom, and the history
+  diff against the current file (csvmax's History dialog previews a version
+  instead). Images open in the file view, not Highland's image dialog.
+- Writes from Server files are REST writes to the server (`source: rest`),
+  not Highland's `ui` (its file manager sends `X-Highland-Source: ui`, which
+  csvmax doesn't send and its own server doesn't read): a save there and a
+  script with the same key count as one writer for the 15-minute rule.
+- On R2 a move is a copy, so a moved image's thumbnail is dropped and made
+  again the next time a read-write key shows its folder.
+- New file makes only text files; a `.csv`, `.csvy` or base name is refused
+  with a pointer to csvmax's own New file… and New base….
+- The desktop window opens at the root each time; it doesn't keep the folder
+  it showed.
+- Paste uploads files and images from the clipboard (an image as
+  `pasted-<time>.png`), not text.
 
 ## Local mode (npx csvmax)
 

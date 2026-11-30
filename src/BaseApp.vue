@@ -39,6 +39,8 @@ import { themeNow } from './apps.js'
 
 const SqlDialog = defineAsyncComponent(() => import('./components/SqlDialog.vue'))
 const PathPicker = defineAsyncComponent(() => import('./components/PathPicker.vue'))
+// Server files (FileManager), the desktop's first icon on a remote server: fetched with its window.
+const FileManager = defineAsyncComponent(() => import('./components/FileManager.vue'))
 const BaseDetails = defineAsyncComponent(() => import('./components/BaseDetails.vue'))
 
 // Base mode: the base file baseKey (a *.base.yaml file on the server, see base.js) with every table it lists open
@@ -1324,6 +1326,33 @@ const newBaseDialog = ref('')
 async function openServerFile(key) {
   if (await leaveAll()) emit('leave', server.pagePath(key))
 }
+// --- Server files: on a remote server (server.js remoteFiles), the desktop's first icon opens the file manager in a
+// window as big as a table's; from Open file, it is that window on a desktop, else its own page. ---
+const FILES = 'files'
+const serverFiles = ref(false)
+server.remoteFiles().then((yes) => (serverFiles.value = yes))
+function openFiles() {
+  if (!desktop.value) return void leaveAll().then((ok) => ok && location.assign(server.withLink(server.filesPath)))
+  desk.open(FILES, { w: 980, h: 600, fill: 0.82 })
+  desk.label(FILES, 'Server files', 'folder-open')
+  desk.restore(FILES)
+}
+function closeFiles() {
+  desk.close(FILES)
+  nextTick(() => desk.el.value?.querySelector('[data-files-icon]')?.focus({ preventScroll: true }))
+}
+function onFilesKey(e) {
+  if (!escCloses(e)) return
+  e.preventDefault()
+  closeFiles()
+}
+/** A table or base opened from Server files: this base's table in its window, another base, or the file on its own. */
+function openFromFiles(key) {
+  const t = tables.value.find((x) => x.path === key)
+  if (t) return openTable(t)
+  if (server.isBase(key)) return openOtherBase(key)
+  openServerFile(key)
+}
 async function openOtherBase(key, create = false) {
   if (key === props.baseKey && !create) return
   if (await leaveAll()) emit('open-base', key, { create })
@@ -1515,7 +1544,19 @@ watch(tables, (list) => {
         :tabindex="desktop ? -1 : undefined"
       >
         <div v-if="desktop" class="icons" role="list" aria-label="Apps and tables">
-          <!-- The base-level apps first, in their order, then the tables. -->
+          <!-- Server files first (on a remote server), then the base-level apps, in their order, then the tables. -->
+          <div v-if="serverFiles" role="listitem">
+            <button
+              class="table-icon"
+              :class="{ open: desk.has(FILES) }"
+              data-files-icon
+              :title="`Every file on ${server.host.value} — ${desk.visible(FILES) ? 'bring its window to the front' : desk.has(FILES) ? 'restore its window' : 'open it in a window'}`"
+              @click="openFiles"
+            >
+              <BaseIcon icon="folder-open" :color="base.iconColor" class="table-tile" />
+              <span class="table-name">Server files</span>
+            </button>
+          </div>
           <div v-for="a in levelApps" :key="a.path" role="listitem">
             <button
               class="table-icon"
@@ -1691,6 +1732,29 @@ watch(tables, (list) => {
             />
           </div>
         </section>
+        <section
+          v-if="desktop && desk.has(FILES)"
+          v-show="desk.visible(FILES)"
+          class="table-win app-win window"
+          :class="{ front: desk.front(FILES), max: desk.wins[FILES]?.max }"
+          :style="desk.style(FILES)"
+          role="dialog"
+          aria-label="Server files"
+          tabindex="-1"
+          :data-win="FILES"
+          @pointerdown.capture="desk.raise(FILES)"
+          @focusin="desk.raise(FILES)"
+          @keydown="onFilesKey"
+        >
+          <WindowEdges v-if="!desk.wins[FILES]?.max" :win-key="FILES" />
+          <div class="win-bar" @pointerdown="!$event.target.closest('button') && desk.grab($event, FILES)" @dblclick="!$event.target.closest('button') && desk.toggleMax(FILES)">
+            <BaseIcon icon="folder-open" :color="base.iconColor" class="win-tile" />
+            <span class="win-title">Server files</span>
+            <WindowControls :win-key="FILES" maximize />
+            <button class="win-close" aria-label="Close Server files" title="Close (Esc)" @click="closeFiles"><span class="x" /></button>
+          </div>
+          <div class="app-body"><FileManager @open="openFromFiles" /></div>
+        </section>
         <!-- Apps Button fields opened: windows on a desktop, popups on a layer over the page in tabs. -->
         <DeskScope :desk="desktop ? desk : popupDesk">
           <div :ref="(el) => (popupDesk.el.value = el)" :class="desktop ? 'button-apps' : 'popup-layer'">
@@ -1845,6 +1909,7 @@ watch(tables, (list) => {
       v-if="openDialog"
       in-base
       :open-key="baseKey"
+      @server-files="openFiles"
       @open-server="openServerFile"
       @open-base="openOtherBase"
       @new-base="newBaseDialog = 'base'"

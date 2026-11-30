@@ -275,11 +275,13 @@ async function request(conn, key, { json, query = '', ...init } = {}) {
   if (viaAccess && (res.type === 'opaqueredirect' || res.status === 401)) throw (endAccess(conn), new ServerError(ACCESS_ENDED, 401))
   if (res.ok) return res
   let reason = ''
+  let body = null
   try {
-    reason = (await res.json()).error ?? ''
+    body = await res.json()
+    reason = body?.error ?? ''
   } catch {}
   const s = res.status
-  throw new ServerError(
+  throw Object.assign(new ServerError(
     s === 401 || s === 403
       ? `the server refused the token (${s})`
       : s === 413
@@ -291,7 +293,7 @@ async function request(conn, key, { json, query = '', ...init } = {}) {
             : `${reason || 'server error'} (${s})`,
     s,
     reason
-  )
+  ), { body })
 }
 
 /** [{ key, size, uploaded }] on the server. */
@@ -484,8 +486,9 @@ export async function connectAccess() {
 // File history (csvmax's server on Cloudflare: whoami modules.history): the versions a file's saves replaced.
 /** Whether the server keeps file history. */
 export const hasHistory = async () => !!connection.value && !demo.value && (await serverInfo())?.modules?.history === true
-/** A file's kept versions, newest first: [{ version, size, uploaded }]. */
-export const listVersions = async (key) => (await (await request(connection.value, key, { query: '?history' })).json()).versions ?? []
+/** A file's kept versions, newest first: [{ version, size, uploaded }] (Highland's { id, time } read as those). */
+export const listVersions = async (key) =>
+  ((await (await request(connection.value, key, { query: '?history' })).json()).versions ?? []).map((v) => ({ ...v, version: v.version ?? v.id, uploaded: v.uploaded ?? v.time }))
 /** A kept version's text. */
 export const readVersion = async (key, version) => (await request(connection.value, key, { query: `?version=${encodeURIComponent(version)}` })).text()
 /** Put a kept version back as the file (the server keeps the one it replaces): { key, size, uploaded }. */
@@ -509,27 +512,33 @@ export const revokeKey = (id) => request(connection.value, '', { method: 'DELETE
  */
 export async function publicUrl(key, folder = false) {
   const path = folder ? `${pathKey(key)}/` : pathKey(key)
-  const ask = async (method) => {
-    let res
-    try {
-      res = await request(connection.value, path, { method, query: '?public' })
-    } catch (e) {
-      if (e.status === 403 && /read-only/i.test(e.reason)) throw new ServerError('the key is read-only, so it can’t make files public', 403, e.reason)
-      if (e.status === 403 && /public module/i.test(e.reason)) throw new ServerError('public links are off on this server', 403, e.reason)
-      if (e.status === 404) throw new ServerError('not found on the server (404)', 404, e.reason)
-      throw e
-    }
-    let info = null
-    try {
-      info = await res.json()
-    } catch {}
-    if (typeof info?.public !== 'boolean') throw new ServerError('the server doesn’t make public links')
-    return info
-  }
-  let info = await ask('GET')
-  if (!info.public) info = await ask('POST')
+  let info = await publicLink(path)
+  if (!info.public) info = await publicLink(path, true)
   if (!info.public || typeof info.url !== 'string') throw new ServerError('the server didn’t give it a public link')
   return info.url
+}
+/**
+ * A file's public link (a folder's: path ending in "/"), as Highland's ?public gives it: { path, public, url?, thumbUrl?,
+ * renderedUrl?, via?, ownUrl? }. on true turns it on (POST), false off (DELETE); left out, it is read. Throws a
+ * ServerError saying why not.
+ */
+export async function publicLink(path, on) {
+  let res
+  try {
+    res = await request(connection.value, path, { method: on === undefined ? 'GET' : on ? 'POST' : 'DELETE', query: '?public' })
+  } catch (e) {
+    if (e.status === 403 && /read-only/i.test(e.reason)) throw new ServerError('the key is read-only, so it can’t make files public', 403, e.reason)
+    if (e.status === 403 && /public module/i.test(e.reason)) throw new ServerError('public links are off on this server', 403, e.reason)
+    if (e.status === 404) throw new ServerError('not found on the server (404)', 404, e.reason)
+    if (e.status === 409) throw new ServerError(e.reason || 'it is public through its folder', 409, e.reason)
+    throw e
+  }
+  let info = null
+  try {
+    info = await res.json()
+  } catch {}
+  if (typeof info?.public !== 'boolean') throw new ServerError('the server doesn’t make public links')
+  return info
 }
 
 // --- Server path cells ---------------------------------------------------
@@ -815,6 +824,72 @@ export async function deleteFile(key) {
   await request(connection.value, key, { method: 'DELETE' })
   follow(key, null)
 }
+
+// --- Server files (FileManager): csvmax's own file manager, only for a remote server --------------------------------
+// Shown while connected to a server that answers GET /?whoami (Highland, or csvmax's own on Cloudflare), unless whoami
+// says its files are on this computer ("local": true, npx csvmax) or it is the demo.
+/** Whether Server files is offered for this connection. */
+export async function remoteFiles(conn = connection.value) {
+  if (!conn || conn.local || (same(conn, connection.value) && demo.value)) return false
+  const info = await serverInfo(conn)
+  return !!info && info.local !== true && !isDemoInfo(info)
+}
+// The file manager's page: /app/server-files, then what it shows: a folder (/app/server-files/notes/2026/) or a file
+// csvmax doesn't open itself (/app/server-files/notes/today.md).
+export const filesPath = `${homePath}server-files`
+/** What a Server files page path shows: '' for the root, a folder ending in "/" or a file; null when it isn't one. */
+export function filesRoute(path) {
+  if (path !== filesPath && !path.startsWith(`${filesPath}/`)) return null
+  try {
+    return path.slice(filesPath.length + 1).split('/').map(decodeURIComponent).join('/')
+  } catch {
+    return ''
+  }
+}
+/** The page path of a folder ('' for the root, else ending in "/") or a file in Server files. */
+export const filesPage = (path) => (path ? `${filesPath}/${encodeKey(path)}` : filesPath)
+/**
+ * Everything GET / says: { files: [{ key, size, uploaded, thumb?, public?, via? }], publicFolders: ['notes/'],
+ * publicSubfolders: [{ key, via }] } (the last two Highland's, and this repository's server's, public folders).
+ */
+export async function listAll() {
+  const res = await request(connection.value, '')
+  const data = await res.json().catch(() => null)
+  if (!Array.isArray(data?.files)) throw new ServerError('That doesn’t look like a file server: GET / didn’t return a list of files.')
+  return { files: data.files.filter((f) => f && typeof f.key === 'string'), publicFolders: data.publicFolders ?? [], publicSubfolders: data.publicSubfolders ?? [] }
+}
+/** A file's bytes, with the type the server sends. */
+export const readBlob = async (key) => (await request(connection.value, key)).blob()
+/**
+ * Deletes and renames ([{ op: 'delete', path } | { op: 'rename', from, to, overwrite? }], folders ending in "/") in one
+ * request (POST / with {"operations": [...]}): all checked first, none run unless all pass. The files moved and
+ * deleted take what this browser keeps about them along (recent files, views, the moves other tabs read). A refusal is
+ * a ServerError whose body (the server's answer: { failures } or { results }) says why.
+ */
+export async function bulk(operations) {
+  listed = null
+  thumbs = null
+  const res = await fetchJson('', { method: 'POST', json: { operations } })
+  // What ran, ran: also when a later operation failed partway.
+  for (const r of res.body?.results ?? []) {
+    for (const m of r.moved ?? []) follow(m.from, m.to)
+    for (const k of r.deleted ?? []) follow(k, null)
+  }
+  if (!res.ok) throw Object.assign(new ServerError(res.body?.error ?? `server error (${res.status})`, res.status, res.body?.error ?? ''), { body: res.body })
+  return res.body
+}
+// A request whose refusal's body is wanted as it is (bulk's failures), not only its error.
+async function fetchJson(key, init) {
+  try {
+    const r = await request(connection.value, key, init)
+    return { ok: true, status: r.status, body: await r.json().catch(() => null) }
+  } catch (e) {
+    if (!e.status) throw e
+    return { ok: false, status: e.status, body: e.body ?? { error: e.reason || e.message } }
+  }
+}
+/** The images' thumbnails are read from the list again next time (files were uploaded or moved). */
+export const forgetThumbs = () => (thumbs = null)
 
 // Files moved (to: the new key) or deleted (to: null) from this browser, per server URL: { [url]: [from, to][] },
 // newest last. A tab whose file is gone from the server looks here for where it went.

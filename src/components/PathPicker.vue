@@ -31,6 +31,10 @@ const props = defineProps({
   // The column's Upload folder: where Upload… always opens, when set.
   uploadFolder: { type: String, default: '' },
   uploadFirst: Boolean,
+  // Server files' Move…: what is moved ("notes.md", "3 items"), for the title. The picker then has a row for the
+  // server's top level, no Upload…, and refuses the folders in blocked ('a/b', folders being moved) and what is in them.
+  moving: { type: String, default: '' },
+  blocked: { type: Array, default: () => [] },
 })
 const emit = defineEmits(['done'])
 
@@ -93,7 +97,9 @@ const kindIcon = (r) =>
 const isMarked = (p) => (props.multi ? ticked.value.has(p) : p === current)
 
 /** A file (or with Folders only, a folder) clicked: picked, or with multi checked or unchecked in the Paths box. */
+const isBlocked = (p) => props.blocked.some((b) => p === b || p.startsWith(`${b}/`))
 function choose(p) {
+  if (isBlocked(p)) return void (pickError.value = 'A folder can’t go inside itself.')
   if (!props.multi) return finish([p])
   const values = pathValues(path.value)
   path.value = (ticked.value.has(p) ? values.filter((v) => v !== p) : [...values, p]).join('\n')
@@ -166,7 +172,7 @@ async function finish(values) {
   }
   done(values.join('\n'))
 }
-const use = () => finish(props.multi ? pathValues(path.value) : pathValues(path.value).slice(0, 1))
+const use = () => (props.moving ? choose(pathKey(path.value)) : finish(props.multi ? pathValues(path.value) : pathValues(path.value).slice(0, 1)))
 const onClose = () => answered || emit('done', null)
 
 // Upload…: opens in the column's Upload folder, else where the first path is (its folder), else where the column's
@@ -217,9 +223,9 @@ onMounted(async () => {
   <dialog ref="dialog" class="path-picker" aria-labelledby="picker-title" @close="onClose" @keydown.esc.stop @pointerdown.self="dialog.close()">
     <form @submit.prevent="use">
       <div class="head">
-        <h2 id="picker-title">{{ (multi ? MULTI_TITLES : TITLES)[pick] ?? TITLES.all }}</h2>
+        <h2 id="picker-title">{{ moving ? `Move ${moving}` : (multi ? MULTI_TITLES : TITLES)[pick] ?? TITLES.all }}</h2>
         <button
-          v-if="connection && canUpload"
+          v-if="connection && canUpload && !moving"
           type="button"
           class="upload"
           :disabled="busy || demo"
@@ -235,7 +241,10 @@ onMounted(async () => {
           <p v-if="error" class="error" role="alert"><span class="dot" />{{ error }} <button type="button" class="link" @click="refresh">Try again</button></p>
           <p v-else-if="!files" class="muted">Loading the files on {{ host }}…</p>
           <template v-else>
-            <div v-for="r in rows" :key="r.type + r.path" class="item" :class="{ current: isMarked(r.path) }">
+            <div v-if="moving" class="item">
+              <button type="button" class="row" role="treeitem" @click="choose('')"><Icon name="folder" class="kind folder" /><span class="name">Top level of {{ host }}</span></button>
+            </div>
+            <div v-for="r in rows" :key="r.type + r.path" class="item" :class="{ current: isMarked(r.path), blocked: moving && isBlocked(r.path) }">
               <button
                 v-if="folders"
                 type="button"
@@ -295,7 +304,7 @@ onMounted(async () => {
       </div>
 
       <label class="field">
-        <span>{{ multi ? 'Paths, one per line' : 'Path' }}</span>
+        <span>{{ moving ? 'Into folder' : multi ? 'Paths, one per line' : 'Path' }}</span>
         <textarea
           v-if="multi"
           id="picker-path"
@@ -310,13 +319,14 @@ onMounted(async () => {
         <input v-else id="picker-path" v-model="path" v-bind="NO_FILL" name="picker-path" class="mono" spellcheck="false" :placeholder="folders ? 'folder/subfolder' : 'folder/name.md'" />
       </label>
       <p class="note">
-        From the server root, like <span class="mono">personal/books/notes/dune.md</span>. Type or edit {{ multi ? 'them' : 'it' }} by hand, or {{ multi ? 'click above to add or take out' : 'pick above' }}.
+        <template v-if="moving">Click a folder to move into it, or type one, such as <span class="mono">archive/2026</span>: a new folder is made by moving into it.</template>
+        <template v-else>From the server root, like <span class="mono">personal/books/notes/dune.md</span>. Type or edit {{ multi ? 'them' : 'it' }} by hand, or {{ multi ? 'click above to add or take out' : 'pick above' }}.</template>
         <template v-if="makePublic"> Each is made public and its public URL written instead: anyone with the link can open it.</template>
       </p>
       <p v-if="pickError" class="error pick-error" role="alert"><span class="dot" />{{ pickError }}</p>
       <div class="actions">
         <button type="button" @click="dialog.close()">Cancel</button>
-        <button type="submit" class="primary" :disabled="busy">{{ busy ? 'Making public…' : multi ? 'Use these paths' : 'Use this path' }}</button>
+        <button type="submit" class="primary" :disabled="busy">{{ busy ? 'Making public…' : moving ? 'Move here' : multi ? 'Use these paths' : 'Use this path' }}</button>
       </div>
     </form>
   </dialog>
@@ -373,6 +383,7 @@ input:focus, textarea:focus { outline: 1px solid var(--blue); outline-offset: -1
 .item { display: flex; align-items: center; }
 .item:hover, .item:focus-within { background: var(--hover); }
 .item.current { box-shadow: inset 3px 0 0 var(--blue); }
+.item.blocked { opacity: 0.4; }
 .row { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; min-height: 30px; padding: 4px 10px; text-align: left; }
 .row:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .caret-button { display: flex; align-items: center; justify-content: center; flex: none; width: 18px; height: 26px; padding: 0; }

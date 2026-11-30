@@ -8,6 +8,11 @@ import { welcome, DEMO, leftDemo } from './demo.js'
 
 // Base mode, loaded with the first base opened: the app's own code stays as it was for a single file.
 const BaseApp = defineAsyncComponent(() => import('./BaseApp.vue'))
+// Server files (/app/server-files): the remote server's file manager in place of a file or a base.
+const FileManager = defineAsyncComponent(() => import('./components/FileManager.vue'))
+const filesPage = server.filesRoute(location.pathname) !== null
+/** A table or a base opened from Server files: its page, loaded afresh (Back comes back to the file manager). */
+const openFromFiles = (key) => location.assign(server.withLink(server.pagePath(key)))
 
 // What the page shows: one file (App, as the URL names it), or a base (BaseApp) while one is open: { key, create },
 // create for a new base not written yet. A link to a base while not connected opens App, which asks to connect
@@ -191,8 +196,9 @@ else start()
     <p v-else class="lead" role="status">{{ selfServed || accessFirst ? '' : local !== null ? 'Opening the folder…' : 'Opening the link…' }}</p>
   </div>
   <template v-else>
+    <FileManager v-if="filesPage" page @open="openFromFiles" />
     <BaseApp
-      v-if="base"
+      v-else-if="base"
       :key="base.key"
       :base-key="base.key"
       :create="base.create"

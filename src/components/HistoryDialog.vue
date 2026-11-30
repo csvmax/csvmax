@@ -17,6 +17,9 @@ const picked = ref('')
 const text = ref(null)
 const busy = ref(false)
 const done = ref('')
+// Who wrote a version (Highland's sources; csvmax's server records the same): the file manager, MCP, REST or bulk.
+const SOURCES = { ui: 'File manager', mcp: 'MCP', rest: 'REST', bulk: 'Bulk' }
+const who = (v) => [SOURCES[v.source] ?? v.source, v.key].filter(Boolean).join(' · ')
 
 async function load() {
   try {
@@ -85,7 +88,7 @@ onMounted(() => {
           <li v-for="v in versions" :key="v.version">
             <button type="button" role="option" :aria-selected="v.version === picked" :class="{ on: v.version === picked }" @click="pick(v.version)">
               <span>{{ when(v.uploaded) }}</span>
-              <span class="muted">{{ size(v.size) }}</span>
+              <span class="muted">{{ size(v.size) }}<template v-if="who(v)"> · {{ who(v) }}</template></span>
             </button>
           </li>
         </ul>

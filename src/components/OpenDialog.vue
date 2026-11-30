@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, defineAsyncComponent } from 'vue'
-import { host, connection, listFiles, recentFiles, isTable, isCsvy, isBase, fileTree, demo, DEMO_OFF, viaAccess, hasHistory } from '../server.js'
+import { host, connection, listFiles, recentFiles, isTable, isCsvy, isBase, fileTree, demo, DEMO_OFF, viaAccess, hasHistory, remoteFiles } from '../server.js'
 import { Icon } from '../icons.js'
 import { NO_FILL } from '../pickers.js'
 
@@ -23,7 +23,7 @@ const props = defineProps({
 // open-base (key) and new-base: a base, as open-server and new are for a file; new-sealed-base: an encrypted one. upload: Upload… (a file from this
 // computer, which App uploads; one dropped on the dialog goes to App's drop) and paste (CSV text from the clipboard,
 // uploaded the same way). disconnect: the locked dialog's way out.
-const emit = defineEmits(['open-server', 'open-base', 'new', 'new-base', 'new-sealed-base', 'move', 'delete', 'history', 'upload', 'paste', 'disconnect', 'close'])
+const emit = defineEmits(['server-files', 'open-server', 'open-base', 'new', 'new-base', 'new-sealed-base', 'move', 'delete', 'history', 'upload', 'paste', 'disconnect', 'close'])
 
 const dialog = ref(null)
 const files = ref(null)
@@ -50,6 +50,9 @@ const off = computed(() => (demo.value ? { disabled: true, title: DEMO_OFF } : {
 // History… beside them, on a server that keeps it (csvmax's own on Cloudflare).
 const history = ref(false)
 hasHistory().then((yes) => (history.value = yes))
+// Server files (FileManager), on a remote server: all its files, not only tables and bases.
+const serverFiles = ref(false)
+remoteFiles().then((yes) => (serverFiles.value = yes))
 
 const byKey = computed(() => new Map((files.value ?? []).map((f) => [f.key, f])))
 const recent = computed(() => recentFiles().filter((k) => byKey.value.has(k)))
@@ -166,6 +169,9 @@ defineExpose({ refresh })
       </div>
 
       <div class="foot">
+        <button v-if="serverFiles" class="files" :title="`Every file on ${host}: folders, images, uploads, public links`" @click="pick('server-files')">
+          <Icon name="folder" class="kind folder" />Server files
+        </button>
         <!-- A file from this computer goes to the server first (App's upload), as does one dropped on the page. -->
         <button
           v-if="!inBase"
@@ -271,6 +277,7 @@ button { border: none; background: transparent; color: var(--ink); font: inherit
 .dot { flex: none; width: 10px; height: 10px; background: var(--red); }
 .link { color: var(--blue); text-decoration: underline; padding: 0; }
 .foot { display: flex; gap: 8px; }
+.foot .files { display: inline-flex; align-items: center; gap: 7px; }
 .foot .spacer { flex: 1; }
 .foot button:disabled { opacity: 0.45; cursor: default; }
 </style>
