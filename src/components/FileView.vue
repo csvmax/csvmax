@@ -8,6 +8,24 @@ import PublicLink from './PublicLink.vue'
 // Fetched (with Comark) the first time a Markdown file is previewed.
 const ComarkReader = defineAsyncComponent(() => import('./ComarkReader.vue'))
 
+// The Markdown preview's zoom (csvmax's table zoom steps, 1 is 100%) and page width, as Highland's, kept in this
+// browser for every Markdown file.
+const ZOOMS = [0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2]
+const WIDTHS = { S: '680px', M: '960px', L: 'none' }
+const ZOOM_KEY = 'csvmax:markdown-zoom'
+const WIDTH_KEY = 'csvmax:markdown-width'
+const zoom = ref(ZOOMS.includes(Number(localStorage.getItem(ZOOM_KEY))) ? Number(localStorage.getItem(ZOOM_KEY)) : 1)
+const width = ref(WIDTHS[localStorage.getItem(WIDTH_KEY)] ? localStorage.getItem(WIDTH_KEY) : 'M')
+function setZoom(step) {
+  const i = ZOOMS.indexOf(zoom.value)
+  zoom.value = step === 0 ? 1 : ZOOMS[Math.min(Math.max(i + step, 0), ZOOMS.length - 1)]
+  localStorage.setItem(ZOOM_KEY, String(zoom.value))
+}
+function setWidth(w) {
+  width.value = w
+  localStorage.setItem(WIDTH_KEY, w)
+}
+
 // One open file in Server files that csvmax doesn't open itself (Highland's FileView): text in a plain editor (Markdown
 // with a rendered preview too), an image or a PDF shown, anything else offered as a download. info: the listing's
 // { size, uploaded }, or null for a new file, created by its first save. history: the server keeps file history (its
@@ -170,6 +188,16 @@ function download() {
         <button class="danger" @click="emit('delete')"><Icon name="trash" /> Delete</button>
       </template>
       <div class="spacer" />
+      <template v-if="markdown && tab === 'preview' && kind === 'text'">
+        <div class="sub widths" role="group" aria-label="Page width">
+          <button v-for="(_, w) in WIDTHS" :key="w" :class="{ on: width === w }" :aria-pressed="width === w" :title="{ S: 'Narrow page', M: 'Medium page', L: 'Full width' }[w]" @click="setWidth(w)">{{ w }}</button>
+        </div>
+        <div class="zoom" role="group" aria-label="Preview text size">
+          <button title="Smaller text" aria-label="Smaller text" :disabled="zoom === ZOOMS[0]" @click="setZoom(-1)"><span class="minus" /></button>
+          <button class="level" title="Reset to 100%" @click="setZoom(0)">{{ Math.round(zoom * 100) }}%</button>
+          <button title="Larger text" aria-label="Larger text" :disabled="zoom === ZOOMS.at(-1)" @click="setZoom(1)"><span class="plus" /></button>
+        </div>
+      </template>
       <span v-if="dirty" class="edited"><span class="tri" />Unsaved changes</span>
       <span v-else-if="info" class="meta">{{ formatSize(info.size) }} · {{ formatDate(info.uploaded) }}</span>
       <span v-else class="meta">New file: it’s created when you save it</span>
@@ -181,7 +209,7 @@ function download() {
       <template v-else-if="kind === 'text'">
         <textarea v-show="tab === 'text'" v-model="text" class="editor" :readonly="!writable" spellcheck="false" :aria-label="`Contents of ${path}`" />
         <div v-if="tab === 'preview' && markdown" class="preview">
-          <div class="page"><ComarkReader :source="text"><p class="muted">Rendering…</p></ComarkReader></div>
+          <div class="page" :style="{ maxWidth: WIDTHS[width] }"><div :style="{ zoom }"><ComarkReader :source="text"><p class="muted">Rendering…</p></ComarkReader></div></div>
         </div>
         <div v-else-if="tab === 'preview' && svg" class="media"><img :src="url" :alt="path" /></div>
         <div v-else-if="jsonPreview" class="json">
@@ -224,6 +252,14 @@ function download() {
 .editor { flex: 1; min-height: 0; padding: 14px 20px; border: none; resize: none; background: var(--surface); color: var(--ink); font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.6; tab-size: 4; }
 .preview { flex: 1; overflow: auto; padding: 20px 28px 40px; font-size: 15px; line-height: 1.6; }
 .page { max-width: 960px; margin: 0 auto; }
+/* CSS zoom on the document inside the page scales all of it (text, code, math, images), and nothing else. */
+.widths { margin-right: 8px; }
+.zoom { display: flex; align-items: center; margin-right: 12px; border: 1px solid var(--edge); }
+.bar .zoom button { display: grid; place-items: center; min-width: 28px; height: 26px; padding: 0 6px; }
+.bar .zoom .level { min-width: 52px; border-left: 1px solid var(--line); border-right: 1px solid var(--line); font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.minus, .plus { position: relative; width: 10px; height: 10px; }
+.minus::before, .plus::before, .plus::after { content: ''; position: absolute; inset: 4px 0; background: currentColor; }
+.plus::after { inset: 0 4px; }
 .json { flex: 1; overflow: auto; }
 .json pre { margin: 0; padding: 14px 20px; font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.6; tab-size: 4; white-space: pre-wrap; overflow-wrap: anywhere; }
 .json-error { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 20px; border-bottom: 1px solid var(--line); color: var(--red); font-size: 13px; }
