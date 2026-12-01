@@ -2518,7 +2518,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
       </span>
       <span v-if="gridNote && tab === 'table'" class="grid-note" role="status"><span class="tick" />{{ gridNote }}</span>
       <div class="spacer" />
-      <span v-if="doc && tab === 'table'" class="hint">Double-click or Enter to edit · Right-click for rows and columns</span>
+      <span v-if="doc && tab === 'table'" class="hint mouse-hint">Double-click or Enter to edit · Right-click for rows and columns</span>
       <span v-else-if="doc && tab === 'gallery'" class="hint">Click a card to open it · {{ sort ? 'Clear the sort to drag cards' : 'Drag to reorder' }}</span>
       <!-- A desktop has one, at the bottom of the page (BaseApp). -->
       <ServerConnect v-if="!desktop" ref="connectButton" :inert="!!busy" @disconnect="disconnectServer" @server-files="openServerFiles" />
@@ -2983,6 +2983,8 @@ button.more-item .changed::before { content: ''; display: inline-block; width: 7
 .edited { display: flex; align-items: center; gap: 7px; }
 .edited .tri { width: 10px; height: 10px; }
 .hint { color: var(--muted); }
+/* The table's hint names a mouse and keys: not on a touch screen (iPad among them). */
+@media (hover: none), (pointer: coarse) { .mouse-hint { display: none; } }
 .save { display: flex; align-items: center; gap: 7px; color: var(--muted-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .save .mark { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #2f9e44; }
 .save.new .mark, .save.saving .mark { background: none; border: 1.5px solid var(--muted); }
