@@ -60,4 +60,38 @@ if (edge?.showPopover && matchMedia('(display-mode: standalone)').matches) {
     attributeFilter: ['open'],
   })
   document.addEventListener('toggle', (e) => e.target.popover && e.target !== edge && e.newState === 'open' && raise(), true)
+
+  // The status bar keeps the color the strip had at that first tap too (--bg), on iPad: on iPhone WebKit samples it
+  // again as the page changes. Only a page load makes it look again, so on iPad, once the page's background is no
+  // longer that color (the theme switched, a base with its own background opened or closed), the page reloads, at
+  // its own URL: the base or file open now. Not at once: when it has settled, no dialog or popover is open (Edit
+  // details changing the background), and nothing is unsaved (the pages' own beforeunload handlers, asked with a
+  // made-up beforeunload: App's while a save waits or failed, BaseApp's while its tables, notepads or sealed file do).
+  const ua = navigator.userAgent
+  const iPad = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
+  const bgNow = () => getComputedStyle(root).getPropertyValue('--bg').trim()
+  let sampled = ''
+  let timer
+  const busy = () => {
+    if (document.hidden || document.querySelector('dialog[open], [popover]:popover-open:not(.ios-edge)')) return true
+    const e = new Event('beforeunload', { cancelable: true })
+    dispatchEvent(e)
+    return e.defaultPrevented
+  }
+  const check = (wait) => {
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      if (!sampled || bgNow() === sampled) return
+      if (busy()) return check(1000)
+      location.reload()
+    }, wait)
+  }
+  if (iPad) {
+    const first = () => (sampled ||= bgNow())
+    addEventListener('pointerdown', first, { capture: true, once: true })
+    addEventListener('keydown', first, { capture: true, once: true })
+    new MutationObserver(() => check(600)).observe(root, { attributes: true, attributeFilter: ['data-theme', 'style'] })
+    document.addEventListener('close', () => sampled && check(600), true)
+    document.addEventListener('visibilitychange', () => sampled && check(600))
+  }
 }

@@ -826,10 +826,11 @@ Remove an item when it is fixed; add new ones as they come up.
 - The iOS 27 Home Screen app's top-edge blur is kept off by an undocumented
   WebKit behavior (`.ios-edge` in src/style.css, kept above every dialog and
   popover in the top layer by src/theme.js). Read from WebKit's source, not
-  tried on iOS here. On iPad WebKit settles the top edge at the first tap and
-  keeps it while the strip lives, so (per the source) the status bar keeps the
-  color it had then: a theme or base background changed later shows there only
-  after a reload. An iOS update can bring the blur back; if a step in csvmax
+  tried on iOS here (the owner confirmed it on an iPad). On iPad WebKit settles
+  the top edge at the first tap and keeps it while the strip lives, so the status
+  bar keeps the color it had then; theme.js reloads the page (iPad only, once
+  nothing is unsaved and no dialog is open) when the background changes from it.
+  That reload closes desktop windows and drops undo history. An iOS update can bring the blur back; if a step in csvmax
   brings it back without a reload, the strip was removed or hidden, or something
   above it was at the top edge at the first tap (style.css's comment). Never
   replace the strip: a copy is another element, and WebKit drops the old one.
