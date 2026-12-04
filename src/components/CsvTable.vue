@@ -5800,6 +5800,13 @@ function build() {
   footer.addEventListener('click', onSummaryClick)
   table.on('tableBuilt', () => {
     ready = true
+    // The rows' container as wide as the columns, also when only group headers show (all collapsed): Tabulator's
+    // virtual renderer, unlike its basic one, doesn't size it then, so it shrank to the widest header's text and
+    // the headers with it (table.css). Kept by the headers' size, which any column width or visibility change moves.
+    const { rowManager, columnManager } = table
+    new ResizeObserver(() => rowManager.tableElement.style.setProperty('--columns-width', `${columnManager.getWidth()}px`)).observe(
+      columnManager.headersElement
+    )
     watchRowsShown()
     addControls()
     // Nothing selected to start with: Tabulator selects the first cell (an arrow key does that; see reselect), and

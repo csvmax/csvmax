@@ -84,6 +84,8 @@
 .tabulator .tabulator-tableholder { overflow-anchor: none; }
 
 .tabulator .tabulator-tableholder .tabulator-table {
+  /* Set by CsvTable (build): rows of group headers only stay as wide as the columns. */
+  min-width: var(--columns-width, 0);
   background: var(--surface);
   color: var(--ink);
 }
