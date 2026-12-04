@@ -1049,6 +1049,21 @@ save a CSVY copy of it and point the table there.
   go into an "N more" menu, and the one shown always keeps a tab. In the
   toolbar (and the Text view's bar), **Table | Gallery | Text** takes the place
   of Open file; Gallery is there while that table has Gallery view on.
+- **Reordering by dragging**: drag a table's tab left or right, or on a
+  desktop an icon up or down (into another column too), to put it somewhere
+  else; a blue bar shows where it lands, a copy of it follows the pointer, and
+  Esc cancels. Mouse, pen and touch all work; a click (or tap) that doesn't
+  move past a few pixels still picks or opens. Tables and apps each keep to
+  their own list: the desktop's app icons stay before the tables', and a table
+  dropped by them lands next to the nearest table. There is one order for
+  each: the tables' is the base file's `tables:` list (the one Edit details →
+  Tables orders), so the tabs and the desktop's table icons always match; the
+  base-level apps' is their order in `apps:`, shown by the header's app
+  buttons and the desktop's app icons (the header's buttons aren't dragged;
+  a view or on-demand app keeps its place in the list). A drop saves the base
+  file at once, merged with changes made elsewhere as any save of it is (an
+  encrypted base too); the table shown and the open windows stay as they
+  are. Off with a read-only key, in the demo, and while npx csvmax is stopped.
 - **Every table stays open**, with its own view, undo history, unsaved edits
   and saving, as a single file has them: switch to another table and back and
   nothing is lost, and its Table tab is scrolled where you left it (as it is

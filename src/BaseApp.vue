@@ -36,6 +36,7 @@ import DeskScope from './components/DeskScope.vue'
 import AppButtons from './components/AppButtons.vue'
 import { createBridge } from './appbridge.js'
 import { themeNow } from './apps.js'
+import { listDrag } from './drag.js'
 
 const SqlDialog = defineAsyncComponent(() => import('./components/SqlDialog.vue'))
 const PathPicker = defineAsyncComponent(() => import('./components/PathPicker.vue'))
@@ -628,7 +629,11 @@ async function mergeSealed(a, mine, theirs) {
   const A = byId(a)
   const M = byId(mine)
   const T = byId(theirs)
-  const order = [...mine.tables.map((t) => t.id), ...theirs.tables.map((t) => t.id).filter((id) => !M.has(id))]
+  // In mine's order, or theirs when only that side reordered (or added or took out) tables.
+  const ids = (c) => (c?.tables ?? []).map((t) => t.id)
+  const [first, second] = same(ids(mine), ids(a)) ? [theirs, M] : [mine, T]
+  const firstIds = new Set(ids(first))
+  const order = [...ids(first), ...[...second.keys()].filter((id) => !firstIds.has(id))]
   const tables = []
   for (const id of order) {
     const [x, m, t] = [A.get(id), M.get(id), T.get(id)]
@@ -1072,7 +1077,8 @@ const openedApps = ref(new Set())
 const appHtml = ref({})
 const appKey = (a) => `a:${a.path}`
 const appShown = (a) => (desktop.value ? desk.visible(appKey(a)) : a.path === activeApp.value)
-const openedList = computed(() => levelApps.value.filter((a) => openedApps.value.has(a.path)))
+// In the order they were opened, not the base's: reordering the apps moves no frame (which would load it again).
+const openedList = computed(() => [...openedApps.value].map((p) => levelApps.value.find((a) => a.path === p)).filter(Boolean))
 // Tables an app read as their view: laid out (offstage) from then on, so their grid is there for the next read.
 const appTables = ref(new Set())
 const bridge = createBridge({
@@ -1493,6 +1499,59 @@ function disconnectStopped() {
   emit('leave', server.homePath)
 }
 
+// --- Reordering: a table's tab, or a desktop icon, dragged to another place --------------------------------------------
+// The tables' order is the base file's tables: list (Edit details' Tables edits it too), so the tabs and the desktop's
+// table icons always show the same order; the base-level apps' is their order in its apps: list, shown by the header's
+// app buttons and the desktop's app icons. A drop saves the base file as any change here does (saveLive: merged with
+// one made elsewhere, the encrypted file sealed again). Off where the base file can't be saved: the demo, a read-only
+// key (whoami says so), npx csvmax stopped.
+const writable = ref(false)
+server.serverInfo().then((info) => (writable.value = info?.access !== 'read-only'))
+const canArrange = computed(() => writable.value && !server.demo.value && !server.stopped.value)
+/** Table id moved next to table refId (after it, or before it), and saved. */
+function moveTable(id, refId, after) {
+  const t = tables.value.find((x) => x.id === id)
+  const list = tables.value.filter((x) => x.id !== id)
+  const at = list.findIndex((x) => x.id === refId)
+  if (!t || at < 0) return
+  list.splice(at + (after ? 1 : 0), 0, t)
+  if (list.every((x, i) => x === tables.value[i])) return
+  tables.value = list
+  saveLive().catch(() => {})
+}
+/** Base-level app path moved next to the one at refPath; the base's other apps (views, on demand) keep their places. */
+function moveApp(path, refPath, after) {
+  const level = levelApps.value.map((a) => a.path)
+  const order = level.filter((p) => p !== path)
+  const at = order.indexOf(refPath)
+  if (at < 0 || !level.includes(path)) return
+  order.splice(at + (after ? 1 : 0), 0, path)
+  if (order.every((p, i) => p === level[i])) return
+  const byPath = new Map(base.value.apps.map((a) => [a.path, a]))
+  let k = 0
+  base.value.apps = base.value.apps.map((a) => (level.includes(a.path) ? byPath.get(order[k++]) : a))
+  saveLive().catch(() => {})
+}
+/** A desktop icon pressed: dragged within its own list (the apps' or the tables'), a click otherwise. */
+function onIconDown(e, kind, id) {
+  if (!canArrange.value) return
+  const sel = kind === 'app' ? '[data-app-icon]' : '[data-table-icon]'
+  const items = () => [...desk.el.value.querySelectorAll(`.icons ${sel}`)]
+  listDrag(e, {
+    item: e.currentTarget,
+    items,
+    vertical: true,
+    drop: (from, to) => {
+      const ref = items()[to]
+      if (kind === 'app') moveApp(id, ref.dataset.appIcon, to > from)
+      else moveTable(id, Number(ref.dataset.tableIcon), to > from)
+    },
+  })
+}
+// The tables' and apps' sections in a fixed order (opened first): a reorder moves no frame in the page, which would
+// load its app again.
+const sectionTables = computed(() => [...tables.value].sort((a, b) => a.id - b.id))
+
 // The header's events, the same in every table's App and in the page without one.
 const headerOn = {
   pick: (id) => {
@@ -1505,6 +1564,7 @@ const headerOn = {
   layout: setLayout,
   'delete-report': deleteReport,
   'move-report': moveReport,
+  'move-table': moveTable,
   'open-another': showOpen,
   close: closeBase,
   encrypt: () => (encryptStep.value = { left: tables.value.filter((t) => !apps.get(t.id)?.opened()).map((t) => t.name) }),
@@ -1644,9 +1704,10 @@ watch(tables, (list) => {
           <div v-for="a in levelApps" :key="a.path" role="listitem">
             <button
               class="table-icon"
-              :class="{ open: desk.has(appKey(a)) }"
+              :class="{ open: desk.has(appKey(a)), arrange: canArrange }"
               :data-app-icon="a.path"
-              :title="`${a.name} (app) — ${appShown(a) ? 'bring its window to the front' : desk.has(appKey(a)) ? 'restore its window' : 'open it in a window'}`"
+              :title="`${a.name} (app) — ${appShown(a) ? 'bring its window to the front' : desk.has(appKey(a)) ? 'restore its window' : 'open it in a window'}${canArrange ? '; drag to reorder' : ''}`"
+              @pointerdown="onIconDown($event, 'app', a.path)"
               @click="openApp(a.path)"
             >
               <BaseIcon :icon="a.icon || 'app-window'" :color="base.iconColor" class="table-tile" />
@@ -1657,8 +1718,10 @@ watch(tables, (list) => {
             <button
               :ref="(el) => setIcon(t.id, el)"
               class="table-icon"
-              :class="{ open: desk.has(winKey(t)) }"
-              :title="`${t.path} — ${shown(t) ? 'bring its window to the front' : desk.has(winKey(t)) ? 'restore its window' : 'open it in a window'}`"
+              :class="{ open: desk.has(winKey(t)), arrange: canArrange }"
+              :data-table-icon="t.id"
+              :title="`${t.path} — ${shown(t) ? 'bring its window to the front' : desk.has(winKey(t)) ? 'restore its window' : 'open it in a window'}${canArrange ? '; drag to reorder' : ''}`"
+              @pointerdown="onIconDown($event, 'table', t.id)"
               @click="openTable(t)"
             >
               <BaseIcon icon="table-2" :color="base.iconColor" class="table-tile" />
@@ -1668,7 +1731,7 @@ watch(tables, (list) => {
           </div>
         </div>
         <section
-          v-for="t in tables"
+          v-for="t in sectionTables"
           v-show="shown(t) || offstage(t)"
           :key="t.id"
           :ref="(el) => setSection(t.id, el)"
@@ -1733,6 +1796,7 @@ watch(tables, (list) => {
                 :layout="base.layout"
                 :small="small"
                 :active-app="activeApp"
+                :arrange="canArrange"
                 v-on="headerOn"
               />
             </template>
@@ -1836,6 +1900,7 @@ watch(tables, (list) => {
               :layout="base.layout"
               :small="small"
               :active-app="activeApp"
+              :arrange="canArrange"
               v-on="headerOn"
             />
             <div class="spacer" />
@@ -1939,7 +2004,7 @@ watch(tables, (list) => {
         </div>
       </div>
       <footer v-if="desktop" class="desk-foot">
-        <span class="hint">Click an icon to open it · Drag a window by its title bar (double-click it to maximize), resize it from its edges</span>
+        <span class="hint">Click an icon to open it{{ canArrange ? ', drag it to reorder' : '' }} · Drag a window by its title bar (double-click it to maximize), resize it from its edges</span>
         <div class="spacer" />
         <ServerConnect @disconnect="disconnect" @server-files="openFiles" />
       </footer>
@@ -2224,6 +2289,7 @@ watch(tables, (list) => {
   color: var(--ink);
 }
 .table-icon:hover { background: var(--hover); }
+.table-icon.arrange { touch-action: none; }
 .table-icon:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .table-icon.open { border-color: var(--line); }
 .table-icon.open::after { content: ''; position: absolute; top: 6px; right: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--ink); }

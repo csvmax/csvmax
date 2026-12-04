@@ -214,3 +214,23 @@ textarea:focus, input:focus { outline: none; }
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 13px;
 }
+
+/* Reordering a list by dragging (drag.js listDrag): a base's tabs and desktop icons. The bar where it lands is over
+   the copy that follows the pointer. */
+.list-ghost {
+  /* Over the item's own (scoped) position. */
+  position: fixed !important;
+  z-index: 10002;
+  margin: 0 !important;
+  pointer-events: none;
+  opacity: 0.85;
+  background: var(--surface) !important;
+  color: var(--ink) !important;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.22);
+  outline: 1px solid var(--edge);
+}
+.list-dragged { opacity: 0.35; }
+.drop-bar { position: fixed; z-index: 10003; pointer-events: none; background: var(--link); border-radius: 2px; }
+.drop-bar.across { height: 4px; }
+.drop-bar.upright { width: 4px; }
+body.list-dragging, body.list-dragging * { cursor: grabbing !important; user-select: none; }

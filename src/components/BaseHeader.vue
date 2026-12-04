@@ -5,6 +5,7 @@ import ReportsMenu from './ReportsMenu.vue'
 import { baseSqlPrompt } from '../prompts.js'
 import { Icon } from '../icons.js'
 import { demo, DEMO_OFF } from '../server.js'
+import { listDrag } from '../drag.js'
 
 // Base mode's part of the header, in place of the Table / Gallery / Text tabs: the base's icon and name, a menu
 // (its path, Edit details…, SQL reports, Open another base…, Close this base), then a tab per table. Tables that
@@ -28,9 +29,11 @@ const props = defineProps({
   small: Boolean,
   // The path of the base-level app shown (BaseApp's AppButtons), or '': no table's tab looks picked meanwhile.
   activeApp: { type: String, default: '' },
+  // Whether the tabs can be dragged to reorder the base's tables (BaseApp's canArrange: the base file can be saved).
+  arrange: Boolean,
 })
 const emit = defineEmits([
-  'layout', 'pick', 'edit', 'open-report', 'new-report', 'delete-report', 'move-report', 'open-another', 'close', 'encrypt', 'decrypt',
+  'layout', 'pick', 'move-table', 'edit', 'open-report', 'new-report', 'delete-report', 'move-report', 'open-another', 'close', 'encrypt', 'decrypt',
 ])
 
 const root = ref(null)
@@ -71,6 +74,17 @@ const shown = computed(() => {
 })
 const hidden = computed(() => items.value.filter((t) => !shown.value.some((x) => x.key === t.key)))
 const pickItem = (t) => emit('pick', t.table)
+// A tab dragged left or right: move-table (id, the id of the table it lands next to, after it). Among the tabs shown;
+// the ones in "N more" keep their places after them.
+function onTabDown(e, t) {
+  if (!props.arrange) return
+  const tabs = () => [...list.value.querySelectorAll('.tab')]
+  listDrag(e, {
+    item: e.currentTarget,
+    items: tabs,
+    drop: (from, to) => emit('move-table', t.table, shown.value[to].table, to > from),
+  })
+}
 let busy = false
 async function fit() {
   const el = list.value
@@ -173,8 +187,9 @@ watch(() => items.value.map((t) => t.name).join('\n'), () => nextTick(fit))
         class="tab"
         role="tab"
         :aria-selected="t.on"
-        :class="{ on: t.on }"
-        :title="t.title"
+        :title="arrange ? `${t.title} — drag to reorder` : t.title"
+        :class="{ on: t.on, arrange }"
+        @pointerdown="onTabDown($event, t)"
         @click="pickItem(t)"
       >
         {{ t.name }}<span v-if="(states[t.table] === 'saving' || states[t.table] === 'error')" class="mark" :class="states[t.table]" :title="states[t.table] === 'error' ? 'Not saved' : 'Saving…'" />
@@ -240,6 +255,7 @@ watch(() => items.value.map((t) => t.name).join('\n'), () => nextTick(fit))
 }
 /* The hover color stops above the transparent bottom border, which overlaps the header's rule. */
 .tab:hover:not(.on) { background: var(--hover); background-clip: padding-box; }
+.tab.arrange { touch-action: none; }
 .tab.on { background: var(--fill); color: var(--fill-ink); border-bottom-color: var(--fill); }
 .mark { flex: none; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; opacity: 0.7; }
 .mark.error { border: none; border-radius: 0; background: var(--red); opacity: 1; }

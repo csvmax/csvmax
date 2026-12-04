@@ -577,6 +577,19 @@ Remove an item when it is fixed; add new ones as they come up.
 - New table… writes its file as soon as Create table is pressed: canceling Edit
   details afterwards leaves the file on the server, outside the base.
 
+- Reordering by dragging (tabs, desktop icons): no keyboard way to reorder
+  (Edit details' arrows are that way). Only the tabs shown can be dragged:
+  a table in "N more" can't, and a tab can't be dropped into that menu. The
+  header's app buttons aren't draggable (the desktop's app icons or Edit
+  details reorder them). A drag doesn't scroll the desktop. Desktop icons and
+  draggable tabs have `touch-action: none`, so a touch on them never scrolls
+  the page; a desktop whose icons overflow can't be scrolled by a finger
+  starting on an icon. Two pages that reorder the tables (or reorder and
+  change the list in Edit details) at the same time aren't combined: the
+  tables list is one part of the base file, and this page's wins.
+  Turned off from whoami's `access` only (read-only); a server that refuses
+  writes another way shows the save error after the drop.
+
 ## Full screen
 
 - The frame's rim copies macOS windows measured from screenshots: a 1 CSS px
