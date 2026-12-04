@@ -479,6 +479,13 @@ onMounted(() => dialog.value.showModal())
                 </label>
                 <span v-if="!tables.length" class="muted">no tables yet</span>
               </div>
+              <!-- edits: true in the base file. Off, the app only reads; a read-only key keeps every app read-only. -->
+              <div class="views">
+                <label class="view-pick" :class="{ on: a.edits }">
+                  <input v-model="a.edits" type="checkbox" :aria-label="`${a.name} can edit data`" />Can edit data
+                </label>
+                <span class="muted">{{ a.edits ? 'changes cells, adds and deletes rows, as your own edits (⌘Z undoes them)' : 'reads only' }}</span>
+              </div>
               <div v-if="iconFor === a.key" class="app-icons">
                 <input
                   v-model="appSearch"

@@ -48,7 +48,7 @@ import {
   SortModule,
   TooltipModule,
 } from 'tabulator-tables'
-import { letters, typed, cellValue, parseTsv, tsvField } from '../csv.js'
+import { letters, typed, cellValue, parseTsv, tsvField, columnNames } from '../csv.js'
 import { markdownTable } from '../mdtable.js'
 import { formulaPrompt, samplesOf } from '../prompts.js'
 import * as summary from '../summary.js'
@@ -5961,6 +5961,131 @@ onUnmounted(() => {
   table?.destroy()
 })
 
+// --- Edits from a base's apps (appbridge.js) -----------------------------------
+//
+// An app with edits: true changes cells, adds rows and deletes rows, each call one step in this table's history,
+// through the paths the grid's own edits take (a paste's cells, + Add row's row, Delete row's), so formulas, links,
+// sorting, saving and the change events follow. A row is named by its place in the file and its key: a hash of its
+// file cells when the app read it, so an edit never lands on another row (one moved there, or this one edited
+// since). A value is checked as its column's editor checks typing: one that doesn't fit is refused, nothing changes.
+
+/** A row's key: a hash (cyrb53) of its file cells' text, as base 36. fields: csvFields(). */
+function rowKey(row, fields) {
+  const s = fields.map((f) => String(row.data[f] ?? '')).join('\u0001')
+  let h1 = 0xdeadbeef
+  let h2 = 0x41c6ce57
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    h1 = Math.imul(h1 ^ c, 2654435761)
+    h2 = Math.imul(h2 ^ c, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)
+}
+
+const STALE = 'that row changed or is gone since the app read it: read the rows again (csvmax.rows) and use the new row'
+
+/** The row an app names (its place id and key from appRows): there, or the one row with that key elsewhere. */
+function appRow(id, key) {
+  if (typeof key !== 'string') throw new Error('that row was read before the table was laid out: read the rows again')
+  const all = table.rowManager.rows
+  const fields = csvFields()
+  if (Number.isInteger(id) && all[id] && rowKey(all[id], fields) === key) return all[id]
+  const same = all.filter((r) => rowKey(r, fields) === key)
+  if (same.length === 1) return same[0]
+  throw new Error(STALE)
+}
+
+const quoted = (v) => (typeof v === 'string' ? `“${v}”` : String(v))
+
+/** What an app writes into a cell, as its text in the file; a throw saying why the column refuses it. */
+function appText(field, name, value) {
+  if (value === null || value === undefined || value === '') return ''
+  const link = pairOf(field)
+  if (Array.isArray(value)) {
+    if (!link && !multiChips(field)) throw new Error(`${name} takes one value, not a list`)
+    if (value.some((v) => typeof v !== 'string' && typeof v !== 'number')) throw new Error(`${name}: a list holds text values`)
+    value = link ? joinLinks(value.map(String)) : joinParts(value.map((v) => String(v).trim()).filter(Boolean))
+  } else if (typeof value === 'number' && !Number.isFinite(value)) throw new Error(`${name}: ${value} isn’t a number a cell can hold`)
+  else if (!['string', 'number', 'boolean'].includes(typeof value))
+    throw new Error(`${name}: a value is text, a number, null, or a list for a multi-select Chips or Link column`)
+  const text = String(value)
+  if (link) return joinLinks(linkParts(link, text))
+  const type = typeOf(field)
+  const label = types.typeLabel(typeName(field))
+  if (type) {
+    let r = types.normalize(text, type)
+    // A duration as rows() gives it: a number of seconds.
+    if (typeof value === 'number' && type.type === 'duration') {
+      const out = types.formatValue(value, type)
+      r = types.read(out, type) === value ? { text: out } : { error: 'this column has no seconds, or the number isn’t whole seconds' }
+    }
+    if (r.error) throw new Error(`${name} is a ${label} column: ${quoted(value)} doesn’t fit (${r.error})`)
+    return r.text
+  }
+  if (isChips(field)) {
+    const { multi, open } = settingsOf(field)
+    const parts = multi ? chipParts(text, true) : [text.trim()]
+    if (open) return multi ? joinParts(parts) : parts[0]
+    const known = new Map(savedOptions(table, field).map((o) => [chipKey(o.name), o.name]))
+    const bad = parts.filter((p) => !known.has(chipKey(p)))
+    if (bad.length)
+      throw new Error(`${name} takes only its options: ${bad.map(quoted).join(', ')} ${bad.length > 1 ? 'aren’t options' : 'isn’t one'} (options: ${[...known.values()].join(', ') || 'none'})`)
+    return joinParts(parts.map((p) => known.get(chipKey(p))))
+  }
+  const problem = cellProblem(field, text)
+  if (problem) throw new Error(`${name} is a${/^[AEIOU]/.test(label) ? 'n' : ''} ${label} column: ${quoted(value)} doesn’t fit (${problem})`)
+  return text
+}
+
+/** An app's values ({ column name: value }) as writes, [{ field, text }], every one checked first. */
+function appWrites(values) {
+  if (!values || typeof values !== 'object' || Array.isArray(values)) throw new Error('give the values as an object by column name, as { Status: "Done" }')
+  const fields = fieldsInOrder()
+  // As appRows names them for the apps (the bridge's columnNames): trimmed, blanks by place, repeats numbered.
+  const names = columnNames(fields.map((f) => titles.get(f)))
+  return Object.entries(values).map(([name, value]) => {
+    const i = names.indexOf(name)
+    if (i < 0) throw new Error(`there is no column ${quoted(name)} (columns: ${names.join(', ')})`)
+    const field = fields[i]
+    if (!writable(field)) {
+      const label = types.typeLabel(typeName(field))
+      throw new Error(`${name} is a${/^[AEIOU]/.test(label) ? 'n' : ''} ${label} column: csvmax fills it in, an app can’t write it`)
+    }
+    return { field, text: appText(field, name, value) }
+  })
+}
+
+/**
+ * An app's edit, op: { kind: 'update' (values into the row id, key), 'add' (a row at the end of the file with
+ * values), 'delete' (the row id, key) }. One step in the history. Resolves to the row's place in the file afterwards
+ * (null for a delete); throws saying why nothing changed.
+ */
+async function appEdit({ kind, id, key, values }) {
+  if (!table || !ready) throw new Error('it is still opening')
+  if (kind === 'delete') {
+    await table.deleteRow(appRow(id, key).getComponent())
+    return null
+  }
+  const row = kind === 'update' ? appRow(id, key) : null
+  const writes = values === undefined && kind === 'add' ? [] : appWrites(values)
+  const prior = lastStep()
+  const created = makeLinked(writes)
+  if (kind === 'add') {
+    const added = await table.addRow({ ...blankRow(), ...Object.fromEntries(writes.map((w) => [w.field, w.text])) }, false)
+    keepCreated(created, prior)
+    resortSoon()
+    return table.rowManager.rows.indexOf(added._getSelf())
+  }
+  const changes = writeRows(writes.map((w) => ({ row, ...w })))
+  if (changes.length) {
+    recordPaste(table.getColumn(writes[0].field)._column, changes)
+    keepCreated(created, prior)
+  }
+  return table.rowManager.rows.indexOf(row)
+}
+
 // This table's own step replays (see claimReplays), once every one above is set.
 const replays = claimReplays()
 
@@ -5989,7 +6114,7 @@ defineExpose({
    * visible columns in their order) or whole (all rows in file order, every column), or null before it is built.
    * columns: [{ name, type, settings, hidden }] (settings: the column's type entry, types.js columnType, or null for
    * Text); types: each column's value type for reading its cells (formulas' format); rows: each cell's text (a
-   * formula's error blank); ids: each row's place in the file.
+   * formula's error blank); ids: each row's place in the file; keys: each row's key, for an app's edits (appEdit).
    */
   appRows(view, withRows = true) {
     if (!table || !ready) return null
@@ -5998,6 +6123,7 @@ defineExpose({
     const index = new Map(all.map((r, i) => [r, i]))
     const rows = !withRows ? [] : view ? viewRows() : all
     const text = (r, f) => (isFormula(f) && results.get(r.data)?.[f] instanceof Error ? '' : String(r.data[f] ?? ''))
+    const file = csvFields()
     return {
       view,
       columns: fields.map((f) => {
@@ -6007,10 +6133,12 @@ defineExpose({
       types: fields.map((f) => (isFormula(f) ? (formulas.get(f).format ?? formulas.get(f).def.format ?? null) : typeOf(f))),
       rows: rows.map((r) => fields.map((f) => text(r, f))),
       ids: rows.map((r) => index.get(r)),
+      keys: rows.map((r) => rowKey(r, file)),
     }
   },
   /** The row at a place in the file (appRows' ids), or null. */
   rowAt: (i) => (table && ready ? (table.rowManager.rows[i] ?? null) : null),
+  appEdit,
   addRow,
   gallery: galleryApi,
   // For the base's link hub (linkhub.js).

@@ -1362,8 +1362,9 @@ types:
 
 An **app** is an HTML page that shows a base's tables: a chart, a dashboard, a
 board, a calendar. It is a `<Name>.app.html` file on the server, listed in the
-base file under `apps:`. Apps are **read-only** for now. Each app has one of
-three places:
+base file under `apps:`. An app reads; one the user lets edit (**Can edit
+data**, `edits: true`) also changes cells, adds rows and deletes rows, as the
+user's own edits. Each app has one of three places:
 
 - **Base-level** (the default): a button in the header, left of Full screen,
   that shows the app in place of the table (no table tab looks picked, the
@@ -1398,7 +1399,8 @@ three places:
 
 - **Managing them**: the base's menu → **Edit details…** → **Apps** (the
   dialog's tabs are Details, Tables and Apps): each app's name, icon and place
-  (In the header, View of tables with the tables picked, or On demand), its order (the
+  (In the header, View of tables with the tables picked, or On demand), **Can
+  edit data** (off by default: `edits: true` in the base file), its order (the
   arrows), **Edit HTML…**, **New app…** (a name and the HTML; its file goes next
   to the base file), **Copy prompt for AI** (the guide below with the base's
   tables and their column types: paste it into any AI assistant, describe the
@@ -1410,7 +1412,7 @@ three places:
   (`public/apps-guide.md`), is the single description of the file, the `apps:`
   entry, the bridge API and the sandbox, written for people and for AI agents
   that write the files to the server themselves (Highland's MCP).
-- **The bridge**: each app gets a `csvmax` object (protocol version 3):
+- **The bridge**: each app gets a `csvmax` object (protocol version 4):
   `context` (`{ table, param, row }`: the table a view shows or the Button's
   table, `null` for a base-level app; `param` and `row`, the Button's parameter
   and its row's values with `$id`, `null` unless a Button opened it),
@@ -1424,7 +1426,21 @@ three places:
   edits is one event, a quarter second after the last, at least once a second
   while it goes on, and only while the app shows; light / dark switched) and
   `theme` (the mode and the main colors, also as `--csvmax-*` CSS variables).
-  Each version only adds to the one before, so apps written for 1 or 2 keep working.
+  With `canEdit` (the app's `edits: true`, and a key that can write: never with
+  a read-only key or in the demo), `update(row, values)`, `addRow(table,
+  values)` and `deleteRow(row)`: rows are the objects `rows()` gave, checked
+  against the cells they had when read, so an edit never lands on another row
+  (one that moved is still found; one changed since is refused); values are
+  checked as typing them would be, and one that doesn't fit its column (text
+  in a Number column, a Chips value off its list, a bad date, a formula
+  column) rejects the call with the reason and changes nothing. Only cells and
+  rows: no columns, types or tables. Each call is one step in that table's
+  undo history and saves like any edit (formulas, links, lookups, the other
+  apps' `change` events follow); ⌘Z / ⌘Y undo and redo it in the table, on the
+  page around a view app (which then has Undo and Redo next to its view
+  switcher), and inside the app's frame, which sends the keys over the bridge.
+  Encrypted bases' apps can edit too (their tables are editable).
+  Each version only adds to the one before, so apps written for 1 to 3 keep working.
 - **The sandbox**: an app runs in a frame with `sandbox="allow-scripts"` (its own
   opaque origin: no csvmax storage, server token or passphrase) inside a second
   one that holds its Content Security Policy: no `fetch`, WebSockets, beacons,
@@ -1447,13 +1463,14 @@ apps:                        # in the base file, in button, view and icon order
   - name: Kanban             # a view of tables (not Table, Gallery or Text)
     path: sales/Kanban.app.html
     viewOf: [Orders, Customers]  # or one name; none of the base's tables: base-level
+    edits: true              # may change cells and rows (Can edit data); off when left out
   - name: Order card         # on demand: opened only by Button columns
     path: sales/Order card.app.html
     onDemand: true           # then viewOf is left out
 ```
 
-`edits: true` on an entry is kept and reserved for editing from apps, which
-isn't there yet.
+`edits: true` on an entry lets the app change data (Edit details' Can edit
+data); without it the app is read-only.
 
 ## Local mode: `npx csvmax`
 

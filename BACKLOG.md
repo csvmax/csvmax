@@ -694,11 +694,35 @@ Remove an item when it is fixed; add new ones as they come up.
 
 ## Apps in bases
 
-- **Editing from apps (next batch)**: the bridge is read-only (protocol 3,
-  `csvmax.canEdit` false). Planned: calls to set a cell, add and delete rows,
-  as steps in the table's undo history, only for an `apps:` entry with
-  `edits: true` (read and kept already, gating nothing yet), then
-  `csvmax.canEdit` true and the protocol version bumped.
+- **Editing from apps** (protocol 4: `update`, `addRow`, `deleteRow`, only with
+  `edits: true` and a key whoami doesn't call read-only):
+  - A row is named by its place and a hash of its file cells when read
+    (CsvTable `rowKey`): an edit to a row changed in any cell since is refused,
+    even one the app doesn't care about (read again and retry). Two rows with
+    the same cells that both moved can't be told apart: refused too.
+  - Row keys come from the grid: an app that may edit waits for the table's
+    grid on every `rows()` (laid out offstage, as for a view read).
+  - No batch call: each `update` / `addRow` / `deleteRow` is its own step and
+    save; an app that changes ten rows makes ten ⌘Z steps.
+  - ⌘Z / ⌘Y pressed in an app's frame undo in the table the app last changed
+    (or the table it shows); a header app that hasn't edited yet does nothing,
+    and there is no undo across tables in the order things were done (as for
+    links). A key the app's own text boxes or handlers take stays the app's.
+  - A server without `?whoami` (not Highland or csvmax's own) isn't known to be
+    read-only: its apps may edit, and the save then fails as any edit's does.
+  - The demo's refusal (`server.demo`) wasn't tried in the browser; a
+    read-only key was.
+  - A view app's Undo and Redo buttons show with a read-only key too (there
+    is nothing to undo then).
+  - Link cells written by an app go through the paste's path (a name no row
+    has adds that row, kept on the step); not tried in the browser.
+  - A row an app adds lands at the end of the file and isn't pinned as + Add
+    row's is: with a sort on it sorts in; filters aren't re-run (as for edits).
+  - `csvmax.context.row` of a Button-opened app isn't refreshed by edits: the
+    app reads it again on `change` (the guide's pattern) before editing again.
+  - Drags inside an app's frame were driven over CDP in headless Chromium
+    (agent-browser's mouse doesn't reach the out-of-process frame), not by
+    hand, nor in Safari or Firefox.
 - `rows()` sends a whole table (its view or every row) on every call, and an
   app that redraws on `change` reads it again: fine for thousands of rows, not
   measured at 100,000. There is no paging or diff. `change` events go to every

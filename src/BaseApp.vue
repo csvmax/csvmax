@@ -1099,7 +1099,15 @@ const bridge = createBridge({
     if (desktop.value) return openRowWindow(t.id, row)
     rowStack.value = [{ key: nextLayer++, id: t.id, row }]
   },
+  /** Why no app may edit: the demo, or a key the server says is read-only (whoami); '' when apps with edits: true may. */
+  readOnly: () =>
+    server.demo.value ? 'The demo is read-only: apps can’t change its tables.' : readOnlyKey.value ? 'This key is read-only: apps can’t change data with it.' : '',
+  /** ⌘Z or redo pressed in an app's frame: in table t. */
+  undo: (t, redo) => (redo ? apps.get(t.id)?.redo() : apps.get(t.id)?.undo()),
 })
+// Whether the server says this key only reads (GET /?whoami, asked when connecting, so known by now).
+const readOnlyKey = ref(false)
+server.serverInfo().then((info) => (readOnlyKey.value = info?.access === 'read-only'))
 provide('appBridge', bridge)
 // The theme, or the base's background with it, changed: the apps hear of it once the page has its new colors.
 watch([theme, () => base.value?.background], () => nextTick(() => bridge.broadcast('theme', themeNow(theme.value))))

@@ -266,7 +266,7 @@ function readLinks(list, names) {
  * The base file's apps (README's Apps, public/apps-guide.md): each { name, path } of a <Name>.app.html file, with an
  * icon (a Lucide name), viewOf (the names of the tables it is a view of: it shows in their view switchers instead of
  * the header), onDemand (true: it shows nowhere on its own, only opened by a table's Button fields; viewOf is then
- * left out) and edits (true: the app may change the tables, once the bridge has edits) only when set. A path alone
+ * left out) and edits (true: the app may change the tables: cells, rows added and deleted, appbridge.js) only when set. A path alone
  * is named after its file; one that isn't an .app.html file, or is listed twice, is left out; a repeated name is
  * numbered. viewOf keeps the names as written (one string or a list): appViews says which tables of the base they name.
  */

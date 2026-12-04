@@ -13,8 +13,9 @@
  * The bridge's protocol version, csvmax.version in an app. A message of another version is ignored (the helper below
  * is always csvmax's own, so both sides have the same). 2: csvmax.context, and rows() and openRow() without a table
  * name read the context's table. 3: context.param and context.row, for an app a Button field opened (null otherwise).
+ * 4: update, addRow and deleteRow for an app with edits: true (csvmax.canEdit), and ⌘Z / ⌘Y in an app undo and redo.
  */
-export const PROTOCOL = 3
+export const PROTOCOL = 4
 
 /** Where an app may load scripts, styles and fonts from (and nothing else from anywhere). */
 export const CDNS = ['https://cdn.jsdelivr.net', 'https://unpkg.com', 'https://cdnjs.cloudflare.com']
@@ -258,14 +259,43 @@ function helper() {
       root.style.setProperty('--csvmax-' + k, t.colors[k])
     })
   }
+  // Each row object csvmax gave, for edits: { table, id, key } (its table, its place, and its key: a hash of its cells
+  // then, which csvmax checks so an edit never lands on another row).
+  var sources = new WeakMap()
+  function setId(o, id) {
+    if (!Object.prototype.hasOwnProperty.call(o, '$id') || Object.getOwnPropertyDescriptor(o, '$id').configurable)
+      Object.defineProperty(o, '$id', { value: id, configurable: true })
+  }
   // Rows as objects by column name, each with its row's id as $id (not enumerable: Object.keys and JSON leave it out).
-  function objects(names, rows, ids) {
+  function objects(names, rows, ids, keys, table) {
     return rows.map(function (r, i) {
       var o = {}
       for (var k = 0; k < names.length; k++) o[names[k]] = r[k]
-      if (ids && !Object.prototype.hasOwnProperty.call(o, '$id')) Object.defineProperty(o, '$id', { value: ids[i] })
+      if (ids) {
+        setId(o, ids[i])
+        sources.set(o, { table: table, id: ids[i], key: keys ? keys[i] : null })
+      }
       return o
     })
+  }
+  // A row as csvmax answers an edit or a Button with it: { columns: names, values, id, key }.
+  function rowObject(r, table) {
+    return objects(r.columns, [r.values], [r.id], [r.key], table)[0]
+  }
+  // The row an edit names (a row object csvmax gave, not a copy) and its table: the one named, or the row's own.
+  function source(method, table, row) {
+    var s = row && typeof row === 'object' ? sources.get(row) : null
+    if (!s) throw new Error('csvmax.' + method + ' takes a row object from csvmax.rows() or csvmax.context.row (not a copy or its $id): csvmax checks it is still the row the app read.')
+    if (typeof table === 'string' && table !== s.table) throw new Error('csvmax.' + method + ': that row is from ' + s.table + ', not ' + table + '.')
+    return s
+  }
+  // fn's Promise, or its throw as a rejection.
+  function attempt(fn) {
+    try {
+      return fn()
+    } catch (e) {
+      return Promise.reject(e)
+    }
   }
   addEventListener('message', function (e) {
     var m = e.data
@@ -287,12 +317,23 @@ function helper() {
   addEventListener('pointerdown', function () {
     host.postMessage({ csvmax: V, type: 'pointerdown' }, '*')
   }, true)
+  // ⌘Z and ⌘Y (or ⇧⌘Z; Ctrl elsewhere) undo and redo in csvmax, as on its page: the frame keeps the keys, so they go
+  // over. Not in the app's own text boxes (their own undo), nor once the app handled the key (preventDefault).
+  addEventListener('keydown', function (e) {
+    if (!(e.metaKey || e.ctrlKey) || e.altKey || e.defaultPrevented) return
+    var k = String(e.key).toLowerCase()
+    if (k !== 'z' && k !== 'y') return
+    var t = e.target
+    if (t && t.closest && t.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return
+    e.preventDefault()
+    host.postMessage({ csvmax: V, type: 'undo', redo: k === 'y' || e.shiftKey }, '*')
+  })
   var csvmax = {
     version: V,
     app: init.app,
     base: init.base,
     theme: init.theme,
-    canEdit: false,
+    canEdit: init.canEdit === true,
     tables: function () {
       return call('tables')
     },
@@ -309,7 +350,49 @@ function helper() {
         var names = r.columns.map(function (c) {
           return c.name
         })
-        return { table: r.table, view: r.view, columns: r.columns, rows: objects(names, r.rows, r.ids) }
+        return { table: r.table, view: r.view, columns: r.columns, rows: objects(names, r.rows, r.ids, r.keys, r.table) }
+      })
+    },
+    // update(row, values), update(table, row, values): values ({ column: value }) into a row from rows(). Resolves to
+    // the row as it is now (row itself then names it too, for the next edit).
+    update: function (table, row, values) {
+      if (typeof table !== 'string') {
+        values = row
+        row = table
+        table = undefined
+      }
+      return attempt(function () {
+        var s = source('update', table, row)
+        return call('update', { table: s.table, id: s.id, key: s.key, values: values }).then(function (r) {
+          sources.set(row, { table: s.table, id: r.id, key: r.key })
+          setId(row, r.id)
+          return rowObject(r, s.table)
+        })
+      })
+    },
+    // addRow(values), addRow(table, values): a row at the end of the table's file. Resolves to it.
+    addRow: function (table, values) {
+      if (typeof table !== 'string') {
+        values = table
+        table = init.context.table
+      }
+      if (typeof table !== 'string') return Promise.reject(new Error('csvmax.addRow: name a table. This app is in the header, not a view of one (csvmax.context.table is null).'))
+      return call('addRow', { table: table, values: values }).then(function (r) {
+        return rowObject(r, table)
+      })
+    },
+    // deleteRow(row), deleteRow(table, row): a row from rows().
+    deleteRow: function (table, row) {
+      if (typeof table !== 'string') {
+        row = table
+        table = undefined
+      }
+      return attempt(function () {
+        var s = source('deleteRow', table, row)
+        return call('deleteRow', { table: s.table, id: s.id, key: s.key }).then(function () {
+          sources.delete(row)
+          return true
+        })
       })
     },
     sql: function (query) {
@@ -340,7 +423,7 @@ function helper() {
     },
   }
   // Opened by a Button field: its row, as rows() gives one (typed values by column name, its $id).
-  csvmax.context.row = init.row ? objects(init.row.columns, [init.row.values], [init.row.id])[0] : null
+  csvmax.context.row = init.row ? rowObject(init.row, init.context.table) : null
   window.csvmax = csvmax
   applyTheme(init.theme)
 }

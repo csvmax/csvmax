@@ -45,11 +45,12 @@ const INSTRUCTIONS =
   'This server stores files for csvmax: CSV/CSVY tables and csvmax bases (*.base.yaml). To build, add or edit a csvmax ' +
   'app for a base (a chart, dashboard, board… that csvmax shows with its tables), call csvmax_apps_guide first and ' +
   `follow that guide (csvmax’s, at ${APPS_GUIDE_URL}): write the <Name>.app.html with write_file, then add its ` +
-  "entry to the base file's apps: list with edit_file, changing nothing else there. An encrypted base (*.base.enc) keeps " +
+  "entry to the base file's apps: list with edit_file, changing nothing else there; an app that changes the tables' data " +
+  '(a board that moves cards, a form that adds rows) needs edits: true on that entry, or csvmax refuses its edits. An encrypted base (*.base.enc) keeps ' +
   'its apps inside its encrypted content, so no tool here can add one: give the user the HTML to paste in csvmax (Apps → New app…).'
 
 const APPS_GUIDE_FOOTER = `---
-On this server: read the base and its tables' columns with base_metadata (\`base.apps\` is the base's current apps list). Write the app with write_file at a path ending in \`.app.html\`, usually next to the base file. Then add its entry to the base file's \`apps:\` list with edit_file: one edit that inserts the entry (or the \`apps:\` key at the end, if the base has none), in the file's own indentation, leaving every other key and line as it is. Never rewrite a base file with write_file. An encrypted base (*.base.enc) can't be changed at all: give the user the app's HTML to paste in csvmax (the base's menu → Apps → New app…).`
+On this server: read the base and its tables' columns with base_metadata (\`base.apps\` is the base's current apps list). Write the app with write_file at a path ending in \`.app.html\`, usually next to the base file. Then add its entry to the base file's \`apps:\` list with edit_file: one edit that inserts the entry (or the \`apps:\` key at the end, if the base has none), in the file's own indentation, leaving every other key and line as it is. If the app changes data (csvmax.update, addRow or deleteRow), put \`edits: true\` in its entry: without it csvmax keeps the app read-only (\`csvmax.canEdit\` false) and refuses every edit. Never rewrite a base file with write_file. An encrypted base (*.base.enc) can't be changed at all: give the user the app's HTML to paste in csvmax (the base's menu → Apps → New app…), and to turn on Can edit data there for an app that changes data.`
 
 const str = (description) => ({ type: 'string', description })
 const bool = (description) => ({ type: 'boolean', description })

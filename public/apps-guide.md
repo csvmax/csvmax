@@ -31,9 +31,11 @@ with **Copy prompt for AI** (the base's menu → Edit details… → Apps), and 
 published at
 <https://csvmax.com/app/apps-guide.md>.
 
-Apps are **read-only** for now (protocol version 3): an app can read the
-tables, run SQL over them, follow their changes and open a row in csvmax, but
-it can't change anything. Editing from apps comes later.
+An app reads the tables, runs SQL over them, follows their changes and opens
+a row in csvmax. An app the user allows to edit (**Can edit data**, `edits:
+true` in the base file) also changes cells, adds rows and deletes rows, as the
+user's own edits: they save the same way and ⌘Z undoes them. This guide
+describes protocol version 4.
 
 ## The file and where it goes
 
@@ -62,20 +64,21 @@ it can't change anything. Editing from apps comes later.
       path: sales/Kanban.app.html
       icon: kanban
       viewOf: [Orders, Customers]  # table names as in tables:; one name alone works too
-  - name: Order card             # on demand: opened only by Button columns
-    path: sales/Order card.app.html
-    onDemand: true               # viewOf is left out then
+      edits: true                  # may change the tables' data (off when left out)
+    - name: Order card             # on demand: opened only by Button columns
+      path: sales/Order card.app.html
+      onDemand: true               # viewOf is left out then
   ```
 
   Paths are full paths from the server's root and must end in `.app.html`.
   Without `viewOf` or `onDemand` (or when `viewOf` names none of the base's
   tables) an app is base-level. `onDemand: true` wins over `viewOf`. A view's name is its label in the view switcher, so it can't be
   Table, Gallery or Text. Renaming a table in csvmax renames it in `viewOf`.
-  `edits: true` on an entry is reserved for the editing API to come; it
-  changes nothing yet.
+  `edits: true` lets the app change data (see [Editing](#editing-update-addrow-deleterow));
+  without it the app only reads, whatever its code does.
 - **In csvmax**: the base's menu → **Edit details…** → **Apps**: each app's
   name, icon and place (In the header, View of tables with the tables
-  picked, or On demand), its order (the arrows), **Edit HTML…**, **New app…** (a name and the
+  picked, or On demand), **Can edit data** (`edits: true`), its order (the arrows), **Edit HTML…**, **New app…** (a name and the
   HTML; its file is written next to the base file) and × to take it out of the
   base (the file stays on the server). Nothing is written until Save.
 - **As an agent writing files directly** (Highland's MCP `write_file` /
@@ -121,12 +124,12 @@ anywhere.
 Defined before the app's first script; every method returns a Promise.
 
 ```js
-csvmax.version      // 3, the protocol version
+csvmax.version      // 4, the protocol version
 csvmax.app          // { name }: this app's name
 csvmax.base         // { name }: the base's name
 csvmax.theme        // { mode: 'light' | 'dark', colors: { bg, surface, ink, … } }
 csvmax.context      // { table, param, row }: see below
-csvmax.canEdit      // false (read-only for now)
+csvmax.canEdit      // true when this app may change data (edits: true and a key that can write)
 
 await csvmax.tables()                    // the base's tables and their columns
 await csvmax.rows()                      // in a view: the rows of csvmax.context.table
@@ -136,6 +139,10 @@ await csvmax.rows('Orders', { values: false }) // cells as their text instead of
 await csvmax.sql('SELECT [Region], SUM([Total]) AS amount FROM [Orders] GROUP BY [Region]')
 await csvmax.openRow('Orders', row)      // open a row in csvmax (a row from rows(), or its $id)
 await csvmax.openRow(row)                // in a view: a row of csvmax.context.table
+await csvmax.update(row, { Status: 'Done', Hours: 3 })   // write cells of a row from rows()
+await csvmax.addRow({ Task: 'New', Status: 'To do' })    // in a view: a row at the end of its table
+await csvmax.addRow('Orders', { Customer: 'Ana' })       // a row at the end of a named table
+await csvmax.deleteRow(row)              // delete a row from rows()
 csvmax.on('change', ({ table, data, view }) => redraw())   // a table changed
 csvmax.on('theme', (theme) => restyle(theme))              // light / dark switched
 csvmax.off('change', fn)                 // or call the function on() returned
@@ -164,8 +171,9 @@ false })` and `openRow(row)` read this table (a base-level app gets an error:
 it has to name one). Listen to `change` events for this table:
 `csvmax.on('change', (e) => e.table === csvmax.context.table && draw())`.
 
-Protocol 1 (before views) had no `context`, protocol 2 no `param` and `row`:
-apps written for them still work.
+Protocol 1 (before views) had no `context`, protocol 2 no `param` and `row`,
+protocol 3 no editing (`canEdit` was always `false`): apps written for them
+still work.
 
 A Button column's own cells (type `button`) hold its target as text: the URL
 an Open URL button opens, or the parameter an Open app button gives.
@@ -233,6 +241,65 @@ Opens the row in csvmax's own row popup (a row window on a desktop), over the
 app. `row` is a row object from `csvmax.rows` (or its `$id`). Rejects when the
 row isn't there any more.
 
+### Editing: `update`, `addRow`, `deleteRow`
+
+Only when `csvmax.canEdit` is `true`: the app's entry has `edits: true` (Edit
+details… → Apps → **Can edit data**) and the user's key can write. With a
+read-only key, in csvmax's demo, or without `edits: true`, every edit rejects
+with an error that says so, and nothing changes. Check `csvmax.canEdit` to show
+or hide the app's editing controls.
+
+```js
+const { rows } = await csvmax.rows()                 // read first: edits name rows by these objects
+const row = rows.find((r) => r.Task === 'Ship it')
+const now = await csvmax.update(row, { Status: 'Done', Hours: 4.5 })   // the row as it is now
+const added = await csvmax.addRow({ Task: 'Plan', Status: 'To do' })  // in a view; or addRow('Tasks', {…})
+await csvmax.deleteRow(added)                        // true
+```
+
+- **`update(row, values)`** (or `update(table, row, values)`): `values` is an
+  object by column name; columns left out stay as they are. Resolves to the row
+  as it is now (formula columns worked out again), and `row` itself names it
+  for the next edit.
+- **`addRow(values)`** (or `addRow(table, values)`): a row at the end of the
+  table's file with those values (the rest blank, Auto-numbers filled in).
+  Without a table name it is `csvmax.context.table`. Resolves to the new row.
+- **`deleteRow(row)`** (or `deleteRow(table, row)`): resolves to `true`.
+- **Rows** are the objects `csvmax.rows()` (or `csvmax.context.row`, or an
+  edit) gave, not copies (`{ ...row }`) and not a `$id`: a row's `$id` is its
+  place in the file, which changes when rows are added, deleted or moved.
+  csvmax remembers what the row's cells were when the app read it, and edits
+  that row only: one that moved (a row above it deleted) is still found, but a
+  row edited since (in csvmax, or by another app) or gone is refused with
+  "that row changed or is gone since the app read it". Read the rows again
+  (on `change`) and edit the new object.
+- **Values** are written as typing them into the cell would be: text, a number,
+  `true`/`false` as text, `null` or `''` for a blank cell, a list
+  (`['a', 'b']`) for a multi-select Chips or a Link column. Typed columns take
+  the values `rows()` gives (`1234.5` for Currency, `'2026-12-05'` for a
+  date, a number of seconds for a Duration) or text in the column's format,
+  and write it in the column's format. Chips values match an option ignoring
+  case; a Link value naming no row of the other table adds that row, as typing
+  it in the cell would (one ⌘Z takes both out). A value that doesn't fit its column is **refused**,
+  and the whole call with it: text in a Number column, a date that doesn't
+  exist, a Chips value that isn't one of its options when the column doesn't
+  allow new values, a URL that isn't a link, a column that doesn't exist, or a
+  column csvmax fills in itself (Formula, Lookup, Rollup, Auto-number, Button).
+  The error names the column and says why (`Hours is a Number column: “lots”
+  doesn't fit (Expected number like 1,234.5). Nothing was changed.`).
+- **Not here**: adding, deleting, renaming or retyping columns, a column's
+  options, tables, or the base itself. Only cells and rows.
+- **Like the user's own edits**: each call is one step in that table's undo
+  history, saved the way csvmax saves any edit, formulas, links, lookups,
+  rollups, sort and groups following, and every app (this one too) gets a
+  `change` event. **⌘Z** / **Ctrl+Z** undoes it and **⌘Y** / **⇧⌘Z** redoes,
+  in the table and also while the keys are in the app: csvmax undoes in the
+  table the app last changed (or the table it shows). A key the app handles
+  itself (calls `preventDefault()`), or pressed in its text boxes, stays the
+  app's. A view that can edit also has Undo and Redo buttons next to its view
+  switcher. Don't keep a history of your own: redraw from `rows()` on `change`.
+- A table open in its Text tab can't be edited by apps (the call says so).
+
 ### Events
 
 - **`change`** `{ table, data, view }`: the table named changed. `data` is
@@ -261,7 +328,292 @@ background and text are `--csvmax-bg` and `--csvmax-ink`. Use the variables
 in CSS so the app follows the theme by itself; redraw canvas charts on the
 `theme` event. csvmax's font is Jost (Google Fonts); `system-ui` is fine too.
 
-## Example
+## Example: a Kanban board that edits
+
+A view of tables that shows the table as a board: one column per option of a
+single-select **Chips** field (Status when there is one; a picker when there
+are several), a card per row of the table's view (filters and sort as in
+csvmax). Dragging a card to another column writes that column's value into the
+row's field (`csvmax.update`); **+ Add card** adds a row with it
+(`csvmax.addRow`), × deletes one (`csvmax.deleteRow`), and a click opens the
+row in csvmax. ⌘Z undoes a move like any edit. A refused edit (an option
+removed meanwhile, a read-only key) shows its message. Without
+`csvmax.canEdit` the board only shows.
+
+Its entry in the base file:
+
+```yaml
+apps:
+  - name: Kanban
+    path: tasks/Kanban.app.html
+    icon: kanban
+    viewOf: [Tasks]        # any tables with a single-select Chips column
+    edits: true            # Can edit data: without it, the board is read-only
+```
+
+```html
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Kanban</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; font: 14px/1.35 Jost, system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--csvmax-line); }
+  header h1 { margin: 0; font-size: 15px; font-weight: 600; }
+  header .muted { font-size: 12.5px; }
+  header select { font: inherit; padding: 3px 6px; border: 1px solid var(--csvmax-edge); background: var(--csvmax-surface); color: var(--csvmax-ink); }
+  .spacer { flex: 1; }
+  .muted { color: var(--csvmax-muted2); }
+  .board { flex: 1; display: flex; gap: 12px; padding: 12px 14px; overflow: auto; min-height: 0; }
+  .col { flex: 0 0 250px; display: flex; flex-direction: column; min-height: 0; background: var(--csvmax-surface); border: 1px solid var(--csvmax-line); }
+  .col.over { outline: 2px solid var(--csvmax-blue); outline-offset: -2px; }
+  .col h2 { display: flex; align-items: center; gap: 8px; margin: 0; padding: 9px 10px; font-size: 13px; font-weight: 600; border-bottom: 1px solid var(--csvmax-line); }
+  .col h2 .dot { width: 9px; height: 9px; border-radius: 50%; }
+  .col h2 .n { margin-left: auto; font-weight: 400; color: var(--csvmax-muted2); }
+  .cards { flex: 1; display: flex; flex-direction: column; gap: 8px; padding: 8px; overflow: auto; min-height: 40px; }
+  .card { position: relative; padding: 8px 10px; background: var(--csvmax-bg); border: 1px solid var(--csvmax-line); cursor: pointer; user-select: none; touch-action: none; }
+  .card:hover { border-color: var(--csvmax-edge); }
+  .editable .card { cursor: grab; }
+  .card .title { font-weight: 600; padding-right: 18px; }
+  .card .meta { margin-top: 3px; font-size: 12px; color: var(--csvmax-muted2); }
+  .card .del { position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; padding: 0; border: 0; background: transparent; color: var(--csvmax-muted2); font-size: 15px; line-height: 1; cursor: pointer; visibility: hidden; }
+  .card:hover .del { visibility: visible; }
+  .card .del:hover { color: var(--csvmax-red); }
+  .card.dragging { opacity: 0.35; }
+  .ghost { position: fixed; z-index: 10; width: 230px; pointer-events: none; box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); transform: rotate(2deg); }
+  .add { margin: 0 8px 8px; padding: 6px; border: 1px dashed var(--csvmax-edge); background: transparent; color: var(--csvmax-muted2); font: inherit; text-align: left; cursor: pointer; }
+  .add:hover { color: var(--csvmax-ink); background: var(--csvmax-hover); }
+  .new { margin: 0 8px 8px; padding: 6px 8px; width: calc(100% - 16px); border: 1px solid var(--csvmax-edge); background: var(--csvmax-bg); color: var(--csvmax-ink); font: inherit; }
+  .note { padding: 24px; }
+  .toast { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); max-width: min(560px, 90vw); padding: 8px 12px; background: var(--csvmax-red); color: #fff; font-size: 13px; }
+  .toast[hidden] { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Kanban</h1>
+  <span class="muted" id="sub"></span>
+  <span class="spacer"></span>
+  <label class="muted" id="pick" hidden>Columns by <select id="field"></select></label>
+</header>
+<div class="board" id="board"></div>
+<div class="toast" id="toast" role="alert" hidden></div>
+<script>
+  // A board of the table this app is a view of: one column per option of a single-select Chips field (Status by
+  // default), a card per row. Dragging a card to another column writes that column's value into the row; with
+  // csvmax.canEdit off (the app's Can edit data, or a read-only key) the board only shows.
+  const $ = (id) => document.getElementById(id)
+  let field = null       // the Chips column the board is grouped by
+  let data = null        // csvmax.rows() answer
+  let busy = false       // a drag or an edit in progress: redraws wait for it
+  let again = false
+
+  function fail(e) {
+    const t = $('toast')
+    t.textContent = e.message || String(e)
+    t.hidden = false
+    clearTimeout(fail.timer)
+    fail.timer = setTimeout(() => (t.hidden = true), 5000)
+  }
+
+  async function load() {
+    if (busy) return void (again = true)
+    try {
+      data = await csvmax.rows()
+      draw()
+    } catch (e) {
+      document.body.innerHTML = ''
+      const p = document.createElement('p')
+      p.className = 'note'
+      p.textContent = e.message
+      document.body.append(p)
+    }
+  }
+
+  function draw() {
+    const table = csvmax.context.table
+    const chips = data.columns.filter((c) => c.type === 'chips' && !c.settings?.multi)
+    $('title').textContent = table
+    if (!chips.length) {
+      $('board').innerHTML = '<p class="note muted">This board needs a single-select Chips column (Field settings → Chips) to make its columns.</p>'
+      return
+    }
+    if (!chips.some((c) => c.name === field)) field = (chips.find((c) => c.name === 'Status') ?? chips[0]).name
+    const sel = $('field')
+    sel.replaceChildren(...chips.map((c) => new Option(c.name, c.name, false, c.name === field)))
+    $('pick').hidden = chips.length < 2
+    $('sub').textContent = `${data.rows.length} ${data.rows.length === 1 ? 'card' : 'cards'}${csvmax.canEdit ? '' : ' · read-only'}`
+
+    const col = data.columns.find((c) => c.name === field)
+    const title = data.columns.find((c) => c.name !== field)?.name
+    const shown = data.columns.filter((c) => c.name !== field && c.name !== title && !['button', 'longtext', 'markdown'].includes(c.type)).slice(0, 3)
+    // The field's options in their order, values not in them (an open column) after, then (Empty).
+    const lanes = (col.settings?.options ?? []).map((o) => ({ value: o.name, color: o.color }))
+    for (const r of data.rows) {
+      const v = r[field] ?? ''
+      if (v && !lanes.some((l) => l.value === v)) lanes.push({ value: v, color: 'gray' })
+    }
+    if (data.rows.some((r) => !r[field])) lanes.push({ value: '', color: null })
+
+    const board = $('board')
+    board.classList.toggle('editable', csvmax.canEdit)
+    board.replaceChildren(...lanes.map((lane) => {
+      const el = document.createElement('section')
+      el.className = 'col'
+      el.dataset.value = lane.value
+      const rows = data.rows.filter((r) => (r[field] ?? '') === lane.value)
+      const h = document.createElement('h2')
+      const dot = document.createElement('span')
+      dot.className = 'dot'
+      dot.style.background = lane.color ? chipColor(lane.color) : 'transparent'
+      const n = document.createElement('span')
+      n.className = 'n'
+      n.textContent = rows.length
+      h.append(dot, lane.value || `No ${field}`, n)
+      const cards = document.createElement('div')
+      cards.className = 'cards'
+      cards.append(...rows.map((r) => card(r, title, shown)))
+      el.append(h, cards)
+      if (csvmax.canEdit) el.append(addButton(el, lane.value, title))
+      return el
+    }))
+  }
+
+  const HUES = { blue: 225, cyan: 200, teal: 175, green: 135, lime: 80, yellow: 55, orange: 30, red: 4, pink: 300, purple: 275, indigo: 250, slate: 215, gray: 40 }
+  const chipColor = (c) => `hsl(${HUES[c] ?? 40} ${c === 'gray' ? 8 : c === 'slate' ? 25 : 70}% 55%)`
+
+  function card(r, title, shown) {
+    const el = document.createElement('div')
+    el.className = 'card'
+    el.row = r
+    const t = document.createElement('div')
+    t.className = 'title'
+    t.textContent = r[title] ?? '(untitled)'
+    const meta = document.createElement('div')
+    meta.className = 'meta'
+    meta.textContent = shown.map((c) => r[c.name]).filter((v) => v !== null && v !== '').join(' · ')
+    el.append(t, meta)
+    if (csvmax.canEdit) {
+      const del = document.createElement('button')
+      del.className = 'del'
+      del.title = 'Delete this row (⌘Z puts it back)'
+      del.textContent = '×'
+      del.onclick = (e) => {
+        e.stopPropagation()
+        edit(() => csvmax.deleteRow(r))
+      }
+      el.append(del)
+      el.addEventListener('pointerdown', (e) => startDrag(e, el))
+    } else el.onclick = () => csvmax.openRow(r)
+    return el
+  }
+
+  function addButton(col, value, title) {
+    const b = document.createElement('button')
+    b.className = 'add'
+    b.textContent = '+ Add card'
+    b.onclick = () => {
+      const input = document.createElement('input')
+      input.className = 'new'
+      input.placeholder = `${title}…  (Enter to add)`
+      b.replaceWith(input)
+      input.focus()
+      // Taking the box out blurs it: its blur handler goes first, so it doesn't take it out twice.
+      const done = () => {
+        input.onblur = null
+        input.replaceWith(b)
+      }
+      input.onblur = done
+      input.onkeydown = (e) => {
+        if (e.key === 'Escape') done()
+        if (e.key !== 'Enter' || !input.value.trim()) return
+        const values = { [title]: input.value.trim() }
+        if (value) values[field] = value
+        done()
+        edit(() => csvmax.addRow(values))
+      }
+    }
+    return b
+  }
+
+  async function edit(fn) {
+    busy = true
+    try {
+      await fn()
+    } catch (e) {
+      fail(e)
+      again = true
+    } finally {
+      busy = false
+      if (again) {
+        again = false
+        load()
+      }
+    }
+  }
+
+  // Cards move with the pointer (mouse, pen or touch); a press that doesn't move opens the row in csvmax.
+  function startDrag(e, el) {
+    if (e.button !== 0 || e.target.closest('button')) return
+    const x0 = e.clientX
+    const y0 = e.clientY
+    let ghost = null
+    let over = null
+    const move = (ev) => {
+      if (!ghost && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return
+      if (!ghost) {
+        busy = true
+        ghost = el.cloneNode(true)
+        ghost.classList.add('ghost')
+        document.body.append(ghost)
+        el.classList.add('dragging')
+      }
+      ghost.style.left = `${ev.clientX - 20}px`
+      ghost.style.top = `${ev.clientY - 14}px`
+      const col = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.col') ?? null
+      if (col !== over) {
+        over?.classList.remove('over')
+        over = col
+        over?.classList.add('over')
+      }
+    }
+    const up = () => {
+      removeEventListener('pointermove', move)
+      removeEventListener('pointerup', up)
+      removeEventListener('pointercancel', up)
+      if (!ghost) return csvmax.openRow(el.row)
+      ghost.remove()
+      el.classList.remove('dragging')
+      over?.classList.remove('over')
+      busy = false
+      const from = el.closest('.col')
+      if (!over || over === from) return
+      // At once on the board; csvmax's change event redraws it as the table has it.
+      over.querySelector('.cards').append(el)
+      edit(() => csvmax.update(el.row, { [field]: over.dataset.value || null }))
+    }
+    addEventListener('pointermove', move)
+    addEventListener('pointerup', up)
+    addEventListener('pointercancel', up)
+  }
+
+  $('field').onchange = (e) => {
+    field = e.target.value
+    draw()
+  }
+  csvmax.on('change', (e) => e.table === csvmax.context.table && load())
+  csvmax.on('theme', () => data && draw())
+  if (!csvmax.context.table) document.body.innerHTML = '<p class="note">Kanban is a view of tables: in Edit details → Apps, set it to View of tables.</p>'
+  else load()
+</script>
+</body>
+</html>
+```
+
+## Example: a chart
 
 A bar chart of a table's view with Chart.js, and the rows under it; a click on
 a row opens it in csvmax.
@@ -353,13 +705,19 @@ pick the app, and optionally a parameter formula.
    for totals and joins. Use exact table and column names.
 4. Redraw on `change` and `theme`; use the `--csvmax-*` colors.
 5. Handle empty tables, blank (`null`) cells and errors (show the message).
+   An app that changes data: write with `update`, `addRow` and `deleteRow` on
+   row objects from `rows()` (read them again after each `change`), show a
+   rejected edit's message, hide editing controls when `csvmax.canEdit` is
+   `false`, and keep no undo of its own (⌘Z is csvmax's).
 6. Decide its place: base-level, a view of some tables (`viewOf`, then read
    `csvmax.context.table` rather than a fixed name), or on demand
    (`onDemand: true`, then start from `csvmax.context.row` and `param`, and
    tell the user to add a Button column with Open app to open it).
 7. Add `{ name, path }` (and `icon`, `viewOf` or `onDemand`) to the base file's `apps:`
    (plain bases only; for an encrypted base, give the HTML to the user to paste
-   in Edit details… → Apps → New app…).
+   in Edit details… → Apps → New app…). An app that changes data needs
+   `edits: true` on its entry too (for a pasted app, tell the user to turn on
+   **Can edit data**): without it every edit is refused.
 
 When replying with an app for a user to paste, reply with only the complete
 HTML file.

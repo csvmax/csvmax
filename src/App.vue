@@ -86,7 +86,8 @@ const desk = inject('desk', null)
 // In desktop mode several tables show at once: a key the whole page listens for (⌘F in the Text tab, ⌘Z in the
 // Gallery) is this table's when it is pressed in its window, or with nothing focused while its window is on top.
 const appEl = ref(null)
-provide('keyScope', (e) => !props.desktop || !!appEl.value?.contains(e.target) || (e.target === document.body && props.front))
+const keyScope = (e) => !props.desktop || !!appEl.value?.contains(e.target) || (e.target === document.body && props.front)
+provide('keyScope', keyScope)
 const inBase = !!props.tableKey
 // A table of an encrypted base (BaseApp, sealed.js): kept in this tab's memory and saved inside the base's encrypted
 // file, never as a file of its own. Nothing of it may go to the server as it is (no Rename, Move, Delete or copies).
@@ -633,6 +634,19 @@ function onRowUndoKey(e) {
 }
 onMounted(() => document.addEventListener('keydown', onRowUndoKey))
 onUnmounted(() => document.removeEventListener('keydown', onRowUndoKey))
+// An app shown as this table's view: ⌘Z and ⌘Y (or ⇧⌘Z) on the page around it undo and redo here, as in the Gallery
+// (an app's edits are this table's steps). Pressed inside the app's frame, they come over the bridge instead.
+function onAppViewUndoKey(e) {
+  if (!appView.value || !props.active || !(e.metaKey || e.ctrlKey) || e.altKey || e.defaultPrevented || !keyScope(e)) return
+  if (e.target.closest?.('input, textarea, select, [contenteditable], .tabulator, .card-popup, dialog')) return
+  const k = e.key.toLowerCase()
+  if (k === 'z') e.shiftKey ? table.value?.redo() : table.value?.undo()
+  else if (k === 'y') table.value?.redo()
+  else return
+  e.preventDefault()
+}
+onMounted(() => document.addEventListener('keydown', onAppViewUndoKey))
+onUnmounted(() => document.removeEventListener('keydown', onAppViewUndoKey))
 const cardSize = computed(() => gallery.value.size ?? 'medium')
 const cardWidth = computed(() => CARD_SIZES.find((c) => c.id === cardSize.value).width)
 // The card popup's size and zoom, as CardPopup takes them; its Customize popup sets them for every file.
@@ -1989,6 +2003,7 @@ defineExpose({
       types,
       rows,
       ids: rows.map((_, i) => i),
+      keys: null,
     }
   },
   /** Whether the table has no grid to wait for: on its Text tab, or not a table that opens (missing, a plain .csv). */
@@ -1997,6 +2012,17 @@ defineExpose({
   gridReady: () => tab.value !== 'text' && !!table.value?.appRows(true, false),
   /** The row at a place in the file (appRows' ids) once the grid is built, for opening it; else null. */
   rowAt: (i) => table.value?.rowAt(i) ?? null,
+  /**
+   * An app's edit (CsvTable's appEdit: a cell change, a row added or deleted, one step in the history): resolves to
+   * the row's place in the file afterwards; throws saying why nothing changed.
+   */
+  async appEdit(op) {
+    if (tab.value === 'text') throw new Error('it is open in its Text tab: switch it to Table (or another view) for apps to edit it')
+    if (unsupported || missing.value || !table.value) throw new Error('it isn’t open as a table')
+    return table.value.appEdit(op)
+  },
+  undo: () => table.value?.undo(),
+  redo: () => table.value?.redo(),
   // Switching a desktop back to tabs closes every window, this table's SQL report's too.
   closeReport: () => (sqlReport.value = null),
 })
@@ -2084,6 +2110,12 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
           <ViewSwitch :tab="tab" :gallery="gallery.on" :views="views" :color="iconColor" @pick="showTab" />
           <!-- The Gallery has no Download or Copy as: the divider after them parts it from Undo already. -->
           <span v-if="!inGallery && !appView" class="div" />
+          <!-- An app that edits the table: its edits are steps here, so Undo and Redo are on its bar too. -->
+          <template v-if="appView && views.find((v) => v.name === tab)?.edits">
+            <span class="div" />
+            <button class="tool-icon" :disabled="!doc" title="Undo (⌘Z)" aria-label="Undo" @click="table.undo()"><Icon name="undo" /></button>
+            <button class="tool-icon" :disabled="!doc" title="Redo (⌘Y)" aria-label="Redo" @click="table.redo()"><Icon name="redo" /></button>
+          </template>
         </template>
         <!-- An app's view has the view switcher alone: the table's tools are for the table. -->
         <template v-if="!appView">

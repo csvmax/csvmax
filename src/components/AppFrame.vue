@@ -28,13 +28,17 @@ const emit = defineEmits(['press', 'retry', 'edit'])
 const bridge = inject('appBridge')
 const frame = ref(null)
 const srcdoc = ref('')
-// The page anew when its HTML changes; the theme it starts with is the one then (later ones are events).
+// Why it may not change data, or '': only with edits: true (Edit details' Can edit data), and a key that writes.
+const editProblem = () =>
+  props.app.edits ? '' : `${props.app.name} can’t edit data: turn on Can edit data for it in Edit details → Apps (edits: true in the base file).`
+// The page anew when its HTML changes (or whether it may edit); the theme it starts with is the one then (later ones are events).
 watch(
-  () => [props.html, props.app.name, props.baseName, props.table, props.param, props.row],
-  () => {
+  () => [props.html, props.app.name, props.baseName, props.table, props.param, props.row, !editProblem() && !bridge.readOnly()],
+  ([, , , , , , canEdit]) => {
     if (props.html === null) return
     const init = {
       version: PROTOCOL,
+      canEdit,
       app: { name: props.app.name },
       base: { name: props.baseName },
       context: { table: props.table || null, param: props.param },
@@ -59,7 +63,7 @@ function send(message) {
     w.postMessage(JSON.parse(JSON.stringify(m)), '*')
   }
 }
-const member = bridge.join(send, () => props.shown)
+const member = bridge.join(send, () => props.shown, { table: () => props.table, editProblem })
 watch(
   () => props.shown,
   (on) => on && member.flush()
@@ -72,6 +76,8 @@ function onMessage(e) {
   const m = e.data
   if (!m || typeof m !== 'object' || m.csvmax !== PROTOCOL) return
   if (m.type === 'pointerdown') return emit('press')
+  // ⌘Z or ⌘Y (⇧⌘Z) in the app, outside its text boxes: the frame keeps the keys, so it says so.
+  if (m.type === 'undo') return member.undo(!!m.redo)
   if (m.type !== 'call' || !Number.isInteger(m.id)) return
   member
     .call(String(m.method), m.args && typeof m.args === 'object' ? m.args : {})
