@@ -47,7 +47,7 @@ export function formulaPrompt(columns, samples = true) {
     const as = c.formula ? null : IN_FORMULA[kindOf(c.type)]
     return `- ${braced(c.name)}: ${kind(c)}${as ? ` (in formulas: ${as})` : ''}${samples ? sampleText(c) : ''}`
   })
-  return `Write a formula for a formula column in csvmax, a CSV editor. The formula is worked out once per row, from that row's cells, like a spreadsheet formula filled down a column.
+  return `Write a formula for a formula column in CSVmax, a CSV editor. The formula is worked out once per row, from that row's cells, like a spreadsheet formula filled down a column.
 
 How formulas work:
 - They are Jexl expressions with Excel-style functions from Formula.js, in any case: IF, AND, OR, ROUND, SUM, CONCAT, LEFT, LEN, UPPER, TEXT, YEAR, MONTH, DATE, TODAY, DATEDIF and the rest of Excel's.
@@ -110,7 +110,7 @@ export function sqlPrompt(columns, samples = true, files = null) {
   const fileList = files
     ? `\n\nFiles on the server:\n${files.slice(0, FILE_COUNT).map((f) => `- [${f}]`).join('\n') || '- (none)'}${files.length > FILE_COUNT ? `\n- …and ${files.length - FILE_COUNT} more` : ''}`
     : ''
-  return `Write an SQL query for csvmax, a CSV editor that runs it in the browser with AlaSQL (https://alasql.org).
+  return `Write an SQL query for CSVmax, a CSV editor that runs it in the browser with AlaSQL (https://alasql.org).
 
 How queries work:
 ${tables}
@@ -130,7 +130,7 @@ export function baseSqlPrompt(tables, samples = true) {
   const list = tables
     .map((t) => `Table ${bracketed(t.name)}:\n${columnList(t.columns, samples).join('\n') || '- (no columns)'}`)
     .join('\n\n')
-  return `Write an SQL query for csvmax, a CSV editor that runs it in the browser with AlaSQL (https://alasql.org).
+  return `Write an SQL query for CSVmax, a CSV editor that runs it in the browser with AlaSQL (https://alasql.org).
 
 How queries work:
 - The tables are the base's tables below, each one CSV file, one row per CSV row, in file order. Name a table in square brackets: SELECT * FROM [TV Shows] t JOIN [Movies] m ON t.[Year] = m.[Year]. Table names are case-sensitive. There are no other tables.
@@ -152,9 +152,9 @@ Task: <describe what you want>
 /** Where an app shows, for its prompt: views are the tables it is a view of; onDemand, opened by Button fields only. */
 const placement = (views, onDemand) =>
   onDemand
-    ? 'It is an on-demand app (`onDemand: true` in the base file): it shows nowhere on its own; a table\'s Button field opens it for one row, in a popup or a desktop window, and csvmax tells it which as `csvmax.context` (`table`, `param` and `row`), so start from `csvmax.context.row` and read more with `csvmax.rows()` if it needs to.'
+    ? 'It is an on-demand app (`onDemand: true` in the base file): it shows nowhere on its own; a table\'s Button field opens it for one row, in a popup or a desktop window, and CSVmax tells it which as `csvmax.context` (`table`, `param` and `row`), so start from `csvmax.context.row` and read more with `csvmax.rows()` if it needs to.'
     : views.length
-    ? `It is a view of the table${views.length > 1 ? 's' : ''} ${views.map((v) => JSON.stringify(v)).join(', ')} (\`viewOf\` in the base file): csvmax shows it in ${views.length > 1 ? 'each of their view switchers' : 'its view switcher'} and tells it which table it shows as \`csvmax.context.table\`, so read that table with \`csvmax.rows()\` (no name) and redraw on \`change\` events for it.`
+    ? `It is a view of the table${views.length > 1 ? 's' : ''} ${views.map((v) => JSON.stringify(v)).join(', ')} (\`viewOf\` in the base file): CSVmax shows it in ${views.length > 1 ? 'each of their view switchers' : 'its view switcher'} and tells it which table it shows as \`csvmax.context.table\`, so read that table with \`csvmax.rows()\` (no name) and redraw on \`change\` events for it.`
     : 'It is a base-level app (no `viewOf`): a button in the base\'s header, not tied to one table.'
 export function appPrompt(guide, baseName, tables, samples = true, views = [], onDemand = false) {
   const list = tables
@@ -164,7 +164,7 @@ export function appPrompt(guide, baseName, tables, samples = true, views = [], o
 
 ---
 
-Write a csvmax app for the base ${JSON.stringify(baseName)}. ${placement(views, onDemand)} Its tables, with each column's csvmax type (in brackets: how SQL and csvmax.rows' values read it):
+Write a CSVmax app for the base ${JSON.stringify(baseName)}. ${placement(views, onDemand)} Its tables, with each column's CSVmax type (in brackets: how SQL and \`csvmax.rows\`' values read it):
 
 ${list || '(The base has no tables yet.)'}
 

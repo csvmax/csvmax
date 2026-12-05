@@ -680,7 +680,7 @@ async function loadText(content, fileName = '', { view: fallback = null, csvy: a
   if (front) {
     try {
       restored = fromMeta(await readYaml(front.yaml))
-      if (!restored) notice = 'Ignored the YAML front matter: it has no csvmax settings.'
+      if (!restored) notice = 'Ignored the YAML front matter: it has no CSVmax settings.'
     } catch {
       notice = 'Ignored the YAML front matter: it could not be read.'
     }
@@ -830,7 +830,7 @@ const DOWNLOADS = [
   {
     id: 'csvy',
     title: 'CSVY',
-    note: 'The full CSV plus every view setting, in YAML front matter. Reopen it in csvmax to get everything back.',
+    note: 'The full CSV plus every view setting, in YAML front matter. Reopen it in CSVmax to get everything back.',
     file: async (base) => ({
       text: await writeCsvy(meta.value, text.value),
       name: `${base}.csvy`,
@@ -1206,7 +1206,7 @@ watch([serverKey, pendingKey, tab], ([key, pending, t]) => {
 if (!inBase)
   watch(
     [serverKey, server.connection],
-    ([key, connected]) => (document.title = connected && key ? `csvmax • ${key.split('/').pop()}` : 'csvmax'),
+    ([key, connected]) => (document.title = connected && key ? `CSVmax • ${key.split('/').pop()}` : 'CSVmax'),
     { immediate: true }
   )
 // Its favicon is the open file's icon, CSV or CSVY (local or server); the app's own with nothing open.
@@ -2486,7 +2486,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
             <button @click="pasteDocument">Paste</button>
           </div>
           <p v-if="server.demo.value" class="note">
-            Connected to the csvmax demo: changes stay in this tab until you reload.
+            Connected to the CSVmax demo: changes stay in this tab until you reload.
           </p>
           <p v-else-if="server.connection.value" class="note">
             Connected to {{ server.host.value }}: files open from it and save back there.
@@ -2495,7 +2495,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
           <section v-if="!server.connection.value && DEMO.server && DEMO.key" class="try-demo" aria-labelledby="try-demo-title">
             <div class="try-head">
               <span class="marks" aria-hidden="true"><span class="sq" /><span class="ci" /><span class="tri" /></span>
-              <h2 id="try-demo-title">New to csvmax?</h2>
+              <h2 id="try-demo-title">New to CSVmax?</h2>
             </div>
             <p>Take it for a spin with sample tables, a base of linked tables and SQL reports. Change anything you like: nothing is saved.</p>
             <p v-if="demoError" class="demo-error" role="alert"><span class="dot" />{{ demoError }}</p>

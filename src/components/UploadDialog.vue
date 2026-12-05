@@ -219,7 +219,7 @@ onMounted(() => {
     <form @submit.prevent="upload">
       <div class="head">
         <h2 id="upload-title">Upload to {{ host }}</h2>
-        <button v-if="back" type="button" class="plain" title="csvmax’s picker of the files there, with a Path box to type it by hand" @click="goBack">Pick or type a path…</button>
+        <button v-if="back" type="button" class="plain" title="CSVmax’s picker of the files there, with a Path box to type it by hand" @click="goBack">Pick or type a path…</button>
         <button type="button" class="close" title="Close (Esc)" aria-label="Close" @click="dialog.close()"><span class="x" /></button>
       </div>
 

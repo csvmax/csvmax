@@ -10,7 +10,7 @@ addEventListener('vite:preloadError', () => {
   notice = Object.assign(document.createElement('div'), { className: 'update-notice', popover: 'manual' })
   notice.setAttribute('role', 'status')
   notice.innerHTML =
-    '<span>csvmax was updated.</span><button type="button" class="reload">Reload</button>' +
+    '<span>CSVmax was updated.</span><button type="button" class="reload">Reload</button>' +
     `<button type="button" class="close" title="Close" aria-label="Close">${icon('close')}</button>`
   notice.querySelector('.reload').onclick = () => location.reload()
   notice.querySelector('.close').onclick = () => notice.hidePopover()

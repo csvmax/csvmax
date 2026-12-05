@@ -20,7 +20,7 @@ Start with only \`file\`: you get its columns (name, type, how values look in SQ
 Tables:
 - The main file (\`file\`) is the table \`data\`: SELECT * FROM data WHERE Qty > 2 ORDER BY Qty DESC LIMIT 10.
 - Other CSV or CSVY files in the workspace are named by their path from the workspace root, in square brackets after FROM or JOIN, with an alias: SELECT d.Title, s.Units FROM data d JOIN [sales/2026.csv] s ON d.ID = s.ID.
-- Formula (computed) columns of a CSVY file exist only when it's the main file: they are worked out before the query runs, as the csvmax app shows them. A joined CSVY file has only its stored columns, with their saved types. A plain CSV, main or joined, gets number, currency, percent, date and time types detected.
+- Formula (computed) columns of a CSVY file exist only when it's the main file: they are worked out before the query runs, as the CSVmax app shows them. A joined CSVY file has only its stored columns, with their saved types. A plain CSV, main or joined, gets number, currency, percent, date and time types detected.
 
 Values:
 - Number, currency and percent columns are numbers: $1,234.50 is 1234.5 and 12.5% is 12.5 (not 0.125). Durations are seconds.
@@ -42,15 +42,15 @@ AlaSQL notes:
 - JavaScript in queries (\`\`…\`\`, ->), parameters, @variables, INTO and FROM CSV()/JSON()/URLs are refused.`
 
 const INSTRUCTIONS =
-  'This server stores files for csvmax: CSV/CSVY tables and csvmax bases (*.base.yaml). To build, add or edit a csvmax ' +
-  'app for a base (a chart, dashboard, board… that csvmax shows with its tables), call csvmax_apps_guide first and ' +
-  `follow that guide (csvmax’s, at ${APPS_GUIDE_URL}): write the <Name>.app.html with write_file, then add its ` +
+  'This server stores files for CSVmax: CSV/CSVY tables and CSVmax bases (*.base.yaml). To build, add or edit a CSVmax ' +
+  'app for a base (a chart, dashboard, board… that CSVmax shows with its tables), call csvmax_apps_guide first and ' +
+  `follow that guide (CSVmax’s, at ${APPS_GUIDE_URL}): write the <Name>.app.html with write_file, then add its ` +
   "entry to the base file's apps: list with edit_file, changing nothing else there; an app that changes the tables' data " +
-  '(a board that moves cards, a form that adds rows) needs edits: true on that entry, or csvmax refuses its edits. An encrypted base (*.base.enc) keeps ' +
-  'its apps inside its encrypted content, so no tool here can add one: give the user the HTML to paste in csvmax (Apps → New app…).'
+  '(a board that moves cards, a form that adds rows) needs edits: true on that entry, or CSVmax refuses its edits. An encrypted base (*.base.enc) keeps ' +
+  'its apps inside its encrypted content, so no tool here can add one: give the user the HTML to paste in CSVmax (Apps → New app…).'
 
 const APPS_GUIDE_FOOTER = `---
-On this server: read the base and its tables' columns with base_metadata (\`base.apps\` is the base's current apps list). Write the app with write_file at a path ending in \`.app.html\`, usually next to the base file. Then add its entry to the base file's \`apps:\` list with edit_file: one edit that inserts the entry (or the \`apps:\` key at the end, if the base has none), in the file's own indentation, leaving every other key and line as it is. If the app changes data (csvmax.update, addRow or deleteRow), put \`edits: true\` in its entry: without it csvmax keeps the app read-only (\`csvmax.canEdit\` false) and refuses every edit. Never rewrite a base file with write_file. An encrypted base (*.base.enc) can't be changed at all: give the user the app's HTML to paste in csvmax (the base's menu → Apps → New app…), and to turn on Can edit data there for an app that changes data.`
+On this server: read the base and its tables' columns with base_metadata (\`base.apps\` is the base's current apps list). Write the app with write_file at a path ending in \`.app.html\`, usually next to the base file. Then add its entry to the base file's \`apps:\` list with edit_file: one edit that inserts the entry (or the \`apps:\` key at the end, if the base has none), in the file's own indentation, leaving every other key and line as it is. If the app changes data (csvmax.update, addRow or deleteRow), put \`edits: true\` in its entry: without it CSVmax keeps the app read-only (\`csvmax.canEdit\` false) and refuses every edit. Never rewrite a base file with write_file. An encrypted base (*.base.enc) can't be changed at all: give the user the app's HTML to paste in CSVmax (the base's menu → Apps → New app…), and to turn on Can edit data there for an app that changes data.`
 
 const str = (description) => ({ type: 'string', description })
 const bool = (description) => ({ type: 'boolean', description })
@@ -68,8 +68,8 @@ const READ = { readOnlyHint: true }
 
 const TOOLS = [
   { name: 'csvmax_apps_guide', read: true, guide: true, annotations: READ, inputSchema: schema({}),
-    description: "How to build, add or edit a csvmax app: one <Name>.app.html file (a chart, dashboard, board… over a base's " +
-      "tables) listed under the base file's `apps:`. Returns csvmax's guide (its canonical URL is " +
+    description: "How to build, add or edit a CSVmax app: one <Name>.app.html file (a chart, dashboard, board… over a base's " +
+      "tables) listed under the base file's `apps:`. Returns CSVmax's guide (its canonical URL is " +
       `${APPS_GUIDE_URL}), and how to apply it with these tools. Call it before writing or changing an app, and follow it.` },
   { name: 'list_files', read: true, annotations: READ, inputSchema: schema({}),
     description: 'List every file on this server, sorted by path, with its size in bytes and upload time. ' +
@@ -84,7 +84,7 @@ const TOOLS = [
       "With `thumbnail`, an image's small thumbnail (320 px) instead, or a note that it has none. " +
       'For a .csv or .csvy file call table_metadata first, and base_metadata for a .base.yaml base: they give the ' +
       'columns, types, row count, a few rows and the version without the whole file. Read the full file only when ' +
-      'you need all its rows. A *.base.enc file is an encrypted csvmax base: only the csvmax app can decrypt it, so ' +
+      'you need all its rows. A *.base.enc file is an encrypted CSVmax base: only the CSVmax app can decrypt it, so ' +
       "reading it gives a header and ciphertext, nothing useful (base_metadata gives its name and icon). Don't edit or rewrite one: any change breaks it." },
   { name: 'sql_query', read: true, annotations: READ, description: SQL_QUERY,
     inputSchema: schema({
@@ -97,8 +97,8 @@ const TOOLS = [
     description: 'Describe a CSV or CSVY file without reading it whole: use it before read_file or sql_query to learn what a ' +
       "table looks like. Returns JSON {path, size, version, frontMatter, columns, rows, sample}: `version` is the " +
       "file's version, which edit_file and write_file accept, so you can edit without reading the file first; " +
-      "`frontMatter` is a CSVY file's YAML front matter (its csvmax view: types, reports, filters…) as JSON, left " +
-      "out for a plain CSV; `columns` is [{name, type}] with the types csvmax and sql_query use (a CSVY file's " +
+      "`frontMatter` is a CSVY file's YAML front matter (its CSVmax view: types, reports, filters…) as JSON, left " +
+      "out for a plain CSV; `columns` is [{name, type}] with the types CSVmax and sql_query use (a CSVY file's " +
       'saved types, or the types detected for a plain CSV: text, number, currency, percent, date, datetime, time, ' +
       'chips, url…), formula columns last as {name, type: "formula", formula}; `rows` is the number of data rows; ' +
       "`sample`, only with `sampleRows`, is the first rows as objects of the cells' text as the file has it (a " +
@@ -106,16 +106,16 @@ const TOOLS = [
       'readable tables: this tool refuses it; base_metadata gives its name and icon.' },
   { name: 'base_metadata', read: true, annotations: READ,
     inputSchema: schema({ path: str('A .base.yaml or .base.enc file, e.g. "reading-log/Reading log.base.yaml" (a leading "/" is optional).'), sampleRows: SAMPLE }, ['path']),
-    description: 'Describe a csvmax base (a *.base.yaml file listing several CSV/CSVY tables, with links and SQL reports) and ' +
+    description: 'Describe a CSVmax base (a *.base.yaml file listing several CSV/CSVY tables, with links and SQL reports) and ' +
       'every table in it, in one call: use it to understand a base before reading any of its files. Returns JSON ' +
       "{path, size, version, base, tables}: `base` is the base file's own YAML as JSON (name, icon, welcome, " +
       'links, reports, apps…, without `tables`); `tables` has one entry per table the base lists, in order, with its ' +
       '`name` and `path` (from the root) and the same metadata table_metadata gives (size, version, ' +
       "frontMatter, columns, rows, sample). A table that's missing or can't be read is {name, path, error}. " +
-      '`sampleRows` applies to every table. An encrypted base (a *.base.enc file, encrypted in the csvmax app with ' +
+      '`sampleRows` applies to every table. An encrypted base (a *.base.enc file, encrypted in the CSVmax app with ' +
       "a passphrase this server never sees) can't be read beyond its header: for one it returns {path, size, version, " +
       'encrypted: true, name, icon, iconColor, background} (each header field only when set), no tables, and a ' +
-      '`note` on its apps. To build or edit a csvmax app for a base, call csvmax_apps_guide.' },
+      '`note` on its apps. To build or edit a CSVmax app for a base, call csvmax_apps_guide.' },
   { name: 'public_link', read: true, links: true, annotations: { idempotentHint: true },
     inputSchema: schema({ path: TARGET, public: bool('true: on; false: off; leave out to read the current link.') }, ['path']),
     description: 'Read, turn on or turn off the public link of a file, or of a folder (a path ending in "/", which makes every ' +
@@ -148,7 +148,7 @@ const TOOLS = [
       'part of an existing text file use edit_file instead: rewriting it here means resending every line, and any ' +
       'line left out or changed by mistake is lost. Use write_file for new files, complete rewrites and binary ' +
       'files (set `encoding` to "base64"). Pass `version` from read_file to refuse the write if the file changed ' +
-      'since; without it the last write wins. Up to 10 MB. Returns the new `version`. For a csvmax app (*.app.html), ' +
+      'since; without it the last write wins. Up to 10 MB. Returns the new `version`. For a CSVmax app (*.app.html), ' +
       'follow csvmax_apps_guide.' },
   { name: 'file_history', read: true, history: true, annotations: READ,
     inputSchema: schema({ path: PATH, version: str("A version id from the list, to read that version's contents.") }, ['path']),

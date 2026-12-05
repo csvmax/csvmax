@@ -180,7 +180,7 @@ const ABOUT = {
   url: 'Cells show as links that open in a new tab: web addresses (a bare example.com gets https://) and email addresses. Text that isn’t one is marked.',
   email: 'Cells are email addresses, shown as mailto: links. Text that isn’t one address is marked.',
   button: 'A button in each row, worked out like a formula and not in the file: it opens the row’s URL in a new tab, or (in a base) one of its apps for the row.',
-  autonumber: 'Whole numbers csvmax writes: each new row gets the column’s largest number + 1 (1 when it has none). Cells can’t be edited; to change them, make the column a Number again.',
+  autonumber: 'Whole numbers CSVmax writes: each new row gets the column’s largest number + 1 (1 when it has none). Cells can’t be edited; to change them, make the column a Number again.',
   link: 'Rows of another table of this base, by its first column, one per line. Its column there links back: a link made or removed on one side is on both.',
   lookup: 'The linked rows’ cells in a column of the other table, joined with commas. Worked out, not in the file.',
   rollup: 'A number or list worked out over the linked rows: Count, Sum, Average, Min, Max, or their cells as a list. Not in the file.',

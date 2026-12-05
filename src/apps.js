@@ -285,7 +285,7 @@ function helper() {
   // The row an edit names (a row object csvmax gave, not a copy) and its table: the one named, or the row's own.
   function source(method, table, row) {
     var s = row && typeof row === 'object' ? sources.get(row) : null
-    if (!s) throw new Error('csvmax.' + method + ' takes a row object from csvmax.rows() or csvmax.context.row (not a copy or its $id): csvmax checks it is still the row the app read.')
+    if (!s) throw new Error('csvmax.' + method + ' takes a row object from csvmax.rows() or csvmax.context.row (not a copy or its $id): CSVmax checks it is still the row the app read.')
     if (typeof table === 'string' && table !== s.table) throw new Error('csvmax.' + method + ': that row is from ' + s.table + ', not ' + table + '.')
     return s
   }

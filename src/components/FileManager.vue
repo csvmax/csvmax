@@ -140,7 +140,7 @@ async function openEntry(e) {
   if (!e.folder && plainBase(e.path)) {
     const a = await ask({
       title: `Open ${e.name}`,
-      message: 'Open it as a base in csvmax, or edit its YAML in a notepad window.',
+      message: 'Open it as a base in CSVmax, or edit its YAML in a notepad window.',
       buttons: [
         { id: 'text', label: 'Edit as text' },
         { id: 'base', label: 'Open base', primary: true },
@@ -289,7 +289,7 @@ async function createFile() {
   const path = await askName('New file', 'notes.md')
   if (!path) return
   if (byPath.value.has(path)) return notify(`${path} already exists.`, 'error')
-  if (opensInCsvmax(path)) return notify('Make tables and bases in csvmax: Open file → New file… or New base….', 'error')
+  if (opensInCsvmax(path)) return notify('Make tables and bases in CSVmax: Open file → New file… or New base….', 'error')
   newFile.value = path
   go(path)
 }
@@ -433,7 +433,7 @@ function disconnect() {
 <template>
   <div ref="root" class="files-app" :class="{ page }" @dragenter.prevent="onDragEnter" @dragover.prevent @dragleave="onDragLeave" @drop.prevent="onDrop">
     <header v-if="page">
-      <a class="back" :href="server.withLink(server.homePath)" aria-label="Back to csvmax" title="Back to csvmax: close Server files"><Icon name="arrow-left" /><span class="strut">&#8203;</span></a>
+      <a class="back" :href="server.withLink(server.homePath)" aria-label="Back to CSVmax" title="Back to CSVmax: close Server files"><Icon name="arrow-left" /><span class="strut">&#8203;</span></a>
       <span v-if="info && !writable" class="ro" title="This key can list and read files, but not change them"><Icon name="lock" />Read-only</span>
       <div class="spacer" />
       <button
@@ -454,9 +454,9 @@ function disconnect() {
         <p class="lead">Server files is for a remote server</p>
         <p v-if="server.connection.value?.local">This folder’s files are on this computer: open them from Open file, or in your own file manager.</p>
         <p v-else-if="server.demo.value">The demo’s files open from its picker of bases.</p>
-        <p v-else-if="server.connection.value">{{ server.host.value }} doesn’t answer GET /?whoami, so csvmax can’t manage its files here.</p>
-        <p v-else>Connect to your server (csvmax’s own, or Highland) to manage its files here.</p>
-        <a :href="server.withLink(server.homePath)">Open csvmax</a>
+        <p v-else-if="server.connection.value">{{ server.host.value }} doesn’t answer GET /?whoami, so CSVmax can’t manage its files here.</p>
+        <p v-else>Connect to your server (CSVmax’s own, or Highland) to manage its files here.</p>
+        <a :href="server.withLink(server.homePath)">Open CSVmax</a>
       </div>
     </main>
 
@@ -546,7 +546,7 @@ function disconnect() {
                   <a
                     class="entry"
                     :href="e.folder || !opensInCsvmax(e.path) ? server.filesPage(e.path) : server.pagePath(e.path)"
-                    :title="e.folder || !opensInCsvmax(e.path) ? undefined : plainBase(e.path) ? `Open ${e.name} as a base, or edit it as text` : `Open ${e.name} in csvmax`"
+                    :title="e.folder || !opensInCsvmax(e.path) ? undefined : plainBase(e.path) ? `Open ${e.name} as a base, or edit it as text` : `Open ${e.name} in CSVmax`"
                     @click.prevent="searching ? openResult(e) : openEntry(e)"
                   >
                     <Icon v-if="e.folder" name="folder" class="kind folder" />

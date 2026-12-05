@@ -1,4 +1,4 @@
-# csvmax
+# CSVmax
 
 A quick CSV viewer and editor in the browser. Open, drop or paste a file, browse
 it as a table, fix a few cells, and download it again. Nothing is uploaded;
@@ -104,10 +104,10 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   other cards. On or off per file, in CSVY too.
 - **Thumbnails**: on S and M cards, image-only cards and covers load a
   Server path image's thumbnail instead of the image when the server has
-  one: Highland's thumbnails module and csvmax's own server (Cloudflare)
+  one: Highland's thumbnails module and CSVmax's own server (Cloudflare)
   keep 320 px WebP thumbnails, `GET /` marks the images that have a current
   one with `"thumb": true`, and `GET <url>/<key>?thumb` sends it (a public
-  link loads its own `?thumb`). csvmax makes them in the browser (neither
+  link loads its own `?thumb`). CSVmax makes them in the browser (neither
   server decodes images): when Upload…, Server files or Add image sends an
   image, and, with a read-write key, the first time a card or Server files
   shows an image that has none (two at a time), then keeps them with
@@ -381,7 +381,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   and times in time order, cells that can't be read last), and so do greater
   than, less than and the like in the filter.
 - **Auto-number** columns number the rows: whole numbers (`12`, written as
-  plain digits) that csvmax writes. Every new row gets the column's largest
+  plain digits) that CSVmax writes. Every new row gets the column's largest
   whole number + 1 (1 in an empty column), however it is added: + Add row
   (and Shift for the top), Insert row above / below, rows a paste adds,
   + New card (and Shift), Duplicate card; ⌘Z on the add takes the row and its
@@ -437,8 +437,8 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   A column saved before options (`extra` or `dictionary` in its entry) gets
   its options when it is first opened, each in the color it showed until
   then, so nothing changes on screen; the next save writes `options`.
-  A value written into a file outside csvmax (another app, a text editor)
-  that isn't an option yet shows the color it would get until csvmax next
+  A value written into a file outside CSVmax (another app, a text editor)
+  that isn't an option yet shows the color it would get until CSVmax next
   saves the file and adds it.
 
   **One color for every chip** (off by default) paints all of the column's
@@ -482,8 +482,8 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
     chip with the name for one file and a paperclip with "3 files" for several (all of
     them in the tooltip); the card popup lists each with a thumbnail. Main
     image and main content use the first file.
-  - **Upload…** (in the picker) opens csvmax's uploader, on every server
-    (Highland, csvmax's own, a local folder from `npx csvmax`). What it
+  - **Upload…** (in the picker) opens CSVmax's uploader, on every server
+    (Highland, CSVmax's own, a local folder from `npx csvmax`). What it
     uploads fills the cell (added to it with Allow multiple). It opens in the
     column's **Upload folder** when one is set (typed, or picked with
     **Pick…**, folders only), else the folder of the cell's first path, else
@@ -504,7 +504,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
     all are there their paths fill the cell; when some fail, **Try again** or
     **Use the N uploaded**. With Store public URLs the paths are then made
     public as picked ones are. Where the server keeps thumbnails (whoami's
-    `thumbnails` module: csvmax's own and Highland), each image gets one, made
+    `thumbnails` module: CSVmax's own and Highland), each image gets one, made
     in the browser. For images and All files, **Add image…** opens the
     **Add image** window (see Server files) on the folder picked, to set one
     image's format, quality and size by hand; the image it uploads is the
@@ -849,7 +849,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   0 (each with `op`, `value` and `join`: `and`, `or`, or `all` for an All of
   the above, and… divider above it, which older versions read as `and`). Values are checked like a saved view: anything it can't use is dropped,
   unknown keys are ignored, and front matter that can't be read, or holds
-  nothing of csvmax, is ignored with a note while the CSV opens as usual. The
+  nothing of CSVmax, is ignored with a note while the CSV opens as usual. The
   CSV text stays the document: the Text tab shows CSV and YAML sub-tabs for a
   CSVY file, the CSV one editable as always, the YAML one read-only and
   following the view as it changes.
@@ -864,7 +864,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   second, **Connect to a remote server**, takes the
   URL of your own file server and a bearer token (the same form opens in the
   middle of the page from the empty page's "Already have a server?" block,
-  under its "New to csvmax?" card while not connected, and from a link's
+  under its "New to CSVmax?" card while not connected, and from a link's
   "Connect to your server…"), tests them, and
   says what went wrong (a refused token, a server that can't be reached or
   doesn't allow CORS, a URL that isn't one). A URL ending in `/mcp` (or
@@ -1019,9 +1019,9 @@ order, each `{name, color}`; `open` is Allow new values. A color is one of
 `blue`, `cyan`, `teal`, `green`, `lime`, `yellow`, `orange`, `red`, `pink`,
 `purple`, `indigo`, `slate`, `gray`. The shades common words had before
 (`tangerine`, `amber`, `azure`, `violet`, `aqua`) are still read, as `orange`,
-`yellow`, `blue`, `purple` and `cyan`, and written so the next time csvmax
+`yellow`, `blue`, `purple` and `cyan`, and written so the next time CSVmax
 saves the column. An option written as its name alone
-(`options: [Done, Later]`), or with a color csvmax doesn't know, gets one as a
+(`options: [Done, Later]`), or with a color CSVmax doesn't know, gets one as a
 new option would. Entries saved before options (`open: true, extra: […]` or
 `open: false, dictionary: […]`) are still read, and written as `options` on
 the next save.
@@ -1039,7 +1039,7 @@ save a CSVY copy of it and point the table there.
   [encrypted base](#encrypted-bases) (`*.base.enc`) with a lock. Which bases
   there are comes from the file list (`GET /`); their names, icons and table
   counts come from one `GET /?bases` where the server has it (Highland with its
-  csvmax module), else from reading each base file. **New base…**
+  `csvmax` module), else from reading each base file. **New base…**
   there asks for a folder and name, writes the file and opens **Edit
   details** to fill it in. A link to a base opens it too.
 - **Base mode** changes only the header and the toolbar. In place of the
@@ -1079,7 +1079,7 @@ save a CSVY copy of it and point the table there.
   and before each save of it. A change made elsewhere (another tab, device or
   person) shows here, and one made here meanwhile is kept with it: each part of
   the file (name, icon, icon color, background, tables, SQL reports, keys
-  csvmax doesn't know) takes the side that changed it, this page's where both
+  CSVmax doesn't know) takes the side that changed it, this page's where both
   did. Nothing asks.
 - **Looks**: the base's background replaces the page's (`--bg`) while it is
   open, and the dark theme's is worked out from it (same hue, darkened and
@@ -1171,7 +1171,7 @@ save a CSVY copy of it and point the table there.
   file says, without changing it, and the desktop again, windows as they
   were (minimized and maximized too), once the window is wide enough; Show as Desktop is off there.
 
-The file, in YAML; keys csvmax doesn't know are kept as they are when it saves
+The file, in YAML; keys CSVmax doesn't know are kept as they are when it saves
 the file:
 
 ```yaml
@@ -1179,7 +1179,7 @@ name: Watch List          # shown in the header; defaults to the file's name
 icon: film                # any Lucide icon name (lucide.dev/icons); defaults to database
 iconColor: '#141414'      # the icon's tile, light theme; defaults to #141414
 background: '#e2ecf5'     # the page's background, light theme; none: the app's own
-welcome: |                # what this base is, for the demo's welcome popup (Markdown); none: csvmax's own intro
+welcome: |                # what this base is, for the demo's welcome popup (Markdown); none: CSVmax's own intro
   Two lists side by side: **Movies** and *TV Shows*.
   Read more on [csvmax.com](https://csvmax.com).
 layout: desktop           # Show as Desktop: icons and windows; none: tabs
@@ -1204,7 +1204,7 @@ a file with such names gets them changed when it is read.
 `welcome` is short Markdown (paragraphs, bold, italics, links; a YAML `|`
 block keeps its lines) that only [demo mode](#demo-mode-and-links) shows;
 anywhere else it is kept in the file and does nothing. It describes only its
-base: the popup puts one line on what csvmax is above it, and the picker's
+base: the popup puts one line on what CSVmax is above it, and the picker's
 card shows its first paragraph.
 
 ### Encrypted bases
@@ -1252,7 +1252,7 @@ any server (Highland included) and in [local mode](#local-mode-npx-csvmax).
   same way.
 - **Offline** (or the server refusing): the edits stay in the tab ("Not saved:
   offline") and save once it is back. Leaving the page or closing the base with
-  edits not saved saves first; when that fails the browser or csvmax asks.
+  edits not saved saves first; when that fails the browser or CSVmax asks.
 - **Decrypt…** in an encrypted base's menu writes a plain base file to a folder
   and name you pick, with a CSVY file per table beside it (named after the
   table, numbered when taken), and offers to open it. The encrypted base stays
@@ -1347,9 +1347,9 @@ links:                    # pairs of link columns: table name → its column
   - [Authors.Country, Countries.Authors]   # read too: "Table.Column" pairs
 ```
 
-csvmax writes each pair as a mapping. A pair naming a table that isn't in
+CSVmax writes each pair as a mapping. A pair naming a table that isn't in
 the base, the same table twice, or a column already in another pair is left
-out. In each CSVY file, the paired column's entry (written by csvmax):
+out. In each CSVY file, the paired column's entry (written by CSVmax):
 
 ```yaml
 types:
@@ -1408,7 +1408,7 @@ user's own edits. Each app has one of three places:
   file stays on the server). Nothing is written until Save; a renamed app's
   file is renamed with it, and a table renamed in the same dialog is renamed in
   `viewOf`.
-- **The guide**, [How to build a csvmax app](https://csvmax.com/app/apps-guide.md)
+- **The guide**, [How to build a CSVmax app](https://csvmax.com/app/apps-guide.md)
   (`public/apps-guide.md`), is the single description of the file, the `apps:`
   entry, the bridge API and the sandbox, written for people and for AI agents
   that write the files to the server themselves (Highland's MCP).
@@ -1416,7 +1416,7 @@ user's own edits. Each app has one of three places:
   `context` (`{ table, param, row }`: the table a view shows or the Button's
   table, `null` for a base-level app; `param` and `row`, the Button's parameter
   and its row's values with `$id`, `null` unless a Button opened it),
-  `tables()` (columns with csvmax's types), `rows(table, { view, values })` (as
+  `tables()` (columns with CSVmax's types), `rows(table, { view, values })` (as
   the table's view shows them, filters, sort and hidden columns applied, in
   the groups' order while grouped (collapsed groups' rows too, no headers), or
   every row; typed values as SQL reports read them, or the cells' text; the
@@ -1442,13 +1442,13 @@ user's own edits. Each app has one of three places:
   Encrypted bases' apps can edit too (their tables are editable).
   Each version only adds to the one before, so apps written for 1 to 3 keep working.
 - **The sandbox**: an app runs in a frame with `sandbox="allow-scripts"` (its own
-  opaque origin: no csvmax storage, server token or passphrase) inside a second
+  opaque origin: no CSVmax storage, server token or passphrase) inside a second
   one that holds its Content Security Policy: no `fetch`, WebSockets, beacons,
   images from URLs, forms, navigation, pop-ups, nested frames or workers;
   scripts, styles and fonts only from jsDelivr, unpkg and cdnjs (fonts from
   Google Fonts too). The helper also takes out WebRTC and resource hints
   (`<link rel="preconnect">`…), which no CSP covers. Talk is by `postMessage`
-  only, and csvmax answers only the app's own frame.
+  only, and CSVmax answers only the app's own frame.
 - **Encrypted bases** keep their apps (and their places) inside the `.base.enc`
   file, never as plain files: New app… puts the HTML there, Encrypt this base…
   moves a plain base's apps in (and offers their files for deletion with the
@@ -1479,7 +1479,7 @@ npx csvmax              # the current folder
 npx csvmax ~/data       # another one
 ```
 
-opens csvmax in the browser with a folder on your computer as its workspace:
+opens CSVmax in the browser with a folder on your computer as its workspace:
 the Open file dialog lists its CSV and CSVY files and its bases, and a file
 opened from it saves back to it as you edit, as with your own server. Nothing
 goes through Highland or any other server: `bin/csvmax.mjs` (the npm package's
@@ -1487,13 +1487,13 @@ only file) serves, on `127.0.0.1` only, with a bearer token made for that run:
 
 - the folder under `/api/`, with the API in [SERVER-API.md](SERVER-API.md)
   (`GET /api/` lists, `GET /api/?bases` included);
-- csvmax itself on every other path, passed through from `https://csvmax.com`
+- CSVmax itself on every other path, passed through from `https://csvmax.com`
   as it is (its caching headers too; `/` redirects to `/app/`), so the page and
   the folder share one origin, `http://127.0.0.1:<port>`. Nothing is mixed
   content (Safari works) and nothing is a local network request (no prompt in
   Chrome or Firefox). The app is csvmax.com's current build, fetched as the
   browser asks for it, so it needs the internet as csvmax.com does; when it
-  can't be fetched the page says so ("Couldn't load csvmax").
+  can't be fetched the page says so ("Couldn't load CSVmax").
 
 **Its port comes from the folder's path** (a hash of it, 4700 to 4999), so a
 folder has the same address, and with it the same browser storage (theme,
@@ -1517,13 +1517,13 @@ again on reload. A tab it serves stays, stopped ("Local server stopped"), until
 a new run; with `--direct` the tab disconnects too ("Stop the local server and
 disconnect").
 
-`--app <url>` serves another csvmax (a self-hosted copy, or a dev server:
+`--app <url>` serves another CSVmax (a self-hosted copy, or a dev server:
 `--app http://localhost:5173/app/`); its origin is what is passed through and
 its path is what opens. **`--direct`** is the first way local mode worked: it
 opens `--app`'s site itself with
 `#local=<base64url of JSON { server, key, name, root }>`, which the page takes
 out of the address bar and connects with, reaching the folder across origins
-(CORS only for csvmax's origins and `--app`'s; Chrome and Firefox ask first,
+(CORS only for CSVmax's origins and `--app`'s; Chrome and Firefox ask first,
 Safari refuses it). With `--direct` only `/api/` answers.
 
 **When `npx csvmax` stops** (Ctrl+C, a closed terminal), the tab notices
@@ -1560,12 +1560,12 @@ opens a new tab.
   noticed as a server file's change is (its size or modified time).
 - **No public links or thumbnails** (Highland's): Store public URLs is hidden
   in Field settings (shown while a column still has it on, to turn it off),
-  and gallery cards load images whole. Upload… is csvmax's own uploader.
+  and gallery cards load images whole. Upload… is CSVmax's own uploader.
 - **Who can reach it**: `/api/` answers only requests that carry the token,
   and everything only requests addressed to `127.0.0.1` or `localhost` with its
   port (so another site can't reach it through a name that resolves to this
   computer). Only paths on `--app`'s site are passed through. CORS headers go
-  out only with `--direct`, to csvmax's origins (`https://csvmax.com`,
+  out only with `--direct`, to CSVmax's origins (`https://csvmax.com`,
   `https://csv-max.web.app`, `http://localhost:5173`) and `--app`'s, and never
   with the session.
 - **Browsers**: every browser, Safari included, with no prompt. With
@@ -1594,7 +1594,7 @@ does: no question, since nothing in it is saved. The page is the app's home
 on the browser's own connection (with its Open file dialog), or the blank
 start page without one.
 With a base open whose file has `welcome:` (see [Bases](#bases)), the popup
-shows one fixed line on what csvmax is ("csvmax is a spreadsheet-style editor
+shows one fixed line on what CSVmax is ("CSVmax is a spreadsheet-style editor
 for CSV and CSVY files, in your browser."), then that text, in place of its
 longer intro; its title and the note that nothing is saved stay. A single
 file, or a base without `welcome:`, gets the standard popup.
@@ -1646,7 +1646,7 @@ demo", and moving, deleting or making a file public is refused before
 anything is sent. Recent files and views stay in memory too; theme, text
 size, row height and other display settings save as always.
 
-**Try the demo**, on the empty page while not connected (a "New to csvmax?"
+**Try the demo**, on the empty page while not connected (a "New to CSVmax?"
 card under Open local file… and Paste), uses the demo's
 server (`https://demo.csvmax.com`) and read-only key and connects. They are
 `DEMO` in `src/demo.js` (a build can set `VITE_DEMO_SERVER` and
@@ -1693,8 +1693,8 @@ On another server, add its URL and a read-only key:
 
 ## Your file server
 
-Any server that answers csvmax's file server API works; the URL is yours,
-csvmax never has one built in. The API (five file requests, a bearer token
+Any server that answers CSVmax's file server API works; the URL is yours,
+CSVmax never has one built in. The API (five file requests, a bearer token
 and CORS, plus optional extras) is in [SERVER-API.md](SERVER-API.md). This
 repository has one implementation of it, `server/api.js`, which the
 Cloudflare server below, `npx csvmax` and `scripts/mock-server.mjs` (a local
@@ -1703,20 +1703,20 @@ stand-in, files in memory) all run, each over its own store.
 ### Server files
 
 **Server files** is a file manager for every file on a remote server, not
-only tables and bases: Highland's `/ui/` file manager, brought into csvmax
+only tables and bases: Highland's `/ui/` file manager, brought into CSVmax
 with its look, light and dark. Open it at `/app/server-files` (csvmax.com's,
 or the same path on your own Worker), with **Server files** in the Open file
 dialog, or with **Server files** in the connection box (click the server's name
 at bottom right); in a base in desktop layout it opens in a window. The URL follows the folder or file shown
 (`/app/server-files/photos/2026/`), so the browser's Back works and a link
-opens the same place. The page's header has only ← (back to csvmax) and the
+opens the same place. The page's header has only ← (back to CSVmax) and the
 theme switch; the breadcrumb starts at **Server files** (its hard-drive
 icon), and the server's address is in the connection box at bottom right.
 
 - Folders with breadcrumbs, a search across the whole server (`/` focuses
   it), sizes, file counts and dates; thumbnails for images.
 - Upload files or whole folders (buttons, or drop them anywhere), with
-  **Optimize images** (csvmax's own: resized, location removed) and a
+  **Optimize images** (CSVmax's own: resized, location removed) and a
   thumbnail made in the browser. New folder, New file (a text file, edited
   in place).
 - **Add image…** (Highland's image window): drop, paste or choose one image
@@ -1757,7 +1757,7 @@ icon), and the server's address is in the connection box at bottom right.
 - A file opens in a view: text files in an editor (Save, ⌘S), Markdown with a
   preview, images, PDFs; others download. **History** lists its earlier
   versions (with who wrote each) and restores one, on servers that keep them.
-- A `.csv`, `.csvy` or `.base.enc` file opens in csvmax itself. From a
+- A `.csv`, `.csvy` or `.base.enc` file opens in CSVmax itself. From a
   base's desktop, one of the base's tables opens its own window, and any
   other `.csv` or `.csvy` file opens in a window of its own on the desktop
   (see Bases' Desktop mode) instead of leaving the base. A `.base.yaml` asks
@@ -1765,7 +1765,7 @@ icon), and the server's address is in the connection box at bottom right.
 - A read-only key sees everything and can download, but gets no upload, edit,
   move or delete.
 
-It shows only for a remote server: csvmax's own Cloudflare server below, or
+It shows only for a remote server: CSVmax's own Cloudflare server below, or
 Highland. Not with `npx csvmax` (whose files are in a folder on your
 computer; its whoami says `"local": true`) and not in the demo.
 
@@ -1773,8 +1773,8 @@ computer; its whoami says `"local": true`) and not in the demo.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/csvmax/csvmax)
 
-One Worker serves csvmax itself and your files, kept in an R2 bucket: your own
-csvmax at `https://csvmax.<you>.workers.dev/app/` (or a domain you add). The
+One Worker serves CSVmax itself and your files, kept in an R2 bucket: your own
+CSVmax at `https://csvmax.<you>.workers.dev/app/` (or a domain you add). The
 button copies this repository to your GitHub account, creates the bucket, asks
 for `ADMIN_TOKEN` (your admin key, 16 characters or more: `openssl rand
 -base64 32`) and deploys; every push to your copy deploys again. Workers and
@@ -1797,7 +1797,7 @@ R2's free tiers cover personal use.
   and restores it. A daily cron deletes versions replaced more than 30 days
   ago. Copies live under `.csvmax/history/` in the
   bucket. Only this server has it: not `npx csvmax` or the mock.
-- **Everything else** csvmax asks of a server: `GET /?bases`, `?whoami`, and
+- **Everything else** CSVmax asks of a server: `GET /?bases`, `?whoami`, and
   public links (**Store public URLs**) served at `/p/<id>/<name>` without a
   key, as on Highland. A public Markdown file is also a page at
   `/p-md/<id>/<name>` (Highland's renderer: plain serif, with math, Mermaid
@@ -1805,8 +1805,8 @@ R2's free tiers cover personal use.
   and images work only for what is public; the file's `?public` answer gives it
   as `renderedUrl`. A public folder's `/p/<id>/` (and each folder in it) is a
   page listing its folders and files, with sort, a quick search and its
-  `index.md` or `README.md` above. Thumbnails for S and M cards (made by csvmax in the browser, kept
-  under `.csvmax/thumbs/`), and **Upload…** is csvmax's own uploader, with
+  `index.md` or `README.md` above. Thumbnails for S and M cards (made by CSVmax in the browser, kept
+  under `.csvmax/thumbs/`), and **Upload…** is CSVmax's own uploader, with
   Optimize images. **Server files** (above) at `/app/server-files`, with the
   REST requests it needs, as Highland's: bulk `POST /` with `{"operations"}`,
   folder `PATCH` and `DELETE`, and `?public` on folders. Also Highland's
@@ -1829,7 +1829,7 @@ R2's free tiers cover personal use.
   was replaced and which key wrote it (REST, bulk or MCP). `sql_query` runs a read-only SELECT (AlaSQL, as Run SQL) over a CSV or
   CSVY file, the table `data`, joining other files named as `[path/file.csv]`,
   or runs one of its saved reports by title; formula columns are worked out
-  first, as the app shows them. It is Highland's csvmax module
+  first, as the app shows them. It is Highland's `csvmax` module
   (`server/sql/`), so its limits are Highland's: on Workers Free (10 ms of CPU
   per request) only small files fit, about 1,000 rows of a typed CSVY file
   without formula columns, 200 of a plain CSV, far fewer with formula columns
@@ -1883,7 +1883,7 @@ it locally, with the bucket in `.wrangler/` and the key in `.dev.vars` (see
 
 ## Icons and the browser tab
 
-- **The app's icon** is the csvmax penguin, teal `#00BFC9` on a transparent
+- **The app's icon** is the CSVmax penguin, teal `#00BFC9` on a transparent
   background: `public/favicon/favicon.svg` is `brand/mark.svg` from
   csvmax/csvmax-website as it is, and `favicon.ico` (16, 32, 48),
   `favicon-16x16.png`, `favicon-32x32.png` and `android-chrome-192x192.png` /
@@ -1900,8 +1900,8 @@ it locally, with the bucket in `.wrangler/` and the key in `.dev.vars` (see
   Edit details.
 - **The tab's favicon** (`src/favicon.js`) is the open file's icon, CSV or
   CSVY, local or from the server; the penguin with nothing open; a base's
-  tile while a base is open. **The tab's title** is `csvmax • <file name>`
-  for a server file, `csvmax` otherwise, and `<base name> · <table name>` in
+  tile while a base is open. **The tab's title** is `CSVmax • <file name>`
+  for a server file, `CSVmax` otherwise, and `<base name> · <table name>` in
   base mode.
 
 ## Development
@@ -1941,7 +1941,7 @@ passes `/app` and `/app/*` through to this site.
 **After a deploy**, a tab opened before it still runs the old build, whose
 lazily loaded parts (dialogs, SQL reports, the Markdown reader…) the deploy
 removed. When one fails to load (Vite's `vite:preloadError`, which every
-`import()` and lazy component goes through), `src/update.js` shows "csvmax was
+`import()` and lazy component goes through), `src/update.js` shows "CSVmax was
 updated." with a **Reload** button at the bottom right, once per page. It
 never reloads by itself: unsaved edits in a local file or the demo would be
 lost.
@@ -1959,16 +1959,16 @@ load after the rename (the script in `index.html`).
 index.html                  pre-paint theme script (and the one-time csvhaus:* → csvmax:* key move), icons, manifest
 public/favicon/             the app's icons (the penguin) and site.webmanifest
 public/icons/               the CSV and CSVY file icons (file-csv.svg, file-csvy.svg)
-public/apps-guide.md        How to build a csvmax app (csvmax.com/app/apps-guide.md), also the apps' Copy prompt for AI
+public/apps-guide.md        How to build a CSVmax app (csvmax.com/app/apps-guide.md), also the apps' Copy prompt for AI
 npm/README.md               the npm package's README (swapped in by prepack)
-bin/csvmax.mjs              npx csvmax: local mode's file server for a folder, which opens csvmax connected to it (the npm package)
+bin/csvmax.mjs              npx csvmax: local mode's file server for a folder, which opens CSVmax connected to it (the npm package)
 pages/                      Highland's public pages' scripts (page.js: KaTeX, Pele, Shiki; folder.js search), built into dist/p-assets
 SERVER-API.md               the file server API that Connect to your server and npx csvmax follow
 server/
   api.js                    that API as one fetch-style handler over a store: files, ?bases, ?whoami, named keys (?keys), public links (/p/)
   mcp.js                    the API as an MCP server at <api>/mcp (the Worker's and the mock's): file tools and sql_query, the same keys
   pages/                    Highland's public page renderer (Comark): Markdown at /p-md/<id>/…, public folder pages
-  sql/                      Highland's csvmax module for sql_query: AlaSQL over CSV/CSVY files (noeval.js runs its generated code in Workers)
+  sql/                      Highland's `csvmax` module for sql_query: AlaSQL over CSV/CSVY files (noeval.js runs its generated code in Workers)
   access.js                 Cloudflare Access's login as a key: its JWT checked against the team's keys, emails to admin or read-only
   r2.js, folder.js, memory.js  its stores: an R2 bucket (Cloudflare, with file history), a folder (npx csvmax, .gitignore and hidden files kept out), memory (the mock)
   worker.js                 the Cloudflare Worker: the app from dist (its headers, the server's <meta>), /api/ on R2, /p/ public links and folder pages, /p-md/ Markdown pages
@@ -1977,7 +1977,7 @@ wrangler.jsonc              the Worker's config: assets, the R2 bucket; .dev.var
 scripts/mock-server.mjs     a local file server for trying Connect to your server (not part of the build)
 src/
   main.js                   entry
-  update.js                 "csvmax was updated. Reload" when a lazy part of an older build fails to load
+  update.js                 "CSVmax was updated. Reload" when a lazy part of an older build fails to load
   image-worker.js           Add image's Web Worker: Squoosh's codecs (@jsquash MozJPEG, WebP, OxiPNG, resize) and libimagequant, each .wasm fetched when first needed
   favicon.js                the browser tab's favicon: the app's own, the open file's kind or a base's tile
   Root.vue                  one file (App) or a base (BaseApp, lazy); ?open= links; local mode's #local=; the demo's welcome popup over a base; Exit demo (exitDemo)
@@ -1986,7 +1986,7 @@ src/
   BaseApp.vue               base mode (lazy): the base file, an App per table, the URL, favicon and background, base SQL reports; an encrypted base's opening, saving, per-table merge, Encrypt this base… and Decrypt…
   base.js                   a base file read and written (YAML), table names, its apps' entries, renaming a table in reports (lazy)
   apps.js                   a base's apps: the sandboxed frames' pages, their Content Security Policy and CDN list, the csvmax helper put in each, the guide
-  appbridge.js              the csvmax side of the apps' bridge: tables, rows, SQL and openRow answered from the base's tables, change events throttled
+  appbridge.js              the CSVmax side of the apps' bridge: tables, rows, SQL and openRow answered from the base's tables, change events throttled
   windows.js                a base's desktop mode: its windows' boxes, opening, raising, moving and resizing inside the desktop, minimizing and maximizing; when Esc closes one
   sealed.js                 encrypted bases (*.base.enc): the format, WebCrypto encrypt/decrypt, passphrases kept in the tab's memory
   base-icons.js             base icons (44 suggested Lucide SVGs, the full set lazily), color palettes, dark colors, favicon (lazy)
@@ -2050,10 +2050,10 @@ src/
     DemoBadge.vue           the header's About this demo (the welcome popup) and Exit demo buttons in demo mode
     DemoWelcome.vue         the demo's welcome popup, and its picker of bases (no base open, or Open another base… in a base)
     DemoBases.vue           the picker's cards: the demo's bases (lazy)
-    ServerConnect.vue       the Connect a folder or server button and form (npx csvmax for a local folder, then a remote server's URL and key; on csvmax's own server, its key first), in the bottom-right corner; Manage keys… with the admin key; Disconnect
+    ServerConnect.vue       the Connect a folder or server button and form (npx csvmax for a local folder, then a remote server's URL and key; on CSVmax's own server, its key first), in the bottom-right corner; Manage keys… with the admin key; Disconnect
     AccessDialog.vue        the Cloudflare Access sign-in ended: locks the page; Sign in again (another tab) or Log out
-    HistoryDialog.vue       History… on csvmax's own server (lazy): a file's kept versions, a preview, Restore
-    KeysDialog.vue          Manage keys… on csvmax's own server (lazy): its named keys, Make key (the token shown once), Revoke
+    HistoryDialog.vue       History… on CSVmax's own server (lazy): a file's kept versions, a preview, Restore
+    KeysDialog.vue          Manage keys… on CSVmax's own server (lazy): its named keys, Make key (the token shown once), Revoke
     OpenDialog.vue          the Open file dialog while connected: the server's bases, file tree, search and recent files, each file's Rename / Move / Delete; Upload… and Paste; New base…; Disconnect while nothing is open
     ConfirmDialog.vue       every question about the local table and uploads (Continue where you left off?, Clear, Discard, Open for editing?), with a table preview; an encrypted base's questions
     PassphraseDialog.vue    an encrypted base's passphrase: asked to open one, chosen for a new one or for Encrypt this base…

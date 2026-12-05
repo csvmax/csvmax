@@ -22,13 +22,13 @@ import { toRequest, send } from '../server/node.js'
 
 const HELP = `Usage: npx csvmax [folder] [options]
 
-Opens csvmax in your browser with the folder (default: the current one) as its workspace:
+Opens CSVmax in your browser with the folder (default: the current one) as its workspace:
 files open from it and save back to it as you edit.
 
 Options:
   --port <n>     port on 127.0.0.1 (default: one from the folder's path, 4700 to 4999,
                  or the next free one)
-  --app <url>    the csvmax to serve (default https://csvmax.com/app/)
+  --app <url>    the CSVmax to serve (default https://csvmax.com/app/)
   --direct       open --app's site itself rather than serving it from 127.0.0.1
                  (needs its permission prompt in Chrome and Firefox; not Safari)
   --no-open      print the link instead of opening the browser
@@ -94,7 +94,7 @@ function session(req, url) {
   const site = req.headers['sec-fetch-site']
   const origin = req.headers.origin
   if ((site && site !== 'same-origin' && site !== 'none') || (origin && origin !== `http://${req.headers.host}`))
-    throw new Refused(403, 'Only csvmax served here can ask for the session')
+    throw new Refused(403, 'Only CSVmax served here can ask for the session')
   // A tab of this folder only: one of another folder (the port was its own before) leaves this run's tab to open.
   if (url.searchParams.get('reconnect') === rootReal) reconnected = true
   return [200, { key: token, name: basename(rootReal), root: rootReal }]
@@ -119,8 +119,8 @@ async function proxy(req, res) {
   } catch (e) {
     res.writeHead(502, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
     return res.end(
-      `<!doctype html><meta charset="utf-8"><title>csvmax</title><body style="font:15px system-ui;padding:40px;max-width:560px">` +
-        `<h1 style="font-size:18px">Couldn’t load csvmax</h1><p>npx csvmax is serving ${escapeHtml(rootReal)}, but couldn’t fetch csvmax ` +
+      `<!doctype html><meta charset="utf-8"><title>CSVmax</title><body style="font:15px system-ui;padding:40px;max-width:560px">` +
+        `<h1 style="font-size:18px">Couldn’t load CSVmax</h1><p>npx csvmax is serving ${escapeHtml(rootReal)}, but couldn’t fetch CSVmax ` +
         `from ${escapeHtml(app.origin)}: ${escapeHtml(e.cause?.code ?? e.message)}. Check your internet connection and reload.</p>`
     )
   }
@@ -168,7 +168,7 @@ const server = createServer(async (req, res) => {
     // Only addressed as this machine: a page on another name that resolves here (DNS rebinding) gets nothing.
     if (!hosts().has(req.headers.host)) throw new Refused(403, 'Wrong host')
     if (!isApi(req.url)) {
-      if (args.values.direct) throw new Refused(404, 'Not found: with --direct, csvmax is at its own site')
+      if (args.values.direct) throw new Refused(404, 'Not found: with --direct, CSVmax is at its own site')
       return await proxy(req, res)
     }
     const url = new URL(req.url, `http://${req.headers.host}`)
@@ -231,7 +231,7 @@ for (let tries = 0; ; tries++) {
   const other = error.code === 'EADDRINUSE' && (await running(port))
   if (other && other.root === rootReal) {
     const link = linkFor(port, other.key)
-    console.log(`csvmax is already serving ${rootReal} (another npx csvmax).\n`)
+    console.log(`CSVmax is already serving ${rootReal} (another npx csvmax).\n`)
     if (!args.values['no-open']) openBrowser(link)
     console.log(`${args.values['no-open'] ? 'Open' : 'Opening'} it in your browser:\n  ${link}`)
     process.exit(0)
@@ -244,18 +244,18 @@ for (let tries = 0; ; tries++) {
 }
 
 function stop() {
-  console.log('\nStopped from csvmax in the browser.')
+  console.log('\nStopped from CSVmax in the browser.')
   server.close()
   server.closeAllConnections()
   process.exit(0)
 }
 
 const link = linkFor(port, token)
-console.log(`csvmax is serving ${rootReal}\n`)
+console.log(`CSVmax is serving ${rootReal}\n`)
 // A tab of an earlier run on this port asks for the new session within a second or so (server.js): it reconnects,
 // and no other tab opens.
 if (!args.values.direct) await new Promise((done) => setTimeout(done, 1600))
-if (reconnected) console.log('Reconnected the csvmax tab that was open. To open another one, go to:')
+if (reconnected) console.log('Reconnected the CSVmax tab that was open. To open another one, go to:')
 else if (!args.values['no-open']) {
   openBrowser(link)
   console.log('Opening it in your browser. If nothing opens, go to:')

@@ -10,7 +10,7 @@ const exitDemo = inject('exitDemo')
 <!-- In the header while in the demo (App and BaseApp): About this demo opens the welcome popup again; Exit demo leaves it. -->
 <template>
   <template v-if="demo">
-    <button class="about" title="What the csvmax demo is: nothing in it is saved" @click="showWelcome(true)">About this demo</button>
+    <button class="about" title="What the CSVmax demo is: nothing in it is saved" @click="showWelcome(true)">About this demo</button>
     <button class="exit" title="Leave the demo: nothing in it is saved" @click="exitDemo">Exit demo</button>
   </template>
 </template>

@@ -20,7 +20,7 @@ const reopen = () => dialog.value && !dialog.value.open && dialog.value.showModa
   <dialog ref="dialog" class="cleanup-dialog access-dialog" aria-labelledby="access-title" @cancel.prevent @close="reopen">
     <form method="dialog">
       <h2 id="access-title">Your session has ended</h2>
-      <p class="lead">Your Cloudflare Access sign-in has ended, so csvmax is locked: nothing can be opened or saved until you sign in again.</p>
+      <p class="lead">Your Cloudflare Access sign-in has ended, so CSVmax is locked: nothing can be opened or saved until you sign in again.</p>
       <p class="lead">
         Sign in again in a new tab. This one unlocks by itself and saves any changes that were waiting; then close the
         other tab.
@@ -30,7 +30,7 @@ const reopen = () => dialog.value && !dialog.value.open && dialog.value.showModa
         <button type="button" @click="logOutAccess">Log out</button>
         <button type="button" class="primary" @click="signIn">Sign in again</button>
       </div>
-      <p class="note">Log out leaves csvmax; changes not saved yet are lost.</p>
+      <p class="note">Log out leaves CSVmax; changes not saved yet are lost.</p>
     </form>
   </dialog>
 </template>

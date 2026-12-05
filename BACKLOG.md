@@ -36,9 +36,9 @@ Remove an item when it is fixed; add new ones as they come up.
   (their text is the same).
 - Currency symbols ₼ and ₾ need a font that has them (macOS and Windows do;
   some Linux setups show a box).
-- Chips options: a value written into the file outside csvmax (Highland, MCP,
+- Chips options: a value written into the file outside CSVmax (Highland, MCP,
   a text editor) that isn't an option yet shows the color it would get as one
-  until csvmax next saves the file and adds it; another value added meanwhile
+  until CSVmax next saves the file and adds it; another value added meanwhile
   can take that color first, so it may change once. In a column without new
   values such a cell is marked, and keeps a color worked out as before options.
 - Chips options: a value a cell edit adds to the options stays in the list
@@ -123,7 +123,7 @@ Remove an item when it is fixed; add new ones as they come up.
   Connect…) doesn't keep Tab inside it: the keyboard can reach the page
   behind its backdrop. Esc or a click on the backdrop closes it.
 
-## csvmax's own server (Cloudflare)
+## CSVmax's own server (Cloudflare)
 
 - The Deploy to Cloudflare button and a deploy to a real account weren't
   tried when it shipped: only `wrangler dev` (local R2), with every API call
@@ -142,7 +142,7 @@ Remove an item when it is fixed; add new ones as they come up.
 - When the Access sign-in runs out, the page locks (AccessDialog) on the first
   request that gets Access's redirect, a 401, or no answer while online; only
   the 401 was tried (an expired token), not Access's real redirect. Sign in
-  again opens a whole csvmax tab to go through the login; the locked tab is
+  again opens a whole CSVmax tab to go through the login; the locked tab is
   asked every 3 s and saves what was waiting once it works.
 - Log out (in place of Disconnect with an Access login) goes to
   `/cdn-cgi/access/logout`, which Access answers on its hostnames; tried only
@@ -162,7 +162,7 @@ Remove an item when it is fixed; add new ones as they come up.
   reads included); Highland measured 0.5 ms of CPU for rendering ordinary
   notes. `server/pages/` is the TypeScript with types stripped and `pages/` is
   copied as is; Highland's changes need copying over by hand.
-- MCP `sql_query` (`server/sql/`, Highland's csvmax module as is): on Workers
+- MCP `sql_query` (`server/sql/`, Highland's `csvmax` module as is): on Workers
   Free, 10 ms of CPU fits only small files, as on Highland (its BACKLOG has
   the CPU measurements: a typed CSVY file about 1,000 rows, a plain CSV about
   200, formula columns about 50 rows with six formulas). Measured here as warm
@@ -208,8 +208,8 @@ Remove an item when it is fixed; add new ones as they come up.
   thumbnails and public links. Highland's REST shapes and CORS (every method,
   any header) look right for the rest on paper.
 - Left out from Highland's file manager: its own keys page, sign-in and space
-  switcher (csvmax has Connect and Manage keys…), the Markdown zoom, and the
-  history diff against the current file (csvmax's History dialog previews a
+  switcher (CSVmax has Connect and Manage keys…), the Markdown zoom, and the
+  history diff against the current file (CSVmax's History dialog previews a
   version instead). Images open in the file view, not Highland's image dialog.
 - Add image (Highland's image window): tried in headless Chromium only, not
   Safari or Firefox (it needs module workers and OffscreenCanvas in a worker:
@@ -225,12 +225,12 @@ Remove an item when it is fixed; add new ones as they come up.
   files, a folder, an SVG, or Upload files go through Optimize images.
 - Writes from Server files are REST writes to the server (`source: rest`),
   not Highland's `ui` (its file manager sends `X-Highland-Source: ui`, which
-  csvmax doesn't send and its own server doesn't read): a save there and a
+  CSVmax doesn't send and its own server doesn't read): a save there and a
   script with the same key count as one writer for the 15-minute rule.
 - On R2 a move is a copy, so a moved image's thumbnail is dropped and made
   again the next time a read-write key shows its folder.
 - New file makes only text files; a `.csv`, `.csvy` or base name is refused
-  with a pointer to csvmax's own New file… and New base….
+  with a pointer to CSVmax's own New file… and New base….
 - The desktop window opens at the root each time; it doesn't keep the folder
   it showed.
 - Paste uploads files from the clipboard, not text; one image (a screenshot
@@ -268,9 +268,9 @@ Remove an item when it is fixed; add new ones as they come up.
   first gets the next free port, and there starts with fresh browser storage
   (theme, recent files, views) and an empty `localStorage` table. Two folders
   can hash to the same port. Settings made on csvmax.com don't carry over.
-- csvmax is fetched from csvmax.com as the browser asks for it, nothing kept:
+- CSVmax is fetched from csvmax.com as the browser asks for it, nothing kept:
   offline, local mode doesn't load. A tab open across a csvmax.com deploy gets
-  "csvmax was updated. Reload" as any tab does.
+  "CSVmax was updated. Reload" as any tab does.
 - A new run waits 1.6 s for a tab of the same folder to reconnect before it
   opens one; a hidden tab (no heartbeat while hidden) doesn't count, so the new
   run opens another tab and the hidden one reconnects once shown.
@@ -285,7 +285,7 @@ Remove an item when it is fixed; add new ones as they come up.
 - The app still says "server" in places (Save to server, not found on the
   server); the folder's name shows where it names the server (Files on …,
   Search …, Delete … from …).
-- A `#local=` link opened in a tab that already shows csvmax at the same URL
+- A `#local=` link opened in a tab that already shows CSVmax at the same URL
   (only the `#` part differs) isn't read until a reload: the browser doesn't
   load the page again. Only `--direct` uses such links.
 
@@ -397,14 +397,14 @@ Remove an item when it is fixed; add new ones as they come up.
   another server or a dead link only shows as "Can't show it" or "Missing"
   once it fails to load. ⌘Z after converting a column puts the paths back but
   leaves the links on in Highland (by design; turn them off there).
-- csvmax's uploader (every server, Highland's pick page no longer used) takes
+- CSVmax's uploader (every server, Highland's pick page no longer used) takes
   files, not folders (a folder dropped is listed as refused) and uploads them
   one at a time. Optimize images uses the browser's own encoder (a canvas), not
   Highland's codecs: no PNG palette quantization, and quality 85% for every
   photo; **Add image…** there has the codecs, for one image. A PNG keeps only
   its pixels and the chunks not listed as metadata (eXIf, tEXt, iTXt, zTXt,
   tIME); other formats keep nothing but pixels. Thumbnails are made where
-  whoami's `thumbnails` module is on (csvmax's own server and Highland). Where
+  whoami's `thumbnails` module is on (CSVmax's own server and Highland). Where
   the canvas can't write WebP (Safari), thumbnails and Optimize images' WebP go
   through Add image's WebP encoder (`images.js` `encode`), on the page's thread
   (a 2560 px photo blocks it while encoding); tried in Chromium with the
@@ -473,7 +473,7 @@ Remove an item when it is fixed; add new ones as they come up.
   a key whose thumbnail failed isn't asked for again until then. S and M
   cards take thumbnails whatever the Gallery's text size, so at 200% they
   can look soft too. Public links' `?thumb` wasn't tried against Highland:
-  csvmax's own server has no thumbnails, and it and the mock answer a public
+  CSVmax's own server has no thumbnails, and it and the mock answer a public
   link's `?thumb` with the image itself.
 
 ## Opening a row
@@ -568,7 +568,7 @@ Remove an item when it is fixed; add new ones as they come up.
 - In base mode the Open file dialog has no Rename, Move or Delete, and a file
   dropped on the page is ignored.
 - The Open file dialog and the demo's picker get their bases' details from
-  one `GET /?bases` (Highland's csvmax module); a server without it gets each
+  one `GET /?bases` (Highland's `csvmax` module); a server without it gets each
   base file read (once per page load while its size and time stay the same).
   A base that `?bases` leaves out while `GET /` lists it is read on its own,
   and `?bases` is asked again at each open until it has it.
@@ -708,7 +708,7 @@ Remove an item when it is fixed; add new ones as they come up.
     (or the table it shows); a header app that hasn't edited yet does nothing,
     and there is no undo across tables in the order things were done (as for
     links). A key the app's own text boxes or handlers take stays the app's.
-  - A server without `?whoami` (not Highland or csvmax's own) isn't known to be
+  - A server without `?whoami` (not Highland or CSVmax's own) isn't known to be
     read-only: its apps may edit, and the save then fails as any edit's does.
   - The demo's refusal (`server.demo`) wasn't tried in the browser; a
     read-only key was.
@@ -733,7 +733,7 @@ Remove an item when it is fixed; add new ones as they come up.
   remembered: the URL names only a table and its view, so a reload with one
   shown opens the table (or the desktop without the window). A view app is
   remembered as the table's view (URL `view=<name>`, the CSVY's `tab:`).
-- A view app has no view state of its own in csvmax (the bridge has no storage
+- A view app has no view state of its own in CSVmax (the bridge has no storage
   call, and the sandbox has no `localStorage`): what it shows (a board's
   grouping, a chart's range) starts over with each page load. Its frame per
   table is kept while the base is open.
@@ -821,15 +821,15 @@ Remove an item when it is fixed; add new ones as they come up.
   repeats included.
 - The base file is written in `Table: Column` pairs; one written as
   `[Table.Column, Table.Column]` is read, and rewritten as pairs the next time
-  csvmax saves the base.
+  CSVmax saves the base.
 - Field settings is fetched with the first table's grid, not with the page
   (it left the first download for links' panels): on a slow connection the
   first double-click on a header may wait for it.
 
 ## After a deploy
 
-- "csvmax was updated. Reload" (`update.js`) shows for any lazy part that
-  fails to load, so also when the network is down: it then says csvmax was
+- "CSVmax was updated. Reload" (`update.js`) shows for any lazy part that
+  fails to load, so also when the network is down: it then says CSVmax was
   updated when it wasn't (Reload is still the way out).
 - While a modal dialog is open, the notice shows over it but can't be
   clicked until the dialog closes (a modal dialog makes the rest of the page
@@ -867,7 +867,7 @@ Remove an item when it is fixed; add new ones as they come up.
   the top edge at the first tap and keeps it while the strip lives, so the status
   bar keeps the color it had then; theme.js reloads the page (iPad only, once
   nothing is unsaved and no dialog is open) when the background changes from it.
-  That reload closes desktop windows and drops undo history. An iOS update can bring the blur back; if a step in csvmax
+  That reload closes desktop windows and drops undo history. An iOS update can bring the blur back; if a step in CSVmax
   brings it back without a reload, the strip was removed or hidden, or something
   above it was at the top edge at the first tap (style.css's comment). Never
   replace the strip: a copy is another element, and WebKit drops the old one.

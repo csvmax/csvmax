@@ -1,7 +1,7 @@
 {
   "name": "csvmax",
   "version": "0.3.0",
-  "description": "A quick CSV viewer and editor. npx csvmax opens a folder in csvmax as its workspace.",
+  "description": "A quick CSV viewer and editor. npx csvmax opens a folder in CSVmax as its workspace.",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -68,7 +68,7 @@
   "cloudflare": {
     "bindings": {
       "ADMIN_TOKEN": {
-        "description": "Your admin key, 16 characters or more: it opens every file and makes the other keys in csvmax. Generate one with `openssl rand -base64 32` and keep it in a password manager."
+        "description": "Your admin key, 16 characters or more: it opens every file and makes the other keys in CSVmax. Generate one with `openssl rand -base64 32` and keep it in a password manager."
       },
       "FILES": {
         "description": "The R2 bucket your files are kept in."

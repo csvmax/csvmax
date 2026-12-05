@@ -376,7 +376,7 @@ onMounted(() => dialog.value.showModal())
         <fieldset class="field">
           <legend>Background <span class="muted">— the page’s, while the base is open; the dark theme’s is worked out from it</span></legend>
           <div class="swatches">
-            <button type="button" class="swatch none" :class="{ on: !background }" title="csvmax’s own" aria-label="csvmax’s own background" @click="setBackground(null)" />
+            <button type="button" class="swatch none" :class="{ on: !background }" title="CSVmax’s own" aria-label="CSVmax’s own background" @click="setBackground(null)" />
             <button
               v-for="c in BACKGROUNDS"
               :key="c.hex"

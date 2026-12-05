@@ -72,7 +72,7 @@ onMounted(() => {
         </span>
       </div>
       <p v-if="opening" class="note">
-        This base is encrypted. Its tables and settings open only with its passphrase, here in this tab; csvmax asks
+        This base is encrypted. Its tables and settings open only with its passphrase, here in this tab; CSVmax asks
         again after a reload.
       </p>
       <template v-else>
@@ -83,7 +83,7 @@ onMounted(() => {
         </p>
         <p class="warn" role="note">
           <span class="tri" /><span><strong>If you lose the passphrase, the data is lost.</strong> Nobody can open the
-          base without it: not you, not csvmax, not the server. Keep it somewhere safe.</span>
+          base without it: not you, not CSVmax, not the server. Keep it somewhere safe.</span>
         </p>
       </template>
       <label class="field">

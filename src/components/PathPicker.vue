@@ -264,7 +264,7 @@ onMounted(() => {
       <div v-else class="offline">
         <p class="offline-title">Connect a folder or server to browse its files</p>
         <p class="muted">
-          For a folder on this computer, run this in a terminal, in the folder: csvmax opens there in a new tab. Download
+          For a folder on this computer, run this in a terminal, in the folder: CSVmax opens there in a new tab. Download
           this table into the folder first, then open it in that tab.
         </p>
         <CopyCommand />

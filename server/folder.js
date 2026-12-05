@@ -25,12 +25,12 @@ export function folderStore(rootReal) {
   /** The file path of a key, once it is one the workspace may hold; throws Refused saying why not. */
   async function pathOf(key) {
     const parts = key.split('/')
-    if (parts.some(hidden)) throw new Refused(400, `${key} is hidden (a name starting with a dot, or node_modules), so csvmax keeps out of it`)
+    if (parts.some(hidden)) throw new Refused(400, `${key} is hidden (a name starting with a dot, or node_modules), so CSVmax keeps out of it`)
     const matchers = []
     for (let i = 0; i < parts.length; i++) {
       const here = await gitignore(parts.slice(0, i))
       if (here) matchers.push({ depth: i, ig: here })
-      if (ignored(matchers, parts.slice(0, i + 1), i < parts.length - 1)) throw new Refused(400, `${key} is ignored by a .gitignore, so csvmax keeps out of it`)
+      if (ignored(matchers, parts.slice(0, i + 1), i < parts.length - 1)) throw new Refused(400, `${key} is ignored by a .gitignore, so CSVmax keeps out of it`)
     }
     const path = join(rootReal, ...parts)
     // Its nearest part that exists has to be inside the folder (no symlink out of it).

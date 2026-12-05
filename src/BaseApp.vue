@@ -1594,7 +1594,7 @@ watchEffect(() => {
   if (url !== location.pathname + location.search) history.replaceState(history.state, '', url)
 })
 watchEffect(() => {
-  document.title = base.value ? `${base.value.name}${active.value && !sealedBase ? ` · ${active.value.name}` : ''}` : 'csvmax'
+  document.title = base.value ? `${base.value.name}${active.value && !sealedBase ? ` · ${active.value.name}` : ''}` : 'CSVmax'
 })
 
 // The favicon: the base's icon on its color, in place of the app's own icons, which come back when it closes.

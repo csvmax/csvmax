@@ -117,13 +117,13 @@ const hostOf = (url) => {
 
 async function openLink() {
   const link = readLink(open)
-  if (!link) return (linkError.value = 'This link is broken: its ?open= part isn’t a csvmax link. Check that it was copied whole.')
+  if (!link) return (linkError.value = 'This link is broken: its ?open= part isn’t a CSVmax link. Check that it was copied whole.')
   if (link.strip === true) history.replaceState(history.state, '', withoutOpen())
   try {
     const url = link.server ?? DEMO.server
-    if (!url) throw new Error('This link names no server, and this csvmax has no demo to open it on.')
+    if (!url) throw new Error('This link names no server, and this CSVmax has no demo to open it on.')
     const key = link.key ?? (!!DEMO.server && sameUrl(url, DEMO.server) && DEMO.key)
-    if (!key) throw new Error(`This link has no key for ${hostOf(url)}. Only links to the csvmax demo can leave the key out.`)
+    if (!key) throw new Error(`This link has no key for ${hostOf(url)}. Only links to the CSVmax demo can leave the key out.`)
     await server.connectLink(url, key)
   } catch (e) {
     linkError.value = e.message
@@ -190,7 +190,7 @@ else start()
       <p class="error" role="alert"><span class="dot" />{{ linkError }}</p>
       <p>Nothing was connected or saved.</p>
       <div class="actions">
-        <button class="primary" @click="skipLink">Continue to csvmax</button>
+        <button class="primary" @click="skipLink">Continue to CSVmax</button>
       </div>
     </template>
     <p v-else class="lead" role="status">{{ selfServed || accessFirst ? '' : local !== null ? 'Opening the folder…' : 'Opening the link…' }}</p>

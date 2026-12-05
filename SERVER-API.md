@@ -1,15 +1,15 @@
-# csvmax file server API
+# CSVmax file server API
 
-What a server needs to answer for csvmax's **Connect to your server** (and what
+What a server needs to answer for CSVmax's **Connect to your server** (and what
 `npx csvmax` serves under `/api/`).
 
-Any server with this API works; the URL is yours, csvmax never has one built in.
+Any server with this API works; the URL is yours, CSVmax never has one built in.
 
 - `GET <url>/` lists the files: `{"count": N, "files": [{"key", "size", "uploaded"}]}`.
 - `GET <url>/<key>` returns a file's contents as they are (404 when missing).
 - `POST <url>/<key>` creates or overwrites a file with the request body and
   returns `{"key", "size", "uploaded"}`. Keys are paths: `a/b/c.csv` needs no
-  folders set up. Last write wins; there is no locking. csvmax notices
+  folders set up. Last write wins; there is no locking. CSVmax notices
   changes from elsewhere by comparing `size` and `uploaded` from `GET /` with
   the ones it last read or got back from its own `POST`, so both must give the
   same values for an unchanged file.
@@ -49,17 +49,17 @@ Any server with this API works; the URL is yours, csvmax never has one built in.
   Server files; `GET /` then marks files `"public": true` (and `"via"`) and adds `"publicFolders"` and
   `"publicSubfolders"` (`[{"key", "via"}]`), as Highland lists them; `"thumb": true` on an image in `GET /` and
   `GET <url>/<key>?thumb` (its thumbnail, or a 404) give S and M gallery cards **Thumbnails**; with whoami's
-  `thumbnails` module on, csvmax makes a 320 px thumbnail (WebP; JPEG in Safari) of each image it uploads, and of one
+  `thumbnails` module on, CSVmax makes a 320 px thumbnail (WebP; JPEG in Safari) of each image it uploads, and of one
   listed without, and stores it with `POST <url>/<key>?thumb&of=<uploaded>` (`of`: the image's `uploaded`, so a
   thumbnail of a version replaced meanwhile is refused; Highland ignores it and takes WebP only).
-  `GET <url>/?bases` (Highland's csvmax module) answers every `*.base.yaml`
+  `GET <url>/?bases` (Highland's `csvmax` module) answers every `*.base.yaml`
   file at once, `{"bases": [{"key", "size", "uploaded", "name", "icon",
   "iconColor", "background", "welcome", "tables"}]}` with `size` and
   `uploaded` as `GET /` gives them, each other field only when the file has it
   (`tables`: how many it lists), and `{"key", "size", "uploaded", "error"}`
   for one that can't be read; the Open file dialog and the demo's picker take
   their bases' details from it in one request (the picker takes the list of
-  bases from it too, without `GET /`). csvmax asks it with `cache: no-store`
+  bases from it too, without `GET /`). CSVmax asks it with `cache: no-store`
   and keeps each entry with its size and time (an entry without them, with
   the ones `GET /` gave the file); the Open file dialog matches them to `GET /`
   by key and asks again only when a listed base's size or time changed (or it
@@ -93,7 +93,7 @@ Any server with this API works; the URL is yours, csvmax never has one built in.
   `{"key", "versions": [{"version", "size", "uploaded", "replaced", "source",
   "key"}]}` (a deleted file's too; `source` is who wrote that version: `rest`,
   `bulk` for `POST /` operations, or `mcp`, and `key` the name of the key that
-  did; Highland's `id` and `time` work the same in csvmax); `GET <url>/<key>?version=<version>` reads one; `POST
+  did; Highland's `id` and `time` work the same in CSVmax); `GET <url>/<key>?version=<version>` reads one; `POST
   <url>/<key>?restore=<version>` puts it back as the file and answers as a
   `POST` does (the version it replaces is kept first). 404 for a version it
   doesn't have.
@@ -102,10 +102,10 @@ Any server with this API works; the URL is yours, csvmax never has one built in.
   answer per JSON-RPC request, no sessions, `GET` a 405) with the same keys.
   Its tools (`server/mcp.js`) are Highland's MCP tools (same names, inputs and
   descriptions) over the requests above, with `sql_query`, `table_metadata`
-  and `base_metadata` from Highland's csvmax module; a read-only key lists only
+  and `base_metadata` from Highland's `csvmax` module; a read-only key lists only
   the reading tools. Deletes and renames there run the same code as `POST /`.
 - Only on this repository's Cloudflare server and mock (not `npx csvmax`),
-  as Highland's csvmax module has them over HTTP:
+  as Highland's `csvmax` module has them over HTTP:
   `POST <url>/csvmax/query` with `{"file", "query"}` (SQL over the table as
   `data`), `{"file", "report"}` (a report the file defines) or only
   `{"file"}` (its columns and reports) answers `{"columns", "rows", "ms"}`, or
@@ -118,7 +118,7 @@ Any server with this API works; the URL is yours, csvmax never has one built in.
 - Every request sends `Authorization: Bearer <token>`.
 - Files are any bytes, up to 10 MB (413 above that; an empty body is a 400).
   An encrypted base holds a whole base in one file: Highland, `npx csvmax` and
-  the mock server take `.base.enc` files up to 25 MB, and csvmax sends them up
+  the mock server take `.base.enc` files up to 25 MB, and CSVmax sends them up
   to that; a server with a lower limit answers 413, which the base reports.
   `GET <url>/<key>` should send a `Content-Type` from the extension
   (`image/png`, `text/csv; charset=utf-8`, …). A server may keep text only
@@ -130,7 +130,7 @@ Any server with this API works; the URL is yours, csvmax never has one built in.
   `Access-Control-Allow-Origin` (this site's origin, or `*`),
   `Access-Control-Allow-Headers: Authorization, Content-Type` and
   `Access-Control-Allow-Methods: GET, POST, PATCH, DELETE, OPTIONS`. Without them the
-  connection fails, and csvmax says it couldn't reach the server or that the
+  connection fails, and CSVmax says it couldn't reach the server or that the
   server doesn't allow CORS (the browser doesn't tell which). From the https
   site, the server must be https too (localhost aside).
 
@@ -154,7 +154,7 @@ lists with `"thumb": true` and `?thumb` sends; `THUMB_FAIL=<regex>` lists
 matching keys but answers their `?thumb` with a 404, to try the fallback.
 `GET /?bases` answers as Highland's does (each entry with its file's `size`
 and `uploaded`, an ETag, and a 304 for `If-None-Match`); `BASES=0` makes it a
-404, as with the csvmax module off.
+404, as with Highland's `csvmax` module off.
 
 ## Encrypted bases (`*.base.enc`), format v1
 
@@ -176,7 +176,7 @@ together.
   ```
 
   (shown on three lines here; it is one). `name`, `icon`, `iconColor` and
-  `background` are optional and are the only readable content. csvmax refuses
+  `background` are optional and are the only readable content. CSVmax refuses
   to write a header over 4,095 bytes (a very long name) and says so.
 - **Line 2**: base64 of the AES-GCM ciphertext (256-bit key from PBKDF2-SHA256
   of the passphrase with the header's salt and iterations; the 16-byte tag at
@@ -196,10 +196,10 @@ together.
 ## Apps (`*.app.html`)
 
 A base's apps are plain HTML files, `<Name>.app.html`, listed in the base file's
-`apps:` (README's Apps, `public/apps-guide.md`). csvmax reads them as text with
+`apps:` (README's Apps, `public/apps-guide.md`). CSVmax reads them as text with
 `GET <url>/<key>` and runs them in its own sandboxed frames: the content type
 the server sends doesn't matter to it (the mock server sends `text/html`), and
 nothing is served to the browser from the server as a page.
 
 `?meta` on a `.base.enc` (Highland) answers `{path, size, version, encrypted:
-true, name?…}`, or 422 for a bad header; csvmax doesn't use it.
+true, name?…}`, or 422 for a bad header; CSVmax doesn't use it.

@@ -1,8 +1,8 @@
-# How to build a csvmax app
+# How to build a CSVmax app
 
-A csvmax **app** is one HTML file that shows the tables of a csvmax **base**:
+A CSVmax **app** is one HTML file that shows the tables of a CSVmax **base**:
 a chart, a dashboard, a kanban board, a calendar, a map, a printable list.
-csvmax runs it in a sandboxed frame and hands it the tables' data through a
+CSVmax runs it in a sandboxed frame and hands it the tables' data through a
 small JavaScript object, `csvmax`, that is already defined when the app's own
 scripts run.
 
@@ -14,25 +14,25 @@ An app has one of three places, set by its entry in the base file:
   the tables it reads.
 - **A view of tables** (`viewOf: [Orders]`, one table or several): a view in
   each of those tables' view switchers, next to Table, Gallery and Text, shown
-  in place of the table's grid. csvmax tells it which table it is showing in
+  in place of the table's grid. CSVmax tells it which table it is showing in
   `csvmax.context.table`, so one app can serve several tables (a kanban board
   for any table with a Status column).
 - **On demand** (`onDemand: true`): shown nowhere on its own. A table's
   **Button** column with the action Open app opens it for one row, in a popup
-  over the page (a window on the base's desktop). csvmax tells it the table,
+  over the page (a window on the base's desktop). CSVmax tells it the table,
   the button's parameter and the row: `csvmax.context.table`,
   `csvmax.context.param` and `csvmax.context.row`. Each row's button opens its
   own popup, so several can be open at once; pressing the same row's button
   again brings its popup back to the front. Typical uses: an order card, a
   printable label, a map of one address, a detail view of one record.
 
-This guide is for people and for AI agents. It is the text csvmax copies
+This guide is for people and for AI agents. It is the text CSVmax copies
 with **Copy prompt for AI** (the base's menu → Edit details… → Apps), and it is
 published at
 <https://csvmax.com/app/apps-guide.md>.
 
 An app reads the tables, runs SQL over them, follows their changes and opens
-a row in csvmax. An app the user allows to edit (**Can edit data**, `edits:
+a row in CSVmax. An app the user allows to edit (**Can edit data**, `edits:
 true` in the base file) also changes cells, adds rows and deletes rows, as the
 user's own edits: they save the same way and ⌘Z undoes them. This guide
 describes protocol version 4.
@@ -73,10 +73,10 @@ describes protocol version 4.
   Paths are full paths from the server's root and must end in `.app.html`.
   Without `viewOf` or `onDemand` (or when `viewOf` names none of the base's
   tables) an app is base-level. `onDemand: true` wins over `viewOf`. A view's name is its label in the view switcher, so it can't be
-  Table, Gallery or Text. Renaming a table in csvmax renames it in `viewOf`.
+  Table, Gallery or Text. Renaming a table in CSVmax renames it in `viewOf`.
   `edits: true` lets the app change data (see [Editing](#editing-update-addrow-deleterow));
   without it the app only reads, whatever its code does.
-- **In csvmax**: the base's menu → **Edit details…** → **Apps**: each app's
+- **In CSVmax**: the base's menu → **Edit details…** → **Apps**: each app's
   name, icon and place (In the header, View of tables with the tables
   picked, or On demand), **Can edit data** (`edits: true`), its order (the arrows), **Edit HTML…**, **New app…** (a name and the
   HTML; its file is written next to the base file) and × to take it out of the
@@ -84,20 +84,20 @@ describes protocol version 4.
 - **As an agent writing files directly** (Highland's MCP `write_file` /
   `edit_file`, or the file server's `POST`): write the `.app.html` file, then
   add its entry to the base file's `apps:` list (keep the rest of the base
-  file as it is; csvmax keeps keys it doesn't know). Read the tables' columns
+  file as it is; CSVmax keeps keys it doesn't know). Read the tables' columns
   first (`table_metadata`, `base_metadata` on Highland, or the CSVY front
-  matter) so the app uses real table and column names. csvmax picks up the
+  matter) so the app uses real table and column names. CSVmax picks up the
   change when its tab gets the focus back.
 - **Encrypted bases** (`<Name>.base.enc`) keep their apps inside the encrypted
   file, never as plain files on the server. An agent can't add one (the file
   is encrypted in the browser and any change to it breaks it): make the app in
-  csvmax, Edit details… → Apps → New app…, and paste the HTML there.
+  CSVmax, Edit details… → Apps → New app…, and paste the HTML there.
 
 ## The sandbox
 
 The app runs in a frame with `sandbox="allow-scripts"` (its own opaque origin)
-and a Content Security Policy csvmax puts at the top of the page. It can't
-reach csvmax's page, storage, server or passphrase, and it can't send data
+and a Content Security Policy CSVmax puts at the top of the page. It can't
+reach CSVmax's page, storage, server or passphrase, and it can't send data
 anywhere.
 
 - **No network**: `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`,
@@ -164,7 +164,7 @@ csvmax.off('change', fn)                 // or call the function on() returned
   object keyed by column name, with its `$id`), as it was when the button was
   pressed. `null` otherwise. Read it again with `csvmax.rows({ view: false })`
   and its `$id` after a `change` event if the app must follow edits; open it in
-  csvmax with `csvmax.openRow(csvmax.context.row)`.
+  CSVmax with `csvmax.openRow(csvmax.context.row)`.
 
 Without a table name, `rows()`, `rows({ view:
 false })` and `openRow(row)` read this table (a base-level app gets an error:
@@ -181,7 +181,7 @@ an Open URL button opens, or the parameter an Open app button gives.
 ### `csvmax.tables()`
 
 `[{ name, columns: [{ name, type, settings, hidden }] }]`, one per table (CSVY
-tables only), in the base's order. `type` is the column's csvmax type:
+tables only), in the base's order. `type` is the column's CSVmax type:
 `text`, `longtext`, `markdown`, `url`, `email`, `chips`, `serverpath`,
 `number`, `currency`, `percent`, `autonumber`, `date`, `datetime`, `time`,
 `duration`, `formula`, `button`, `link`, `lookup` or `rollup`. `settings` is the type's
@@ -197,13 +197,13 @@ it is `csvmax.context.table` then.
 Resolves to `{ table, view, columns, rows }`.
 
 - **`view: true`** (the default): the rows as the table's view shows them in
-  csvmax now: its filters applied, in its sort order, only its visible
+  CSVmax now: its filters applied, in its sort order, only its visible
   columns, formula, lookup and rollup columns included. The answer's `view` is
   `false` when the table has no view to give (it is open in its Text tab):
   then it is every row, as with `view: false`.
 - **`view: false`**: every row in file order and every column, hidden ones
   too.
-- **`values: true`** (the default): typed cells are values, as csvmax's SQL
+- **`values: true`** (the default): typed cells are values, as CSVmax's SQL
   reports read them: Number, Currency and Percent are numbers (`$1,234.50` is
   `1234.5`, `12.5%` is `12.5`), dates are text `'YYYY-MM-DD'` (date & time
   `'YYYY-MM-DD HH:mm:ss'`), times `'HH:mm:ss'`, durations a number of seconds;
@@ -237,7 +237,7 @@ too: `SUM([Total]) AS [total]`, or pick another alias (`AS amount`).
 
 ### `csvmax.openRow(table, row)`
 
-Opens the row in csvmax's own row popup (a row window on a desktop), over the
+Opens the row in CSVmax's own row popup (a row window on a desktop), over the
 app. `row` is a row object from `csvmax.rows` (or its `$id`). Rejects when the
 row isn't there any more.
 
@@ -245,7 +245,7 @@ row isn't there any more.
 
 Only when `csvmax.canEdit` is `true`: the app's entry has `edits: true` (Edit
 details… → Apps → **Can edit data**) and the user's key can write. With a
-read-only key, in csvmax's demo, or without `edits: true`, every edit rejects
+read-only key, in CSVmax's demo, or without `edits: true`, every edit rejects
 with an error that says so, and nothing changes. Check `csvmax.canEdit` to show
 or hide the app's editing controls.
 
@@ -268,9 +268,9 @@ await csvmax.deleteRow(added)                        // true
 - **Rows** are the objects `csvmax.rows()` (or `csvmax.context.row`, or an
   edit) gave, not copies (`{ ...row }`) and not a `$id`: a row's `$id` is its
   place in the file, which changes when rows are added, deleted or moved.
-  csvmax remembers what the row's cells were when the app read it, and edits
+  CSVmax remembers what the row's cells were when the app read it, and edits
   that row only: one that moved (a row above it deleted) is still found, but a
-  row edited since (in csvmax, or by another app) or gone is refused with
+  row edited since (in CSVmax, or by another app) or gone is refused with
   "that row changed or is gone since the app read it". Read the rows again
   (on `change`) and edit the new object.
 - **Values** are written as typing them into the cell would be: text, a number,
@@ -284,16 +284,16 @@ await csvmax.deleteRow(added)                        // true
   and the whole call with it: text in a Number column, a date that doesn't
   exist, a Chips value that isn't one of its options when the column doesn't
   allow new values, a URL that isn't a link, a column that doesn't exist, or a
-  column csvmax fills in itself (Formula, Lookup, Rollup, Auto-number, Button).
+  column CSVmax fills in itself (Formula, Lookup, Rollup, Auto-number, Button).
   The error names the column and says why (`Hours is a Number column: “lots”
   doesn't fit (Expected number like 1,234.5). Nothing was changed.`).
 - **Not here**: adding, deleting, renaming or retyping columns, a column's
   options, tables, or the base itself. Only cells and rows.
 - **Like the user's own edits**: each call is one step in that table's undo
-  history, saved the way csvmax saves any edit, formulas, links, lookups,
+  history, saved the way CSVmax saves any edit, formulas, links, lookups,
   rollups, sort and groups following, and every app (this one too) gets a
   `change` event. **⌘Z** / **Ctrl+Z** undoes it and **⌘Y** / **⇧⌘Z** redoes,
-  in the table and also while the keys are in the app: csvmax undoes in the
+  in the table and also while the keys are in the app: CSVmax undoes in the
   table the app last changed (or the table it shows). A key the app handles
   itself (calls `preventDefault()`), or pressed in its text boxes, stays the
   app's. A view that can edit also has Undo and Redo buttons next to its view
@@ -315,7 +315,7 @@ await csvmax.deleteRow(added)                        // true
 
 ### Theme
 
-`csvmax.theme.colors` has csvmax's colors now: `bg` (page), `surface`
+`csvmax.theme.colors` has CSVmax's colors now: `bg` (page), `surface`
 (panels, cells), `ink` (text), `muted`, `muted2` (secondary text), `line`
 (light rules), `edge` (strong borders), `hover`, `sel` (selection), `fill`,
 `fillInk` (a filled button and its text), `red`, `blue`, `yellow`. The same
@@ -326,17 +326,17 @@ are CSS variables in the app's page, `--csvmax-bg`, `--csvmax-surface`,
 to date, and `<html data-theme="light">` or `"dark"`. By default the page's
 background and text are `--csvmax-bg` and `--csvmax-ink`. Use the variables
 in CSS so the app follows the theme by itself; redraw canvas charts on the
-`theme` event. csvmax's font is Jost (Google Fonts); `system-ui` is fine too.
+`theme` event. CSVmax's font is Jost (Google Fonts); `system-ui` is fine too.
 
 ## Example: a Kanban board that edits
 
 A view of tables that shows the table as a board: one column per option of a
 single-select **Chips** field (Status when there is one; a picker when there
 are several), a card per row of the table's view (filters and sort as in
-csvmax). Dragging a card to another column writes that column's value into the
+CSVmax). Dragging a card to another column writes that column's value into the
 row's field (`csvmax.update`); **+ Add card** adds a row with it
 (`csvmax.addRow`), × deletes one (`csvmax.deleteRow`), and a click opens the
-row in csvmax. ⌘Z undoes a move like any edit. A refused edit (an option
+row in CSVmax. ⌘Z undoes a move like any edit. A refused edit (an option
 removed meanwhile, a read-only key) shows its message. Without
 `csvmax.canEdit` the board only shows.
 
@@ -555,7 +555,7 @@ apps:
     }
   }
 
-  // Cards move with the pointer (mouse, pen or touch); a press that doesn't move opens the row in csvmax.
+  // Cards move with the pointer (mouse, pen or touch); a press that doesn't move opens the row in CSVmax.
   function startDrag(e, el) {
     if (e.button !== 0 || e.target.closest('button')) return
     const x0 = e.clientX
@@ -616,7 +616,7 @@ apps:
 ## Example: a chart
 
 A bar chart of a table's view with Chart.js, and the rows under it; a click on
-a row opens it in csvmax.
+a row opens it in CSVmax.
 
 ```html
 <!doctype html>
@@ -708,7 +708,7 @@ pick the app, and optionally a parameter formula.
    An app that changes data: write with `update`, `addRow` and `deleteRow` on
    row objects from `rows()` (read them again after each `change`), show a
    rejected edit's message, hide editing controls when `csvmax.canEdit` is
-   `false`, and keep no undo of its own (⌘Z is csvmax's).
+   `false`, and keep no undo of its own (⌘Z is CSVmax's).
 6. Decide its place: base-level, a view of some tables (`viewOf`, then read
    `csvmax.context.table` rather than a fixed name), or on demand
    (`onDemand: true`, then start from `csvmax.context.row` and `param`, and

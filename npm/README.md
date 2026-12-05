@@ -1,6 +1,6 @@
-# csvmax
+# CSVmax
 
-Open a folder on your computer in [csvmax](https://csvmax.com), a quick CSV
+Open a folder on your computer in [CSVmax](https://csvmax.com), a quick CSV
 editor in the browser. Files open from the folder and save back to it as you
 edit.
 
@@ -9,7 +9,7 @@ npx csvmax              # the current folder
 npx csvmax ~/data       # another one
 ```
 
-This serves the folder and csvmax together at `http://127.0.0.1:<port>/app/`
+This serves the folder and CSVmax together at `http://127.0.0.1:<port>/app/`
 and opens it in your browser, already connected to the folder. Open CSV and CSVY files and
 bases from **Open file…**, edit them as a table, gallery or text, and every
 change is written to the file on disk. Press Ctrl+C to stop, or **Stop the local
@@ -29,20 +29,20 @@ npx csvmax [folder] [options]
 
   --port <n>     port on 127.0.0.1 (default: one from the folder's path,
                  4700 to 4999, or the next free one)
-  --app <url>    the csvmax to serve (default https://csvmax.com/app/)
+  --app <url>    the CSVmax to serve (default https://csvmax.com/app/)
   --direct       open --app's site itself instead of serving it from
                  127.0.0.1 (asks permission in Chrome and Firefox; not Safari)
   --no-open      print the link instead of opening the browser
   -h, --help     show the options
 ```
 
-csvmax itself is fetched from csvmax.com as the browser asks for it, so it is
+CSVmax itself is fetched from csvmax.com as the browser asks for it, so it is
 always the current version (and needs the internet). `--app` serves another
-csvmax instead, such as a self-hosted copy:
+CSVmax instead, such as a self-hosted copy:
 `npx csvmax ~/data --app https://csv.example.com/app/`. Give the URL of its app
 page, and use a build recent enough to have local mode.
 
-## What csvmax sees
+## What CSVmax sees
 
 Every file under the folder, except:
 
@@ -54,7 +54,7 @@ Every file under the folder, except:
 
 These are never listed, read or written. Files are written to a temporary
 file next to them first and then moved into place, so nothing ever reads half
-a file. A change made to a file by another program shows up in csvmax.
+a file. A change made to a file by another program shows up in CSVmax.
 
 **Upload…** in a Server path column copies files from your computer into the
 folder (pick or make a subfolder, then drop or choose the files).

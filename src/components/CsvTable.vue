@@ -4977,7 +4977,7 @@ function groupKey(field, data) {
 function fixedWhy(field) {
   if (isButton(field)) return `${titles.get(field)} is a button, worked out per row`
   if (isFormula(field)) return `${titles.get(field)} is worked out`
-  if (isAuto(field)) return `${titles.get(field)} is numbered by csvmax`
+  if (isAuto(field)) return `${titles.get(field)} is numbered by CSVmax`
   if (isLink(field)) return `${titles.get(field)} is a link: pick its rows in the cell`
   return ''
 }
@@ -6051,7 +6051,7 @@ function appWrites(values) {
     const field = fields[i]
     if (!writable(field)) {
       const label = types.typeLabel(typeName(field))
-      throw new Error(`${name} is a${/^[AEIOU]/.test(label) ? 'n' : ''} ${label} column: csvmax fills it in, an app can’t write it`)
+      throw new Error(`${name} is a${/^[AEIOU]/.test(label) ? 'n' : ''} ${label} column: CSVmax fills it in, an app can’t write it`)
     }
     return { field, text: appText(field, name, value) }
   })

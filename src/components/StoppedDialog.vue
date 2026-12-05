@@ -55,7 +55,7 @@ const reopen = () => dialog.value && !dialog.value.open && dialog.value.showModa
         To keep working, run it again in the folder. This tab reconnects by itself{{ files.length ? ' and saves the changes' : '' }}.
         Otherwise, close the tab.
       </p>
-      <p v-else class="lead">To keep working, run it again in the folder. It opens csvmax in a new tab.</p>
+      <p v-else class="lead">To keep working, run it again in the folder. It opens CSVmax in a new tab.</p>
       <CopyCommand :command="command" />
       <p v-if="!self" class="note">
         If it was only paused (a sleeping laptop), this closes by itself once it answers{{ files.length ? ', and the changes are saved' : '' }}.

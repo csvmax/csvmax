@@ -44,12 +44,12 @@ export function readHeader(line) {
     throw new Error('it isn’t an encrypted base (line 1 isn’t JSON)')
   }
   if (h?.csvmax !== 'encrypted-base') throw new Error('it isn’t an encrypted base')
-  if (h.v !== 1) throw new Error(`it is encrypted with a newer version of csvmax (format ${h.v}); reload to update`)
+  if (h.v !== 1) throw new Error(`it is encrypted with a newer version of CSVmax (format ${h.v}); reload to update`)
   const k = h.kdf
   const c = h.cipher
   if (k?.name !== 'PBKDF2' || k.hash !== 'SHA-256' || !Number.isInteger(k.iterations) || k.iterations < 1 || typeof k.salt !== 'string')
-    throw new Error('its key settings aren’t ones csvmax reads')
-  if (c?.name !== 'AES-GCM' || typeof c.iv !== 'string') throw new Error('its cipher isn’t one csvmax reads')
+    throw new Error('its key settings aren’t ones CSVmax reads')
+  if (c?.name !== 'AES-GCM' || typeof c.iv !== 'string') throw new Error('its cipher isn’t one CSVmax reads')
   return h
 }
 

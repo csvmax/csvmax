@@ -782,7 +782,7 @@ export function NoEvalFunction(...args) {
     try {
       make = compileFunction(fnNode, top)
     } catch (e) {
-      if (e instanceof Unsupported) throw new Error(`csvmax can't run this query: its compiled code uses ${e.message}`)
+      if (e instanceof Unsupported) throw new Error(`CSVmax can't run this query: its compiled code uses ${e.message}`)
       throw e
     }
     if (compiled.size >= MAX_CACHED) compiled.clear()

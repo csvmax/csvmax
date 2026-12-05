@@ -135,13 +135,13 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
           <template v-else>To keep unsaved changes, download the file first. Then run npx csvmax again: it opens a new tab.</template>
         </p>
         <p class="note">Served by npx csvmax at {{ mine.url }}. Files opened from it save back to the folder as you edit.</p>
-        <p class="note">{{ mine.local.self ? 'Every csvmax tab at this address connects to it while npx csvmax runs.' : 'For this tab only, while npx csvmax runs.' }}</p>
+        <p class="note">{{ mine.local.self ? 'Every CSVmax tab at this address connects to it while npx csvmax runs.' : 'For this tab only, while npx csvmax runs.' }}</p>
         <template v-if="!stopped">
           <div class="actions">
             <button type="button" class="primary" @click="disconnect">{{ mine.local.self ? 'Stop the local server' : 'Stop the local server and disconnect' }}</button>
           </div>
           <p class="note">
-            Saves your changes first, then ends npx csvmax, as Ctrl+C in its terminal does. Other csvmax tabs on this folder
+            Saves your changes first, then ends npx csvmax, as Ctrl+C in its terminal does. Other CSVmax tabs on this folder
             stop with it. To continue, run npx csvmax in the folder again{{ mine.local.self ? ': this tab reconnects' : '' }}.
           </p>
         </template>
@@ -168,7 +168,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
       <form v-else novalidate :class="{ hosted }" @submit.prevent="submit">
         <section class="local" aria-labelledby="connect-local-title">
           <p id="connect-local-title" class="title">Connect a local folder</p>
-          <p class="note">Run this in a terminal, in the folder you want to work on. csvmax opens in a new tab, connected to it, and saves back to the folder as you edit.</p>
+          <p class="note">Run this in a terminal, in the folder you want to work on. CSVmax opens in a new tab, connected to it, and saves back to the folder as you edit.</p>
           <CopyCommand />
           <p class="note">Needs Node.js.</p>
         </section>

@@ -40,15 +40,15 @@ function leave(event, ...args) {
   <dialog ref="dialog" class="cleanup-dialog demo-welcome" :class="{ picker }" aria-labelledby="demo-title" @close="closed">
     <form method="dialog">
       <div class="head">
-        <h2 id="demo-title">Welcome to the csvmax demo</h2>
+        <h2 id="demo-title">Welcome to the CSVmax demo</h2>
         <button v-if="picker" type="submit" class="close" title="Close (Esc)" aria-label="Close"><span class="x" /></button>
       </div>
       <template v-if="text && ComarkReader">
-        <p>csvmax is a spreadsheet-style editor for CSV and CSVY files, in your browser.</p>
+        <p>CSVmax is a spreadsheet-style editor for CSV and CSVY files, in your browser.</p>
         <component :is="ComarkReader" :source="text" class="intro" />
       </template>
       <p v-else>
-        csvmax is a spreadsheet-style editor for CSV and CSVY files. Sort, filter, link tables into bases and query
+        CSVmax is a spreadsheet-style editor for CSV and CSVY files. Sort, filter, link tables into bases and query
         them with SQL, all in your browser.
       </p>
       <p>Try anything you like. Nothing in the demo is saved: your changes stay in this tab, and reloading the page clears them.</p>

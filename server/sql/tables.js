@@ -120,7 +120,7 @@ function open(key, raw) {
 const padded = (rows, width) => rows.map((r) => Array.from({ length: width }, (_, i) => r[i] ?? ''))
 
 async function load(readFile, key) {
-  if (!isTableFile(key)) throw new FileError(400, `${key} isn’t a CSV or CSVY file; csvmax reads .csv and .csvy files.`)
+  if (!isTableFile(key)) throw new FileError(400, `${key} isn’t a CSV or CSVY file; CSVmax reads .csv and .csvy files.`)
   const raw = await readFile(key)
   if (raw === null) throw new FileError(404, `No such file: ${key}`)
   const { saved, csv, settings } = open(key, raw)
