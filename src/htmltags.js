@@ -1,6 +1,7 @@
 /**
  * The HTML that Markdown may hold, for both renderers: markdown.js (cells, cards, Copy as SVG) and comark.js (the
- * reader). Exactly three things: <code>…</code>, <img> with src, alt, width and height, and
+ * reader). Exactly these: <code>…</code>, <img> with src, alt, width and height, <sup>…</sup> and <sub>…</sub>
+ * (the Markdown inside them parsed, nested a few deep at most: MAX_SUP_DEPTH), and
  * <details><summary>…</summary>…</details>. Any other attribute is dropped (the tag still counts), and every
  * other tag, or one of these not closed where it should be, stays the text it is. Each match… function takes
  * text starting at a "<" and returns what it found, with end, its length in that text; or null.
@@ -12,6 +13,7 @@ const tag = (name, close = '>') => new RegExp(`^<${name}${ATTRS}${close}`, 'i')
 const CODE = tag('code')
 const CODE_END = /<\/code\s*>/i
 const IMG = tag('img', '/?>')
+const SUP = tag('(sup|sub)')
 const DETAILS = tag('details')
 const SUMMARY = new RegExp(`^\\s*<summary${ATTRS}>([\\s\\S]*?)<\\/summary\\s*>`, 'i')
 const DETAILS_TAGS = new RegExp(`<details${ATTRS}>|<\\/details\\s*>`, 'gi')
@@ -62,6 +64,33 @@ export function matchCode(text) {
   if (!close) return null
   return { end: open[0].length + close.index + close[0].length, text: decode(rest.slice(0, close.index)) }
 }
+
+/** How deep <sup> and <sub> nest in each other; one deeper is text. */
+export const MAX_SUP_DEPTH = 4
+
+/**
+ * <sup> or <sub> up to its own closing tag (one of the same name inside it is counted): { end, tag, start,
+ * body }, tag "sup" or "sub", body the Markdown inside it, starting at start. Without its closing tag it is text.
+ */
+export function matchSupSub(text) {
+  const open = SUP.exec(text)
+  if (!open) return null
+  const name = open[1].toLowerCase()
+  const tags = new RegExp(`<${name}${ATTRS}>|<\\/${name}\\s*>`, 'gi')
+  tags.lastIndex = open[0].length
+  let depth = 1
+  let close
+  while (depth && (close = tags.exec(text))) depth += close[0][1] === '/' ? -1 : 1
+  if (depth) return null
+  return { end: close.index + close[0].length, tag: name, start: open[0].length, body: text.slice(open[0].length, close.index) }
+}
+
+// In markdown.js plain's text with marks, <sup> and <sub> text is between these, for svg.js to draw smaller,
+// raised or lowered. They are characters for private use: any in a cell's own text are dropped first.
+export const SUP_OPEN = '\uE000'
+export const SUB_OPEN = '\uE001'
+export const SUP_CLOSE = '\uE002'
+export const MARKS = /[\uE000-\uE002]/g
 
 /** <img>: { end, src, alt, width, height }, src as written (see safeImage), width and height checked (size) or null. */
 export function matchImage(text) {

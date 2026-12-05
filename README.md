@@ -136,8 +136,9 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   and the line and column of the error), images (scaled to the reader's width;
   one that fails to load shows its alt text) and code highlighted in its
   language, in the light or dark theme; wide tables and diagrams scroll
-  sideways. Of raw HTML only three things render (the rest is text): `<code>…</code>`
-  as inline code, `<details><summary>…</summary> … </details>` as a section
+  sideways. Of raw HTML only these render (the rest is text): `<code>…</code>`
+  as inline code, `<sup>…</sup>` and `<sub>…</sub>` as superscript and subscript
+  (with Markdown inside them rendered; nested up to four deep), `<details><summary>…</summary> … </details>` as a section
   closed until its summary is clicked, with Markdown inside it rendered, and
   `<img>` with only `src`, `alt`, `width` and `height` (pixels or a
   percentage; never wider than the reader, keeping its proportions). Other
@@ -549,7 +550,8 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   alerts, images and `<details>` sections show in cells and on cards as small
   chips (`[ Table: 3 rows ]`, `[ Diagram ]`, `[ Code: python ]`, `[ Math ]`,
   `[ Note ]`, `[ Image: alt ]`, `[ Details: summary ]`); `<code>…</code>` is
-  inline code (an `<img>` is an image's chip); inline math and footnote markers show as written. Rows keep their
+  inline code, `<sup>…</sup>` and `<sub>…</sub>` superscript and subscript (also in
+  Copy as SVG), and an `<img>` is an image's chip; inline math and footnote markers show as written. Rows keep their
   height (on one line, a cell's blocks run on with an ellipsis); hover a
   cut-off cell, or one with a chip, to see the whole document rendered as in
   the card popup, in a box that scrolls (the first hover may show the cell's
@@ -2005,7 +2007,7 @@ src/
   sql.js                    SQL reports: AlaSQL over the parsed rows, MIN/MAX for dates, column checks, examples, SQL editor (lazy)
   sqlfiles.js               SQL reports: other server CSV/CSVY files named in a query, downloaded, typed and rewritten to tables (lazy)
   markdown.js               Markdown cells: marked's tokens built into safe DOM nodes, plain text for SVG (lazy)
-  htmltags.js               the HTML Markdown may hold (<code>, <img>, <details>), read for markdown.js and comark.js
+  htmltags.js               the HTML Markdown may hold (<code>, <img>, <sup>, <sub>, <details>), read for markdown.js and comark.js
   formula.js                formula columns: Jexl + Formula.js, column references, results and their types (lazy)
   theme.js                  light/dark toggle, persisted
   fullscreen.js             Full screen: the Fullscreen API's state, and the rounded frame while on

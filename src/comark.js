@@ -4,8 +4,9 @@
  * and the Markdown fields beside it) and the grid's hover preview. Loaded with the first of those;
  * table cells and gallery cards keep markdown.js.
  *
- * Of raw HTML only <code>…</code>, <img> (src, alt, width, height) and <details><summary>…</summary>…
- * </details> count (htmltags.js, read by the allowedHtml rules here); everything else is text. Links only go
+ * Of raw HTML only <code>…</code>, <img> (src, alt, width, height), <sup>…</sup>, <sub>…</sub> and
+ * <details><summary>…</summary>…</details> count (htmltags.js, read by the allowedHtml rules here); everything
+ * else is text. Links only go
  * to http, https and mailto addresses, in a new tab. Images load (lazily, sending no referrer) from http,
  * https and data: image addresses, with only their src, alt and title (Markdown) or width and height (HTML);
  * one that fails to load shows its alt text. Comark's default plugins are left out: its HTML one would make
@@ -25,7 +26,7 @@ import security from 'comark/plugins/security'
 import math from 'comark/plugins/math'
 import mermaid from 'comark/plugins/mermaid'
 import { defineComponent, h, ref, watch } from 'vue'
-import { matchCode, matchDetails, matchImage, safeImage, size } from './htmltags.js'
+import { MAX_SUP_DEPTH, matchCode, matchDetails, matchImage, matchSupSub, safeImage, size } from './htmltags.js'
 
 const SAFE = new Set(['http:', 'https:', 'mailto:'])
 /** An absolute http(s) or mailto address, normalized; null for anything else (as markdown.js). */
@@ -62,8 +63,8 @@ const markers = defineComarkPlugin(() => ({
 }))
 
 // The HTML a document may hold (htmltags.js), as the tokens Comark makes of Markdown: <code> as inline code,
-// <img> as an image, <details> and its <summary> as slots named after them (Comark draws a slot as its tag),
-// with the Markdown inside them parsed. Anything not matched stays text, as markdown-it's own HTML is off.
+// <img> as an image, <sup> and <sub> as markdown-it's sup and sub tokens, <details> and its <summary> as slots
+// named after them (Comark draws a slot as its tag), with the Markdown inside them parsed. Anything not matched stays text, as markdown-it's own HTML is off.
 const MAX_DETAILS_DEPTH = 16
 const allowedHtml = defineComarkPlugin(() => ({
   name: 'allowedHtml',
@@ -74,6 +75,25 @@ const allowedHtml = defineComarkPlugin(() => ({
         const rest = state.src.slice(state.pos, state.posMax)
         const code = matchCode(rest)
         const img = !code && matchImage(rest)
+        const sup = !code && !img && (state.env.supDepth ?? 0) < MAX_SUP_DEPTH && matchSupSub(rest)
+        if (sup) {
+          // Its Markdown parsed in place, as markdown-it parses a link's text.
+          const start = state.pos
+          if (!silent) {
+            const max = state.posMax
+            const depth = state.env.supDepth ?? 0
+            state.push(`${sup.tag}_open`, sup.tag, 1)
+            state.pos = start + sup.start
+            state.posMax = state.pos + sup.body.length
+            state.env.supDepth = depth + 1
+            state.md.inline.tokenize(state)
+            state.env.supDepth = depth
+            state.push(`${sup.tag}_close`, sup.tag, -1)
+            state.posMax = max
+          }
+          state.pos = start + sup.end
+          return true
+        }
         if (!code && !img) return false
         if (!silent && code) state.push('code_inline', 'code', 0).content = code.text
         if (!silent && img) {

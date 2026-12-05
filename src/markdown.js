@@ -1,8 +1,8 @@
 /**
  * Compact Markdown, for table cells and gallery cards (and Copy as SVG), loaded with the first Markdown
  * column. Only marked's lexer is used: the tokens are turned into DOM nodes here, every piece of text set
- * as text, so nothing in a CSV is ever parsed as HTML. Of raw HTML only <code>, <img> and <details> count
- * (htmltags.js); the rest shows as the text it is. Links only go to http, https and mailto addresses, in a
+ * as text, so nothing in a CSV is ever parsed as HTML. Of raw HTML only <code>, <img>, <sup>, <sub> and
+ * <details> count (htmltags.js); the rest shows as the text it is. Links only go to http, https and mailto addresses, in a
  * new tab.
  *
  * Inline formatting, lists and headings render; heavy blocks become small muted chips that say what is
@@ -12,9 +12,12 @@
  * the hover preview.
  */
 import { Marked } from 'marked'
-import { decode, matchCode, matchDetails, matchImage } from './htmltags.js'
+import { MARKS, MAX_SUP_DEPTH, SUB_OPEN, SUP_CLOSE, SUP_OPEN, decode, matchCode, matchDetails, matchImage, matchSupSub } from './htmltags.js'
 
 const SAFE = new Set(['http:', 'https:', 'mailto:'])
+
+// How deep the <sup> or <sub> being lexed is (its Markdown is lexed within its tokenizer).
+let supDepth = 0
 
 // $…$ and $$…$$ as Comark reads them: inline math shows as written (no emphasis taken out of a_1 b_2),
 // a block of it as a chip.
@@ -40,7 +43,8 @@ const marked = new Marked({
         if (m) return { type: 'mathInline', raw: m[0] }
       },
     },
-    // The HTML Markdown may hold (htmltags.js): <details> as a chip, <img> as an image's chip, <code> as code.
+    // The HTML Markdown may hold (htmltags.js): <details> as a chip, <img> as an image's chip, <code> as code,
+    // <sup> and <sub> as themselves, with the Markdown inside them.
     {
       name: 'htmlDetails',
       level: 'block',
@@ -58,6 +62,21 @@ const marked = new Marked({
       tokenizer: (src) => {
         const m = matchCode(src)
         if (m) return { type: 'htmlCode', raw: src.slice(0, m.end), text: m.text }
+      },
+    },
+    {
+      name: 'htmlSup',
+      level: 'inline',
+      start: (src) => src.search(/<su[pb][\s>]/i),
+      tokenizer(src) {
+        const m = supDepth < MAX_SUP_DEPTH && matchSupSub(src)
+        if (!m) return
+        supDepth++
+        try {
+          return { type: 'htmlSup', raw: src.slice(0, m.end), tag: m.tag, tokens: this.lexer.inlineTokens(m.body) }
+        } finally {
+          supDepth--
+        }
       },
     },
     {
@@ -156,6 +175,9 @@ function inline(tokens = [], oneLine) {
       case 'del':
         out.push(el('del', inline(t.tokens, oneLine)))
         break
+      case 'htmlSup':
+        out.push(el(t.tag, inline(t.tokens, oneLine)))
+        break
       case 'codespan':
         out.push(el('code', [t.text]))
         break
@@ -240,7 +262,7 @@ function blocks(tokens, oneLine) {
         out.push(t.checked ? '☑ ' : '☐ ')
         continue
       case 'html':
-        // A block of raw HTML: its <code> and <img> count (an <img> on a line of its own is such a block), the
+        // A block of raw HTML: its <code>, <img>, <sup> and <sub> count (an <img> on a line of its own is such a block), the
         // rest is text.
         node = el('p', inline(lexInline(t.raw.trimEnd()), oneLine))
         break
@@ -264,9 +286,10 @@ export function render(source, oneLine = false) {
 
 /**
  * The text a cell shows with the Markdown syntax gone, for Copy as SVG: blocks and list items on lines of
- * their own, heavy blocks as their chips' labels (chips one after another on one line).
+ * their own, heavy blocks as their chips' labels (chips one after another on one line). marks: <sup> and
+ * <sub> text between SUP_OPEN or SUB_OPEN and SUP_CLOSE (htmltags.js), for svg.js; else it is just text.
  */
-export function plain(source) {
+export function plain(source, marks = false) {
   const lines = []
   let chips = false
   const walk = (tokens, prefix = '') => {
@@ -290,18 +313,23 @@ export function plain(source) {
       else if (t.type === 'checkbox') prefix += t.checked ? '☑ ' : '☐ '
       else if (t.type === 'hr') continue
       else {
-        const text = t.tokens ? inlineText(t.tokens) : t.type === 'html' ? inlineText(lexInline(t.raw.trimEnd())) : t.raw.trimEnd()
+        const text = t.tokens ? inlineText(t.tokens, marks) : t.type === 'html' ? inlineText(lexInline(t.raw.trimEnd()), marks) : t.raw.trimEnd()
         lines.push(prefix + text)
         prefix = ''
       }
     }
   }
-  walk(lex(source))
+  walk(lex(marks ? source.replace(MARKS, '') : source))
   return lines.join('\n')
 }
 
-function inlineText(tokens) {
-  return inline(tokens)
-    .map((n) => (typeof n === 'string' ? n : n.nodeName === 'BR' ? '\n' : n.textContent))
-    .join('')
+function inlineText(tokens, marks) {
+  const text = (n) => {
+    if (typeof n === 'string' || n.nodeType === Node.TEXT_NODE) return typeof n === 'string' ? n : n.data
+    if (n.nodeName === 'BR') return '\n'
+    const inner = [...n.childNodes].map(text).join('')
+    if (!marks || (n.nodeName !== 'SUP' && n.nodeName !== 'SUB')) return inner
+    return (n.nodeName === 'SUP' ? SUP_OPEN : SUB_OPEN) + inner + SUP_CLOSE
+  }
+  return inline(tokens).map(text).join('')
 }

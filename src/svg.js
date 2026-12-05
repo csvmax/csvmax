@@ -3,6 +3,7 @@
  * widths, in the fonts and colors it is using. Built as text with every value
  * escaped — CSV is untrusted.
  */
+import { SUB_OPEN, SUP_CLOSE, SUP_OPEN } from './htmltags.js'
 
 const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }
 const escape = (s) => s.replace(/[&<>"]/g, (c) => ENTITIES[c])
@@ -31,24 +32,76 @@ const attrs = (f) => `font-family="${escape(f.family)}" font-size="${px(f.size)}
 
 const ctx = document.createElement('canvas').getContext('2d')
 
+// A Markdown cell's <sup> and <sub> text comes between marks (htmltags.js): it is drawn this much smaller for
+// each level, its baseline raised or lowered by these parts of the size around it.
+const SMALLER = 0.75
+const RAISE = 0.35
+const LOWER = 0.2
+const HAS_MARK = /[\uE000-\uE002]/
+const MARK = /([\uE000-\uE002])/
+
+/** text's runs, [{ text, open }], open the marks it is inside; open: those open where text starts, updated. */
+function runs(text, open) {
+  const out = []
+  for (const part of text.split(MARK)) {
+    if (part === SUP_OPEN || part === SUB_OPEN) open.push(part)
+    else if (part === SUP_CLOSE) open.pop()
+    else if (part) out.push({ text: part, open: [...open] })
+  }
+  return out
+}
+
+/** A run's font size, and how far its baseline is above the line's. */
+function runSize(font, open) {
+  let size = font.size
+  let shift = 0
+  for (const mark of open) {
+    shift += (mark === SUP_OPEN ? RAISE : -LOWER) * size
+    size *= SMALLER
+  }
+  return { size, shift }
+}
+
+/** text's width in font, its marked runs at their size. Leaves ctx.font as font. */
 function measure(font, text) {
   ctx.font = css(font)
-  return ctx.measureText(text).width
+  if (!HAS_MARK.test(text)) return ctx.measureText(text).width
+  let width = 0
+  for (const run of runs(text, [])) {
+    ctx.font = css({ ...font, size: runSize(font, run.open).size })
+    width += ctx.measureText(run.text).width
+  }
+  ctx.font = css(font)
+  return width
+}
+
+/**
+ * A line of a cell as a <text> at x, baseline y; its marked runs as <tspan>s, each with its own baseline.
+ * open: the marks open where it starts, updated (a run can go on onto the next line). more: attributes.
+ */
+function textLine(font, x, y, text, open = [], more = '') {
+  if (!text) return ''
+  if (!HAS_MARK.test(text) && !open.length) return `<text x="${x}" y="${y}"${more}>${escape(text)}</text>`
+  const parts = runs(text, open).map(({ text, open }) => {
+    const { size, shift } = runSize(font, open)
+    const sized = open.length ? ` font-size="${px(size)}"` : ''
+    return `<tspan y="${px(y - shift)}"${sized}>${escape(text)}</tspan>`
+  })
+  return parts.length ? `<text x="${x}" y="${y}"${more}>${parts.join('')}</text>` : ''
 }
 
 /** Cuts text to fit a width, ending in an ellipsis as the grid does; always, when more follows. */
 function fitter(font) {
   return (text, width, more = false) => {
-    ctx.font = css(font)
-    if (more && ctx.measureText(text + '…').width <= width) return text + '…'
-    if (!more && ctx.measureText(text).width <= width) return text
+    if (more && measure(font, text + '…') <= width) return text + '…'
+    if (!more && measure(font, text) <= width) return text
     // No character is narrower than a pixel, so nothing past this can fit.
     const chars = Array.from(text.slice(0, Math.max(0, Math.ceil(width)) + 1))
     let lo = 0
     let hi = chars.length
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1
-      if (ctx.measureText(chars.slice(0, mid).join('') + '…').width <= width) lo = mid
+      if (measure(font, chars.slice(0, mid).join('') + '…') <= width) lo = mid
       else hi = mid - 1
     }
     return chars.slice(0, lo).join('').trimEnd() + '…'
@@ -56,13 +109,13 @@ function fitter(font) {
 }
 
 /** The longest start of text that fits a width; at least one character, so wrapping always moves on. */
-function prefix(text, width) {
+function prefix(font, text, width) {
   const chars = Array.from(text.slice(0, Math.max(0, Math.ceil(width)) + 1))
   let lo = 1
   let hi = chars.length
   while (lo < hi) {
     const mid = (lo + hi + 1) >> 1
-    if (ctx.measureText(chars.slice(0, mid).join('')).width <= width) lo = mid
+    if (measure(font, chars.slice(0, mid).join('')) <= width) lo = mid
     else hi = mid - 1
   }
   return chars.slice(0, lo).join('')
@@ -74,19 +127,18 @@ function prefix(text, width) {
  */
 function wrapper(font) {
   return (value, width, max) => {
-    ctx.font = css(font)
     const lines = []
     for (const para of paragraphs(value)) {
       let line = ''
       for (let word of para.split(' ')) {
         const next = line ? `${line} ${word}` : word
-        if (ctx.measureText(next).width <= width) {
+        if (measure(font, next) <= width) {
           line = next
           continue
         }
         if (line) lines.push(line)
-        while (word && ctx.measureText(word).width > width && lines.length <= max) {
-          const head = prefix(word, width)
+        while (word && measure(font, word) > width && lines.length <= max) {
+          const head = prefix(font, word, width)
           lines.push(head)
           word = word.slice(head.length)
         }
@@ -238,8 +290,10 @@ export function tableToSvg({ columns, rows, numberWidth, look }) {
           return
         }
         const linkFill = col.link?.(row[j] ?? '') ? ` fill="${c.link}"` : ''
+        const open = []
         texts[i][j].forEach((text, k) => {
-          if (text) out.push(`<text x="${x}" y="${px(rowTops[i] + rowY + k * cell.lineHeight)}"${linkFill}>${escape(text)}</text>`)
+          const line = textLine(cell.font, x, px(rowTops[i] + rowY + k * cell.lineHeight), text, open, linkFill)
+          if (line) out.push(line)
         })
       })
       out.push('</g>')

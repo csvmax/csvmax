@@ -5499,8 +5499,8 @@ function toSvg() {
   if (!cols.length) return null
   const fields = cols.map((c) => c.getField())
   const all = viewRows().map((r) => r.data)
-  // Markdown cells as the text they show, the syntax gone.
-  const shown = fields.map((f) => (markdownLib && isMarkdown(f) ? markdownLib.plain : null))
+  // Markdown cells as the text they show, the syntax gone, <sup> and <sub> marked (svg.js draws them).
+  const shown = fields.map((f) => (markdownLib && isMarkdown(f) ? (value) => markdownLib.plain(value, true) : null))
   const raw = all.slice(0, SVG_ROWS)
   // As cells show them: Markdown without its syntax, numbers rounded to Show decimals.
   // A Button as its label.

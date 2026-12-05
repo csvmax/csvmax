@@ -131,6 +131,7 @@ function onClick(e) {
 [data-theme='dark'] .comark-reader .alert-important { --alert: #ab7df8; }
 [data-theme='dark'] .comark-reader .alert-warning { --alert: #d29922; }
 [data-theme='dark'] .comark-reader .alert-caution { --alert: #f85149; }
+.comark-reader :is(sup, sub) { line-height: 0; }
 .comark-reader .footnote-ref { font-size: 0.75em; line-height: 0; }
 .comark-reader .footnote-ref a { text-decoration: none; }
 .comark-reader .footnotes { margin-top: 1.5em; color: var(--muted-2); font-size: 0.9em; }
