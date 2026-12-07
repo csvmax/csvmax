@@ -269,6 +269,19 @@ function finish(payload) {
   dialog.value.close()
 }
 
+// Changed anything: typed, picked, or clicked a button among the settings (a type, Add value, a column name to put in).
+const touched = ref(false)
+function clicked(e) {
+  if (e.target.closest('button') && !e.target.closest('.foot')) touched.value = true
+}
+
+/** A click outside or Esc: closes, after asking when something was changed; a second one closes. */
+function askClose(e) {
+  if (!touched.value || confirming.value?.discard) return dialog.value.close()
+  e.preventDefault()
+  confirming.value = { message: 'Discard your changes to this column?', button: 'Discard', discard: true }
+}
+
 function cancelQuestion() {
   confirming.value?.back?.()
   confirming.value = null
@@ -294,9 +307,10 @@ onMounted(async () => {
     class="field-dialog"
     aria-labelledby="field-dialog-title"
     @close="emit('close')"
-    @pointerdown.self="dialog.close()"
+    @cancel="askClose"
+    @pointerdown.self="askClose"
   >
-    <form method="dialog" @submit.prevent="save">
+    <form method="dialog" @submit.prevent="save" @input="touched = true" @change="touched = true" @click="clicked">
       <div class="head">
         <h2 id="field-dialog-title">{{ newFormula ? 'New formula column' : newButton ? 'New button column' : isNew ? 'New column' : 'Field settings' }}</h2>
         <input
@@ -313,6 +327,8 @@ onMounted(async () => {
           :title="renamable ? 'Field name' : 'Without a header row, columns are named by their letter'"
         />
       </div>
+      <!-- Only the settings scroll: the name above and the buttons below stay in sight on a short screen. -->
+      <div class="body">
       <p v-if="nameError" class="hint bad">{{ nameError }}</p>
 
       <!-- A new formula or button column has only the one type: its settings, without the type list. -->
@@ -495,18 +511,21 @@ onMounted(async () => {
       </FormatFields>
 
       <p class="note">The file holds the cells' text. The field type decides how cells are edited, shown, checked, sorted and read by formulas and SQL; it is kept with the view (in this browser, and in CSVY files).</p>
-
-      <div v-if="confirming" class="confirm" role="alertdialog" aria-live="assertive">
-        <p>{{ confirming.message }}</p>
-        <div class="actions">
-          <button type="button" @click="cancelQuestion">Cancel</button>
-          <button v-if="confirming.alt" type="button" @click="finish(confirming.alt.payload)">{{ confirming.alt.button }}</button>
-          <button type="button" class="primary" @click="finish(confirming.payload)">{{ confirming.button }}</button>
-        </div>
       </div>
-      <div v-else class="actions">
-        <button type="button" @click="dialog.close()">Cancel</button>
-        <button type="submit" class="primary" :disabled="!!nameError || refused">{{ isNew ? 'Insert' : 'Save' }}</button>
+
+      <div class="foot">
+        <div v-if="confirming" class="confirm" role="alertdialog" aria-live="assertive">
+          <p>{{ confirming.message }}</p>
+          <div class="actions">
+            <button type="button" @click="cancelQuestion">{{ confirming.payload ? 'Cancel' : 'Keep editing' }}</button>
+            <button v-if="confirming.alt" type="button" @click="finish(confirming.alt.payload)">{{ confirming.alt.button }}</button>
+            <button type="button" class="primary" @click="confirming.payload ? finish(confirming.payload) : dialog.close()">{{ confirming.button }}</button>
+          </div>
+        </div>
+        <div v-else class="actions">
+          <button type="button" @click="dialog.close()">Cancel</button>
+          <button type="submit" class="primary" :disabled="!!nameError || refused">{{ isNew ? 'Insert' : 'Save' }}</button>
+        </div>
       </div>
     </form>
   </dialog>
@@ -515,16 +534,20 @@ onMounted(async () => {
 <style scoped>
 .field-dialog {
   width: min(820px, calc(100vw - 32px));
-  overflow-y: auto;
+  overflow: hidden;
   max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
   padding: 0;
   border: 2px solid var(--edge);
   background: var(--surface);
   color: var(--ink);
 }
 .field-dialog::backdrop { background: color-mix(in srgb, var(--bg) 60%, transparent); }
-form { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px 18px; }
-.head { display: flex; align-items: center; gap: 14px; }
+/* The dialog's height less its border: the body takes what the head and foot leave, and scrolls. */
+form { display: flex; flex-direction: column; max-height: calc(100vh - 36px); max-height: calc(100dvh - 36px); }
+.head { display: flex; flex: none; align-items: center; gap: 14px; padding: 16px 18px 10px; }
+.body { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow-y: auto; padding: 0 18px 10px; }
+.foot { flex: none; padding: 12px 18px 18px; border-top: 1px solid var(--line); }
 h2 { flex: none; margin: 0; font-size: 16px; font-weight: 600; }
 .name {
   flex: 1;
@@ -538,7 +561,7 @@ h2 { flex: none; margin: 0; font-size: 16px; font-weight: 600; }
 }
 .name:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
 .name:disabled { color: var(--muted-2); background: var(--bg); }
-.hint { margin: -4px 0 0; font-size: 12.5px; }
+.hint { margin: 0; font-size: 12.5px; }
 .panel { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .about { margin: 0; color: var(--muted-2); font-size: 13px; }
 .about strong { color: var(--ink); font-weight: 600; }
@@ -554,7 +577,7 @@ h2 { flex: none; margin: 0; font-size: 16px; font-weight: 600; }
 .muted { margin: 0; color: var(--muted-2); font-size: 12.5px; }
 .note { margin: 0; color: var(--muted); font-size: 12.5px; }
 button { border: none; background: transparent; color: var(--ink); }
-.actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
+.actions { display: flex; justify-content: flex-end; gap: 8px; }
 .actions button { padding: 6px 16px; border: 1px solid var(--edge); }
 .actions button:hover:not(:disabled) { background: var(--hover); }
 .actions button.primary { font-weight: 600; background: var(--fill); border-color: var(--fill); color: var(--fill-ink); }
@@ -590,4 +613,5 @@ button { border: none; background: transparent; color: var(--ink); }
   font-size: 13px;
 }
 .confirm p { margin: 0; }
+.confirm .actions { margin-top: 10px; }
 </style>
