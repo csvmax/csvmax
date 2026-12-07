@@ -233,8 +233,9 @@ function optionList(list) {
  *             root; multi: several, one per line; public: picks are made public and cells keep their public URLs;
  *             uploadFolder: where the uploader (UploadDialog) opens ('' for the cell's or the column's folder); uploadFirst:
  *             editing a cell opens the uploader instead of the picker
- *   formula   { type, formula, format (a value type, or null for results as they are), after (the column
- *             left of it, null when first) }
+ *   formula   { type, formula, format (a value type, { type: 'chips', options: [{ name, color }] }, or null for
+ *             results as they are), after (the column left of it, null when first) }. Chips: each result is split
+ *             at its commas into chips, painted in its option's color, gray (the no-color chip) when it isn't one
  *   button    { type, label, labelFormula, action: 'url' | 'app', url, app, param, after }: a button per row. label:
  *             its fixed text ('' for "Open"), or labelFormula (a formula, null for the fixed text) works it out per
  *             row; action url opens the URL formula url's result in a new tab; action app (bases only) opens the
@@ -300,12 +301,15 @@ export function columnType(x) {
     }
     case 'formula':
       return typeof x.formula === 'string'
-        ? { type: 'formula', formula: x.formula, format: fieldType(x.format), after: typeof x.after === 'string' ? x.after : null }
+        ? { type: 'formula', formula: x.formula, format: formulaFormat(x.format), after: typeof x.after === 'string' ? x.after : null }
         : null
     default:
       return fieldType(x)
   }
 }
+
+/** A formula's result format, checked: a value type, Chips with its list of values ({ type: 'chips', options }), or null. */
+const formulaFormat = (x) => (x?.type === 'chips' ? { type: 'chips', options: optionList(Array.isArray(x.options) ? x.options : []) } : fieldType(x))
 
 /** A new column's entry for a type: its default format, chips open and single-select; null for Text. */
 export function defaultEntry(type) {

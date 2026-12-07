@@ -8,6 +8,8 @@ import { PALETTE, chipKey, colorOf, nextColor, newOption, wordColor } from '../c
 // its options: an ordered list of { name, color }, each with a swatch that opens the palette, its name edited in
 // place, a grip to drag it elsewhere in the list and a × to delete it. The list starts with the column's options
 // and the values cells hold that aren't options yet. The dialog asks commit() for the entry when it saves.
+// For a formula's Chips format (results) it is the list alone: each value's count is how many results give it, and
+// "Add values from results" adds the values results give that it doesn't have yet, each with the color a new option gets.
 const props = defineProps({
   // The settings to start from: { multi, open, oneColor }.
   settings: { type: Object, required: true },
@@ -17,6 +19,8 @@ const props = defineProps({
   counts: { type: Function, required: true },
   // (values, multi) → how many cells hold one of them (case aside).
   usage: { type: Function, required: true },
+  // A formula's Chips format: no select, new values or one color settings; counts(true) are its results' values.
+  results: { type: Boolean, default: false },
 })
 
 const multi = ref(props.settings.multi)
@@ -38,7 +42,8 @@ const countMap = computed(() => {
   for (const [v, n] of props.counts(multi.value)) m.set(chipKey(v), (m.get(chipKey(v)) ?? 0) + n)
   return m
 })
-const uses = (r) => (r.orig === null ? 0 : countMap.value.get(chipKey(r.orig)) ?? 0)
+// A formula's results are worked out, so a value counts by its name as it is now.
+const uses = (r) => (props.results ? countMap.value.get(chipKey(r.name)) ?? 0 : r.orig === null ? 0 : countMap.value.get(chipKey(r.orig)) ?? 0)
 
 /** Values cells hold (multi-select or not) that the list doesn't have yet; all of them, or only those it starts with. */
 const missing = (all) => {
@@ -55,7 +60,18 @@ function setOpen(value) {
   if (value) addMissing(true)
 }
 // Allow new values off: values cells hold that aren't options (marked in the table), for "Add values from cells".
-const outside = computed(() => (open.value ? 0 : missing(true).length))
+// A formula's: values results give that the list doesn't have, for "Add values from results".
+const fromResults = computed(() => {
+  if (!props.results) return []
+  const have = new Set(rows.value.map((r) => chipKey(r.name)))
+  return props.counts(true).map(([v]) => v).filter((v) => !have.has(chipKey(v)))
+})
+const outside = computed(() => (props.results ? fromResults.value.length : open.value ? 0 : missing(true).length))
+/** Add values from cells, or a formula's from results (in the order rows give them, each with a new option's color). */
+function addOutside() {
+  if (!props.results) return addMissing(true)
+  for (const v of fromResults.value) rows.value.push(row(newOption(v, rows.value), null))
+}
 /** Multi-select on or off: values cells hold that way and the list doesn't have yet join it. */
 function setMulti(value) {
   multi.value = value
@@ -68,7 +84,7 @@ const problem = computed(() => {
   for (const r of rows.value) {
     const k = chipKey(r.name)
     if (!k) continue
-    if (seen.has(k)) return `Two options are called “${r.name.trim()}”: rename or delete one.`
+    if (seen.has(k)) return `Two ${props.results ? 'values' : 'options'} are called “${r.name.trim()}”: rename or delete one.`
     seen.add(k)
   }
   return ''
@@ -151,6 +167,8 @@ const renaming = (pairs) => pairs.map(([from, to]) => `“${from}” to “${to}
  */
 function commit() {
   const kept = rows.value.filter((r) => r.name.trim())
+  // A formula's list: no cells hold its values, so nothing to rename or take out.
+  if (props.results) return { entry: { type: 'chips', options: kept.map((r) => ({ name: r.name.trim(), color: r.color })) }, edit: null, question: null }
   const entry = { type: 'chips', multi: multi.value, open: open.value, options: kept.map((r) => ({ name: r.name.trim(), color: r.color })), ...colorPart() }
   const removed = [...gone.map((g) => g.r), ...rows.value.filter((r) => r.orig !== null && !r.name.trim())]
     .map((r) => r.orig)
@@ -192,6 +210,7 @@ defineExpose({ commit, problem })
 
 <template>
   <div class="chip-fields">
+    <template v-if="!results">
     <div class="mode" role="radiogroup" aria-label="Values per cell">
       <button type="button" role="radio" :aria-checked="!multi" :class="{ on: !multi }" @click="setMulti(false)">Single select</button>
       <button type="button" role="radio" :aria-checked="multi" :class="{ on: multi }" @click="setMulti(true)">Multi select</button>
@@ -213,8 +232,9 @@ defineExpose({ commit, problem })
       <span class="check" :class="{ on: oneColor }" />One color for every chip
     </button>
     <p class="hint">{{ oneColor ? 'Every chip in the column is the same gray-blue; the options keep their colors for later.' : 'Each option shows in its own color.' }}</p>
+    </template>
 
-    <div class="label">Options <span class="muted">{{ rows.length ? `${rows.length} · drag to reorder; the cell editor lists them in this order` : 'none yet' }}</span></div>
+    <div class="label">{{ results ? 'Values' : 'Options' }} <span class="muted">{{ rows.length ? `${rows.length} · drag to reorder; ${results ? 'Group by follows this order' : 'the cell editor lists them in this order'}` : 'none yet' }}</span></div>
     <ul v-if="rows.length" ref="list" class="options" aria-label="Options">
       <li v-for="(r, i) in rows" :key="r.id" :data-opt="r.id" :class="{ dragging: dragId === r.id }">
         <span class="grip" title="Drag to reorder" aria-hidden="true" @pointerdown="startDrag($event, r.id)" />
@@ -235,12 +255,12 @@ defineExpose({ commit, problem })
           :style="paint(r.color)"
           name="chip-option"
           spellcheck="false"
-          placeholder="Option name"
-          aria-label="Option name"
+          :placeholder="results ? 'Value' : 'Option name'"
+          :aria-label="results ? 'Value' : 'Option name'"
           @input="named(r)"
           @keydown.enter.prevent="addOption(i + 1)"
         />
-        <span class="count" :title="uses(r) ? `${plural(uses(r))} hold it` : 'No cell holds it'">{{ uses(r) ? uses(r).toLocaleString() : '' }}</span>
+        <span class="count" :title="results ? (uses(r) ? `${uses(r).toLocaleString()} ${uses(r) === 1 ? 'result gives' : 'results give'} it` : 'No result gives it') : uses(r) ? `${plural(uses(r))} hold it` : 'No cell holds it'">{{ uses(r) ? uses(r).toLocaleString() : '' }}</span>
         <button type="button" class="remove" :title="`Delete ${r.name || 'this option'}`" :aria-label="`Delete ${r.name || 'this option'}`" @click="remove(i)">
           <Icon name="close" />
         </button>
@@ -264,8 +284,8 @@ defineExpose({ commit, problem })
       </li>
     </ul>
     <div class="adds">
-      <button type="button" class="add" @click="addOption()"><Icon name="plus" />Add option</button>
-      <button v-if="outside" type="button" class="add" @click="addMissing(true)">Add values from cells ({{ outside.toLocaleString() }})</button>
+      <button type="button" class="add" @click="addOption()"><Icon name="plus" />{{ results ? 'Add value' : 'Add option' }}</button>
+      <button v-if="outside" type="button" class="add" @click="addOutside">Add values from {{ results ? 'results' : 'cells' }} ({{ outside.toLocaleString() }})</button>
     </div>
     <p v-if="problem" class="hint bad">{{ problem }}</p>
   </div>

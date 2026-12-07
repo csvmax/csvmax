@@ -618,7 +618,18 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   and their type. When the results are numbers or dates it offers any format
   of their family, the same as a typed column's (Number, Currency or Percent;
   Date, Date & time or Time), and the
-  column shows its results that way and sorts by their values. Results update
+  column shows its results that way and sorts by their values. Any result can
+  show as **Chips** instead: one chip, or for a result with commas (`Area & ",
+  " & Team`) a chip per part, spaces trimmed and empty parts dropped. Its
+  settings keep a list of values with their colors, edited as a Chips
+  column's options are (the same palette, and a new value's color picked the
+  same way); **Add values from results** fills it with the values the formula
+  gives now (in the first 5,000 rows). A result not in the list is a gray
+  chip. Such a column shows chips wherever a Chips column does (cells, cards,
+  the popup, tooltips, group headers, Copy as SVG), groups and filters as a
+  multi-select one (has, doesn't have; a group per combination, in the list's
+  order) and sorts by its chips' text, blanks last; Copy as Markdown, SQL,
+  apps and downloads get its result text. Results update
   as the data changes and can't be edited by hand. A formula that can't be
   worked out shows an error code in the cell (`#VALUE!`, `#DIV/0!`, `#NAME?`
   for an unknown column), shaded red like a chip that isn't one of its column's options,
@@ -1053,6 +1064,7 @@ types:
   Notes: {type: serverpath, pick: markdown}
   Tags: {type: chips, multi: true, open: false, options: [{name: auth, color: pink}, {name: backend, color: teal}]}
   Total: {type: formula, formula: Price * Qty, format: null, after: Price}
+  Level: {type: formula, formula: 'IF(Score > 5, "High", "Low")', format: {type: chips, options: [{name: High, color: orange}, {name: Low, color: green}]}, after: Score}
 ```
 
 Text columns have no entry. A Chips column's `options` are in the editor's
@@ -1065,7 +1077,10 @@ saves the column. An option written as its name alone
 (`options: [Done, Later]`), or with a color CSVmax doesn't know, gets one as a
 new option would. Entries saved before options (`open: true, extra: […]` or
 `open: false, dictionary: […]`) are still read, and written as `options` on
-the next save.
+the next save. A formula's `format` is a value type's entry, `null` for
+results as they are, or `{type: chips, options: […]}`: its list of values, in
+order, written as a Chips column's options are (no `multi`, `open` or
+`oneColor`).
 
 ## Bases
 

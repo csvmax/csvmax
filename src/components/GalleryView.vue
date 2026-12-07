@@ -125,8 +125,9 @@ const CHAR = 6.5
 
 /**
  * Lines each field on the cards has room for, by what its column holds: one for a single chip, a typed
- * value, a URL, a formula's result or short text; two for chips that take several values; three for text
- * whose values often (one in five of a sample) run past a line, and Long text; four for Markdown.
+ * value, a URL, a formula's result or short text; two for chips that take several values (a formula's shown as
+ * chips when some results are lists); three for text whose values often (one in five of a sample) run past a
+ * line, and Long text; four for Markdown.
  */
 const fieldLines = computed(() => {
   props.tick
@@ -138,10 +139,12 @@ const fieldLines = computed(() => {
     const longer = texts.filter((t) => t.includes('\n') || t.length > perLine).length
     return texts.length > 0 && longer * 5 >= texts.length
   }
+  // A formula shown as chips takes two lines only when some of its results are lists ("a, b").
+  const lists = (field) => sample.some((row) => props.api.text(row, field).includes(','))
   return new Map(
     props.settings.fields.map((field) => {
       const c = kinds.get(field)
-      const lines = c?.kind === 'markdown' ? 4 : c?.kind === 'longtext' ? 3 : c?.kind === 'chips' ? (c.multi ? 2 : 1) : c?.kind === 'text' && long(field) ? 3 : 1
+      const lines = c?.kind === 'markdown' ? 4 : c?.kind === 'longtext' ? 3 : c?.kind === 'chips' || (c?.kind === 'formula' && c.multi) ? (c.multi && (c.kind === 'chips' || lists(field)) ? 2 : 1) : c?.kind === 'text' && long(field) ? 3 : 1
       return [field, lines]
     })
   )

@@ -52,6 +52,19 @@ Remove an item when it is fixed; add new ones as they come up.
     Download and ⌘C copy the file's text.
   - The server's SQL copy (`server/sql/types.js`) has the readers ported by
     hand, not Review suggestions' Checkbox detection.
+- **Formulas shown as Chips**:
+  - Only formula columns: a Lookup or Rollup can't show its values as Chips.
+  - Add values from results reads the first 5,000 rows (as the dialog's error
+    count does); a value only further down is typed in by hand. A value the
+    formula stops giving stays in the list until deleted.
+  - Turning the column into data (Field settings → Chips) doesn't carry the
+    list over: the new Chips column starts its options from its cells.
+  - A result of only commas and spaces (`, `) shows no chips but isn't empty
+    to the "is empty" filter, which reads the result's text.
+  - The cell's tooltip and Copy as Markdown give the result's text (`Docs, `),
+    not the chips joined anew.
+  - Gallery cards give the field two lines only when some of the first 200
+    rows' results hold a comma.
 - **Formula columns saved with a Percent format before percents became their
   digits** now show their results as digits: a formula giving 0.5 shows 0.5%,
   not 50% as before. Edit the formula to `* 100`. Typed cells are unaffected

@@ -48,6 +48,8 @@ const props = defineProps({
   refer: { type: Function, required: true },
   formulaReady: { type: Boolean, default: false },
   previewFormula: { type: Function, required: true },
+  // formula → [[value, count]]: the chips its results give, for its Chips format (CsvTable formulaChips).
+  formulaChips: { type: Function, required: true },
   examples: { type: Function, required: true },
   // Button: (entry) → its first rows' buttons (CsvTable previewButton), and the base's apps it can open (null outside a base).
   previewButton: { type: Function, required: true },
@@ -163,7 +165,7 @@ const result = computed(() => (isValue(kind.value) && !wasFormula.value ? props.
 // results go through Number first.
 const toAuto = computed(() => kind.value === 'autonumber' && props.current?.type !== 'autonumber')
 const refused = computed(
-  () => (toAuto.value && (wasFormula.value || !!result.value?.problems.length)) || !!linkProblem.value || (kind.value === 'chips' && !!chipPanel.value?.problem) || (kind.value === 'button' && !!buttonPanel.value?.problem)
+  () => (toAuto.value && (wasFormula.value || !!result.value?.problems.length)) || !!linkProblem.value || (kind.value === 'chips' && !!chipPanel.value?.problem) || (kind.value === 'formula' && !!formulaPanel.value?.problem) || (kind.value === 'button' && !!buttonPanel.value?.problem)
 )
 const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`
 
@@ -335,6 +337,7 @@ onMounted(async () => {
         :refer="refer"
         :ready="formulaReady"
         :preview="previewFormula"
+        :chips="formulaChips"
         :examples="examples"
         @submit="save"
       />
@@ -363,6 +366,7 @@ onMounted(async () => {
             :refer="refer"
             :ready="formulaReady"
             :preview="previewFormula"
+            :chips="formulaChips"
             :examples="examples"
             @submit="save"
           />

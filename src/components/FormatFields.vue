@@ -42,7 +42,8 @@ const RATING_MAXES = Array.from({ length: RATING_MAX }, (_, i) => i + 1)
 
 function pick(value) {
   if (drafts.value[value]) emit('update:modelValue', fieldType(drafts.value[value]))
-  else emit('update:modelValue', props.layout === 'sidebar' ? { type: value } : null)
+  // In a row, the first type (a formula's As is) is none; others without settings (a formula's Chips) are { type }.
+  else emit('update:modelValue', props.layout === 'sidebar' || value !== props.types[0].value ? { type: value } : null)
 }
 
 /** Change one setting. A decimal mark and thousands separator can't be the same: the other one moves. */
@@ -95,7 +96,7 @@ const showable = computed(() => ['number', 'currency', 'percent'].includes(field
         </button>
       </template>
     </div>
-    <div v-else class="types" role="radiogroup" aria-label="Type" :style="{ '--cols': Math.min(types.length, 4) }">
+    <div v-else class="types" role="radiogroup" aria-label="Type" :style="{ '--cols': Math.min(types.length, 5) }">
       <button
         v-for="t in types"
         :key="t.value"

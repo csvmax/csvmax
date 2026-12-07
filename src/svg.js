@@ -191,7 +191,7 @@ function markShapes(mark, { left, center, top, lineHeight, size, colors: c }) {
 /**
  * columns: [{ title, width, sort: 'asc' | 'desc' | null, chip, invalid, link, mark, summary }],
  *   chip being null, or for a chips column value → [{ text, fill, ink }], one per
- *   chip; invalid being (value, row index) → whether the cell is shaded as invalid; mark null, or for a
+ *   chip (null for a value drawn as text: an empty cell, a formula's error); invalid being (value, row index) → whether the cell is shaded as invalid; mark null, or for a
  *   Checkbox or Rating column value → { check } or { stars, max }, drawn as the grid draws them (null for text it
  *   can't read, drawn as text); link null,
  *   or for a URL column value → whether its text is a link, drawn in the link color; summary
@@ -221,7 +221,7 @@ export function tableToSvg({ columns, rows, numberWidth, look }) {
   const wrapCell = cell && wrapper(cell.font)
   const texts = rows.map((row) =>
     columns.map((col, j) => {
-      if ((col.chip && String(row[j] ?? '')) || col.mark?.(row[j])) return null
+      if (col.chip?.(row[j]) || col.mark?.(row[j])) return null
       if (cell.lines === 1) return [fitCell(shown(row[j]), room(col))]
       const lines = wrapCell(row[j], room(col), cell.lines)
       const more = lines.length > cell.lines
@@ -310,8 +310,8 @@ export function tableToSvg({ columns, rows, numberWidth, look }) {
         }
         // Chips are one-line boxes in a row from the cell's padding; the one that
         // reaches the cell's edge has its text cut to fit.
-        if (col.chip && String(row[j] ?? '')) {
-          const parts = col.chip(row[j])
+        const parts = col.chip?.(row[j])
+        if (parts) {
           const end = xs[j] + cell.padLeft + room(col)
           const boxY = px(rowTops[i] + cell.padTop)
           let left = xs[j] + cell.padLeft

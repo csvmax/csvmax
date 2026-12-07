@@ -207,8 +207,11 @@ const deduping = ref(null)
 // row's cells. Their definitions, { name, formula, after }, in the order they
 // are shown; after is the name of the column to their left, null for first.
 // Kept across rebuilds like hidden columns; App clears them when another file is opened.
-// def.format, when set, is how number or date results are shown: a types.js type.
+// def.format, when set, is how number or date results are shown: a types.js type. def.chips, when set (an array,
+// the Chips format's list of values, [{ name, color }]), shows each result as chips instead; def.format is null then.
 let formulaDefs = []
+/** A formula entry's format as a def keeps it: { format, chips }. */
+const formulaFormat = (format) => (format?.type === 'chips' ? { format: null, chips: format.options ?? [] } : { format: format ?? null, chips: null })
 // Field (f0, f1…) → { def, compiled, inputs, problems, type } for this build:
 // compiled is formula.js's compile(), inputs the fields it reads, problems
 // shown text → message for its error cells, type its results' kind (resultType).
@@ -251,7 +254,7 @@ const buttonEntry = ({ button: b, after }) => ({
 /** A computed column's def for its entry (a formula's, a lookup's, a rollup's or a button's), named name. */
 const defOf = (name, entry) =>
   entry.type === 'formula'
-    ? { name, formula: entry.formula, format: entry.format ?? null, after: entry.after ?? null }
+    ? { name, ...formulaFormat(entry.format), formula: entry.formula, after: entry.after ?? null }
     : entry.type === 'button'
       ? buttonDef(name, entry)
       : linkedDef(name, entry)
@@ -263,7 +266,7 @@ const defEntry = (def) =>
       ? { type: 'rollup', link: def.link, field: def.field, fn: def.fn, after: def.after, ...(def.showDecimals === null ? {} : { showDecimals: def.showDecimals }) }
       : def.kind === 'button'
         ? buttonEntry(def)
-        : { type: 'formula', formula: def.formula, format: def.format ?? null, after: def.after }
+        : { type: 'formula', formula: def.formula, format: def.chips ? { type: 'chips', options: def.chips } : def.format ?? null, after: def.after }
 const isComputed = (entry) => ['formula', 'lookup', 'rollup', 'button'].includes(entry?.type)
 /** Whether a computed column's def reads another table through a link (a lookup or a rollup). */
 const isLinked = (def) => def.kind === 'lookup' || def.kind === 'rollup'
@@ -333,7 +336,10 @@ function shownType(field) {
 }
 /** A cell's text as it shows: rounded to the column's Show decimals. */
 const shownCell = (field, text) => types.shownText(text, shownType(field))
-const isChips = (field) => typeName(field) === 'chips'
+/** A formula column with the Chips format: its results show as chips, split at their commas. */
+const isChipFormula = (field) => isFormula(field) && !formulas.get(field).def.kind && !!formulas.get(field).def.chips
+/** Columns whose cells show as chips: Chips columns, and formula columns with the Chips format (see settingsOf). */
+const isChips = (field) => typeName(field) === 'chips' || isChipFormula(field)
 const isUrl = (field) => typeName(field) === 'url'
 const isEmail = (field) => typeName(field) === 'email'
 const isLong = (field) => typeName(field) === 'longtext'
@@ -352,8 +358,15 @@ const linked = () => !!props.links?.linksOf().length
 const FIRST_STAYS = 'The first column names this table’s rows for its links, so it stays first'
 /** Columns whose cells csvmax writes and nobody edits: formula results and Auto-numbers. */
 const isFixed = (field) => isFormula(field) || isAuto(field) || (isLink(field) && !pairOf(field))
-/** A chips column's settings, { multi, open, options } with oneColor when on (or, until it opens, as saved before options). */
-const settingsOf = (field) => (isChips(field) ? kinds.get(titles.get(field)) : CHIP_DEFAULTS)
+/**
+ * A chips column's settings, { multi, open, options } with oneColor when on (or, until it opens, as saved before options).
+ * A formula's Chips format reads as a multi-select column without new values whose cells are never marked: a result
+ * that isn't one of its values is a gray chip (chipColor).
+ */
+const settingsOf = (field) =>
+  isChipFormula(field)
+    ? { type: 'chips', multi: true, open: false, options: formulas.get(field).def.chips }
+    : isChips(field) ? kinds.get(titles.get(field)) : CHIP_DEFAULTS
 
 // --- Cells ---------------------------------------------------------------
 
@@ -781,8 +794,9 @@ function shownOptions(t, field) {
   const saved = savedOptions(t, field)
   const options = s.open ? withValues(saved, cellValues(t, field, s.multi)) : saved
   const colors = new Map(options.map((o) => [chipKey(o.name), o.color]))
-  // Without new values, values that aren't options don't join them: they keep the color they always had.
-  if (!s.open) {
+  // Without new values, values that aren't options don't join them: they keep the color they always had. A
+  // formula's are gray (chipColor).
+  if (!s.open && !isChipFormula(field)) {
     const off = columnValues(t, field, s.multi).map(([v]) => v).filter((v) => !colors.has(chipKey(v)))
     for (const [v, c] of offListColors(options, off)) colors.set(chipKey(v), c)
   }
@@ -799,7 +813,10 @@ function shownOptions(t, field) {
 function chipColor(t, field, value) {
   if (settingsOf(field).oneColor) return ONE_COLOR
   const shown = shownOptions(t, field)
-  return colorOf(shown.colors.get(chipKey(value)) ?? wordColor(value) ?? nextColor(shown.options))
+  const own = shown.colors.get(chipKey(value))
+  // A formula's result that isn't one of its Chips values is the no-color chip.
+  if (isChipFormula(field)) return own ? colorOf(own) : COLORS.gray
+  return colorOf(own ?? wordColor(value) ?? nextColor(shown.options))
 }
 
 /** A value as a colored chip; with remove, a × that calls remove(value). Built as text: CSV is untrusted. */
@@ -1012,7 +1029,8 @@ function valueNode(t, field, value, lines) {
   const mark = markOf(field, value)
   if (mark) return 'check' in mark ? checkNode(mark.check) : starsNode(mark.stars, mark.max)
   if (value && isLink(field)) return linksNode(field, value, lines)
-  if (value && isChips(field)) return chipsNode(t, field, value, lines)
+  // A formula's error (#DIV/0!) shows as the error it is, not as a chip.
+  if (value && isChips(field) && !(isFormula(field) && cellProblem(field, value))) return chipsNode(t, field, value, lines)
   if (markdownLib && isMarkdown(field)) return markdownNode(value, lines)
   if (value && isUrl(field) && linkOf(value)) return linkNode(value)
   if (value && isEmail(field) && isEmailText(value)) return linkNode(value, `mailto:${value.trim()}`)
@@ -1434,8 +1452,10 @@ function formulaColumn(field) {
 /** Numbers as numbers, dates by time, text in natural order, errors and blanks last; see formula.js compare. */
 function formulaSorter(a, b, aRow, bRow, col, dir) {
   const field = col.getField()
-  // A Button column by its targets (its cells' text), blanks last.
-  if (isButton(field)) return !a !== !b ? (!a ? 1 : -1) * (dir === 'asc' ? 1 : -1) : collator.compare(a ?? '', b ?? '')
+  // A Button column by its targets (its cells' text), a formula shown as chips by its chips' text (", UI" as "UI",
+  // ", " as blank); blanks last.
+  if (isChipFormula(field)) [a, b] = [a, b].map((t) => joinParts(chipParts(String(t ?? ''), true)))
+  if (isButton(field) || isChipFormula(field)) return !a !== !b ? (!a ? 1 : -1) * (dir === 'asc' ? 1 : -1) : collator.compare(a ?? '', b ?? '')
   const value = (row) => results.get(row._getSelf().data)?.[field] ?? null
   return formulaLib ? formulaLib.compare(value(aRow), value(bRow), dir) : collator.compare(a ?? '', b ?? '')
 }
@@ -1787,6 +1807,8 @@ async function refreshFormulas() {
     const col = table.getColumn(field)
     if (!col._column.widthFixed) refit(col)
   }
+  // Taller rows were measured at the columns' old widths (chips wrapped in a narrow one).
+  if (props.lines > 1) table.rowManager.normalizeHeight(true)
   // Filters and a sort on a formula column go by the new values.
   if (props.filter.trim() || props.rules.length) applyFilter()
   const sorters = table.getSorters()
@@ -1950,8 +1972,9 @@ async function updateFormula(field, { name, entry }) {
     retitleHeader(field)
   }
   delete def.button
-  if (entry.type === 'formula') Object.assign(def, { kind: undefined, formula: entry.formula, format: entry.format })
+  if (entry.type === 'formula') Object.assign(def, { kind: undefined, formula: entry.formula, ...formulaFormat(entry.format) })
   else Object.assign(def, defOf(def.name, entry), { after: def.after })
+  chipColorCache.delete(field)
   await refreshFormulas()
   const col = table.getColumn(field)
   if (col && !col._column.widthFixed) refit(col)
@@ -2138,6 +2161,31 @@ function previewFormula(formula, format = null) {
     scanned: scanned.length,
     rows: table.rowManager.rows.length,
   }
+}
+
+/**
+ * The chips a formula gives, for the dialog's Chips format: [[value, count]] for each distinct one (case aside), in
+ * the order rows first give it, over every row up to ERROR_SCAN, each result split at its commas; errors left out.
+ * Empty when it can't be worked out (or until formula.js is loaded).
+ */
+function formulaChips(formula) {
+  if (!formulaReady.value || !table || !ready) return []
+  const { fields, names } = refFields()
+  const compiled = formulaLib.compile(formula, names)
+  if (compiled.error) return []
+  const inputs = compiled.refs.map((i) => fields[i])
+  const counts = new Map()
+  for (const r of table.rowManager.rows.slice(0, ERROR_SCAN)) {
+    const v = compiled.evaluate(inputsOf(inputs, r.data))
+    if (v instanceof Error) continue
+    for (const part of chipParts(showResult(v, null), true)) {
+      const k = chipKey(part)
+      const c = counts.get(k)
+      if (c) c[1]++
+      else counts.set(k, [part, 1])
+    }
+  }
+  return [...counts.values()]
 }
 
 /** A Button's first rows, for the dialog: [{ label, target, why }] for the first rows shown. Null until formula.js is loaded. */
@@ -5152,8 +5200,8 @@ function sortGroups(list, level) {
   if (!g) return
   const sign = g.dir === 'desc' ? -1 : 1
   const type = typeOf(g.field)
-  // A Button column by its cells' text (the button's target), as it sorts.
-  const formula = isFormula(g.field) && !isButton(g.field) && formulaLib
+  // A Button column by its cells' text (the button's target), as it sorts; a formula shown as chips as a chips column.
+  const formula = isFormula(g.field) && !isButton(g.field) && !isChipFormula(g.field) && formulaLib
   const value = (group) => results.get(firstRowOf(group)?.data)?.[g.field] ?? null
   // A chips column's groups in its options' order (a combination by its chips' places, one by one), as Airtable's
   // single and multiple selects; values that aren't options after them, A→Z.
@@ -5763,10 +5811,12 @@ function toSvg() {
       sort: sorter?.field === fields[i] ? sorter.dir : null,
       chip: isChips(fields[i])
         ? (value) =>
-            chipParts(String(value), settingsOf(fields[i]).multi).map((part) => ({
-              text: part,
-              ...look.chip.paint(chipColor(table, fields[i], part)),
-            }))
+            !String(value ?? '') || (isFormula(fields[i]) && cellProblem(fields[i], String(value)))
+              ? null
+              : chipParts(String(value), settingsOf(fields[i]).multi).map((part) => ({
+                  text: part,
+                  ...look.chip.paint(chipColor(table, fields[i], part)),
+                }))
         : null,
       // By the cell's own text: a rounded number isn't in its column's format.
       invalid: (value, r) => !!cellProblem(fields[i], String(raw[r][fields[i]] ?? '')),
@@ -6414,6 +6464,7 @@ defineExpose({
     :refer="(n) => formulaLib.ref(n)"
     :formula-ready="formulaReady"
     :preview-formula="previewFormula"
+    :formula-chips="formulaChips"
     :examples="formulaExamples"
     :preview-button="previewButton"
     :button-apps="props.links ? props.links.apps() : null"

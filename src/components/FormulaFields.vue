@@ -1,6 +1,7 @@
 <script setup>
-import { ref, computed, nextTick } from 'vue'
+import { ref, computed, nextTick, watch } from 'vue'
 import FormatFields from './FormatFields.vue'
+import ChipFields from './ChipFields.vue'
 import AiPrompt from './AiPrompt.vue'
 import { TYPES, familyOf, kindOf } from '../types.js'
 import { NO_FILL } from '../pickers.js'
@@ -22,6 +23,8 @@ const props = defineProps({
   ready: { type: Boolean, default: false },
   // (formula, format) → { error } or { type, sample, error, errors, scanned, rows }, or null; see CsvTable's previewFormula.
   preview: { type: Function, required: true },
+  // formula → [[value, count]]: the chips its results give (CsvTable formulaChips), for the Chips format.
+  chips: { type: Function, required: true },
   // () → example formulas for this file.
   examples: { type: Function, required: true },
 })
@@ -31,8 +34,10 @@ const RESULT_TYPES = { number: 'Number', date: 'Date', boolean: 'TRUE / FALSE', 
 // The formats for each kind of result, every one of its family (types.js FAMILIES) but Auto-number, whose
 // cells csvmax numbers itself; the first shows results as they are.
 const AS_IS = { value: 'text', label: 'As is' }
-const family = (name) => [AS_IS, ...TYPES.filter((t) => t.value !== 'text' && t.value !== 'autonumber' && familyOf(t.value) === name)]
-const FORMATS = { number: family('number'), date: family('date') }
+// Chips: any result, split at its commas, each chip in its value's color from the list (ChipFields).
+const CHIPS = { value: 'chips', label: 'Chips' }
+const family = (name) => [AS_IS, ...TYPES.filter((t) => t.value !== 'text' && t.value !== 'autonumber' && familyOf(t.value) === name), CHIPS]
+const FORMATS = { number: family('number'), date: family('date'), text: [AS_IS, CHIPS], boolean: [AS_IS, CHIPS] }
 // The kind of result a format is for: Number, Currency and Percent show numbers; Date, Date & time and Time dates.
 const RESULT_KIND = { number: 'number', date: 'date', time: 'date' }
 // Column names shown to click before asking for a search.
@@ -42,20 +47,30 @@ const formulaInput = ref(null)
 const formula = ref(props.formula)
 const format = ref(props.format)
 const prompting = ref(false)
+const chipPanel = ref(null)
+// The Chips format's list as saved: ChipFields starts from it, and keeps its edits while another format is picked.
+const savedChips = props.format?.type === 'chips' ? props.format.options : []
 
 // What the results are, as they come: the format only applies to its kind.
 const resultType = computed(() =>
   props.ready && formula.value.trim() ? props.preview(formula.value)?.type ?? null : null
 )
 const formats = computed(() => FORMATS[resultType.value] ?? null)
-// The format for these results; another kind's is kept until saved, in case the formula goes back.
+// The format for these results; another kind's is kept until saved, in case the formula goes back. Chips fit any.
 const shownFormat = computed({
-  get: () => (format.value && RESULT_KIND[kindOf(format.value)] === resultType.value ? format.value : null),
+  get: () => (format.value && (format.value.type === 'chips' || RESULT_KIND[kindOf(format.value)] === resultType.value) ? format.value : null),
   set: (value) => (format.value = value),
 })
 const result = computed(() =>
-  props.ready && formula.value.trim() ? props.preview(formula.value, shownFormat.value) : null
+  props.ready && formula.value.trim() ? props.preview(formula.value, shownFormat.value?.type === 'chips' ? null : shownFormat.value) : null
 )
+// The values results give, worked out again as the formula changes.
+const resultChips = computed(() => (props.ready && formula.value.trim() ? props.chips(formula.value) : []))
+const isChips = computed(() => shownFormat.value?.type === 'chips' && !!formats.value && !!result.value?.sample)
+// Mounted once Chips is first shown, then kept (hidden) so its list's edits outlive picking another format.
+const chipsShown = ref(false)
+watch(isChips, (on) => on && (chipsShown.value = true), { immediate: true })
+const problem = computed(() => (isChips.value ? chipPanel.value?.problem ?? '' : ''))
 const exampleList = computed(() => (props.ready ? props.examples() : []))
 
 /** Put text in the formula where the caret is, replacing any selection. */
@@ -74,7 +89,8 @@ function useExample(text) {
 /** { formula, format } to save: a format for another kind of result is dropped; with no rows to tell, it is kept. */
 function commit() {
   const kept = !resultType.value || !result.value?.sample?.length ? format.value : shownFormat.value
-  return { formula: formula.value.trim(), format: kept }
+  if (kept?.type !== 'chips') return { formula: formula.value.trim(), format: kept }
+  return { formula: formula.value.trim(), format: { type: 'chips', options: chipPanel.value ? chipPanel.value.commit().entry.options : savedChips } }
 }
 
 /** Enter saves, as in a cell; Shift+Enter breaks the line. */
@@ -87,7 +103,7 @@ function onFormulaKey(e) {
 
 const plural = (n, word) => `${n.toLocaleString()} ${n === 1 ? word : `${word}s`}`
 
-defineExpose({ commit })
+defineExpose({ commit, problem })
 </script>
 
 <template>
@@ -138,6 +154,20 @@ defineExpose({ commit })
       <div v-if="formats && result?.sample" class="format">
         <span class="label">Format</span>
         <FormatFields :key="resultType" v-model="shownFormat" :types="formats" />
+      </div>
+      <div v-if="chipsShown" v-show="isChips" class="chips">
+        <p class="hint">
+          Each result is one chip; one with commas, like <code>a, b</code>, is split into a chip per part. A result
+          that isn't in the list is a gray chip.
+        </p>
+        <ChipFields
+          ref="chipPanel"
+          results
+          :settings="{ multi: true, open: false }"
+          :options="() => savedChips"
+          :counts="() => resultChips"
+          :usage="() => 0"
+        />
       </div>
 
       <div v-if="ready && names.length" class="pick">
@@ -231,6 +261,7 @@ code {
 .format { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .ai { align-self: flex-start; padding: 2px 10px; border: 1px solid var(--edge); background: transparent; color: var(--ink); font-size: 12.5px; }
 .ai:hover, .ai[aria-expanded='true'] { background: var(--hover); }
+.chips { display: flex; flex-direction: column; gap: 4px; }
 .note { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
 .errors { flex-basis: 100%; font-size: 12px; }
 </style>
