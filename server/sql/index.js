@@ -20,6 +20,8 @@ const SQL_KIND = {
   date: "text 'YYYY-MM-DD'",
   datetime: "text 'YYYY-MM-DD HH:mm:ss'",
   time: "text 'HH:mm:ss'",
+  rating: 'number of stars',
+  checkbox: 'number: 1 checked, 0 unchecked (a blank cell too)',
 }
 const sqlKind = (c) => (c.format ? SQL_KIND[c.format.type] : 'text (number-like cells are numbers)')
 

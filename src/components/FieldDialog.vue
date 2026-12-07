@@ -27,6 +27,8 @@ const props = defineProps({
   renamable: { type: Boolean, default: true },
   // Names other columns have.
   taken: { type: Array, default: () => [] },
+  // Settings a value type starts with for this column's cells, by type (FormatFields starts).
+  starts: { type: Object, default: () => ({}) },
   // How many of the column's cells have text, for the Data → Formula question.
   filled: { type: Number, default: 0 },
   // How many paths in the column aren't public URLs yet, for the Store public URLs question.
@@ -180,6 +182,8 @@ const ABOUT = {
   url: 'Cells show as links that open in a new tab: web addresses (a bare example.com gets https://) and email addresses. Text that isn’t one is marked.',
   email: 'Cells are email addresses, shown as mailto: links. Text that isn’t one address is marked.',
   button: 'A button in each row, worked out like a formula and not in the file: it opens the row’s URL in a new tab, or (in a base) one of its apps for the row.',
+  checkbox: 'A box to tick. A click on it, Space or Enter toggles it; cells are written in the style below, and a blank cell is unchecked. True / false, yes / no, 1 / 0, x and ✓ are read in any style.',
+  rating: 'Stars, written as a whole number from 1 to the most below (blank for none). Click a star to set it and the same star again to clear it; keys 1–9 set the selected cells, 0 or Delete clears them.',
   autonumber: 'Whole numbers CSVmax writes: each new row gets the column’s largest number + 1 (1 when it has none). Cells can’t be edited; to change them, make the column a Number again.',
   link: 'Rows of another table of this base, by its first column, one per line. Its column there links back: a link made or removed on one side is on both.',
   lookup: 'The linked rows’ cells in a column of the other table, joined with commas. Worked out, not in the file.',
@@ -334,7 +338,7 @@ onMounted(async () => {
         :examples="examples"
         @submit="save"
       />
-      <FormatFields v-else v-model="sidebar" :types="types" layout="sidebar">
+      <FormatFields v-else v-model="sidebar" :types="types" :starts="starts" layout="sidebar">
         <div class="panel">
           <p v-if="ABOUT[kind]" class="about"><strong>{{ typeLabel(kind) }}</strong> · {{ ABOUT[kind] }}</p>
           <ChipFields v-if="kind === 'chips'" ref="chipPanel" :settings="chipStart" :options="chipOptions" :counts="counts" :usage="usage" />
@@ -472,7 +476,8 @@ onMounted(async () => {
             <p v-if="result.changed">Applying rewrites {{ plural(result.changed, 'cell') }} in this format.</p>
             <p v-else>Every filled cell is already in this format or can't be read.</p>
             <ul v-if="result.samples.length" class="samples mono">
-              <li v-for="[from, to] in result.samples" :key="from">{{ from }} <span class="arrow">→</span> {{ to }}</li>
+              <!-- A rating of 0 and an unchecked x-style box are written blank. -->
+              <li v-for="[from, to] in result.samples" :key="from">{{ from }} <span class="arrow">→</span> {{ to }}<span v-if="!to" class="arrow">blank</span></li>
             </ul>
             <p v-if="result.failed" class="bad">
               <span class="dot" />{{ plural(result.failed, 'cell') }} can't be read safely: left as {{ result.failed === 1 ? 'it is' : 'they are' }} and marked,

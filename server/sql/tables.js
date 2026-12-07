@@ -20,11 +20,14 @@ const clock = (sec) => iso(sec * 1000).slice(11, 19)
 /**
  * A cell as a query sees it. In a typed column its value, in a form AlaSQL compares and orders right:
  * amounts and percents as numbers ($1,234.50 is 1234.5, 12.5% is 12.5), dates as YYYY-MM-DD, with
- * HH:mm:ss after when they have a time, times as HH:mm:ss, durations as seconds. A blank cell, or one the
+ * HH:mm:ss after when they have a time, times as HH:mm:ss, durations as seconds, ratings as their stars, checkboxes
+ * as 1 or 0 (a blank one 0). A blank cell, or one the
  * type can't read, is NULL. Untyped columns: the text, number-like as a number and a percentage as its digits.
  */
 function value(text, type) {
   if (!type) return cellValue(text)
+  // A blank checkbox is unchecked: 0, not NULL.
+  if (type.type === 'checkbox' && !String(text ?? '').trim()) return 0
   const v = read(text, type)
   if (v === null) return null
   switch (kindOf(type)) {
@@ -159,6 +162,8 @@ async function otherTable(readFile, key, table) {
 function formulaInput(type, text) {
   const kind = kindOf(type)
   if (!kind) return text
+  // A checkbox as TRUE or FALSE, a blank one FALSE.
+  if (kind === 'checkbox') return String(text ?? '').trim() ? ({ 1: true, 0: false })[read(text, type)] ?? text : false
   const v = read(text, type)
   if (v === null) return text
   if (kind === 'time') return v / 86400

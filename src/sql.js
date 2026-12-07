@@ -42,13 +42,16 @@ const clock = (sec) => iso(sec * 1000).slice(11, 19)
  * A cell as a query sees it. In a typed column (types.js) its value, in a form
  * AlaSQL compares and orders right: amounts and percents as numbers ($1,234.50
  * is 1234.5, 12.5% is 12.5, as in formulas), dates as YYYY-MM-DD, with HH:mm:ss after when they
- * have a time, times as HH:mm:ss, durations as seconds. A blank cell, or one
+ * have a time, times as HH:mm:ss, durations as seconds, ratings as their number of stars, checkboxes as 1 or 0
+ * (a blank checkbox is 0). A blank cell, or one
  * the type can't read, is NULL, so SUM, AVG, MIN and MAX skip it and no
  * comparison matches it. Untyped columns: the text, number-like as a number
  * and a percentage as its digits (12.5% is 12.5), as formulas read them.
  */
 function value(text, type) {
   if (!type) return cellValue(text)
+  // A blank checkbox is unchecked: 0, not NULL.
+  if (type.type === 'checkbox' && !String(text ?? '').trim()) return 0
   const v = read(text, type)
   if (v === null) return null
   switch (kindOf(type)) {
@@ -87,8 +90,9 @@ export function examples(names, rows) {
     const distinct = new Set(vs).size
     return !numeric(vs) && distinct >= 2 && distinct <= Math.min(30, vs.length / 2)
   })
-  // Filter on a numeric column, preferably not a running id.
-  const numbers = names.filter((name) => numeric(values(name)))
+  // Filter on a numeric column, preferably not a running id; not one of only 1 and 0 (a Checkbox column).
+  const flags = (vs) => vs.every((v) => v === 0 || v === 1)
+  const numbers = names.filter((name) => numeric(values(name)) && !flags(values(name)))
   const rising = (vs) => vs.every((v, i) => i === 0 || v > vs[i - 1])
   const measure = numbers.find((name) => !rising(values(name).filter((v) => typeof v === 'number'))) ?? numbers[0]
 

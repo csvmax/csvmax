@@ -341,6 +341,10 @@ const isServerPath = (field) => typeName(field) === 'serverpath'
 const isAuto = (field) => typeName(field) === 'autonumber'
 const isLink = (field) => typeName(field) === 'link'
 const isButton = (field) => typeName(field) === 'button'
+const isCheck = (field) => typeName(field) === 'checkbox'
+const isRating = (field) => typeName(field) === 'rating'
+/** Checkbox and Rating columns: their cells are written by a click or a key, never in an editor. */
+const isMark = (field) => isCheck(field) || isRating(field)
 /** A link column's other side, { field, table, other }, while the table is in its base; null where it only shows. */
 const pairOf = (field) => (props.links && isLink(field) ? props.links.linksOf().find((l) => l.field === titles.get(field)) ?? null : null)
 /** Whether the table is in a link pair: its first column names its rows there, so it stays first. */
@@ -946,11 +950,67 @@ function markdownNode(value, lines = props.lines) {
   return div
 }
 
+const CHECK_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6.5"/></svg>'
+// Lucide's star.
+const STAR_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/></svg>'
+
+/** A Checkbox or Rating cell as text, for Copy as Markdown: ✓ or nothing, ★★★☆☆; text the column can't read as it is. */
+function markText(field, text) {
+  const mark = markOf(field, text)
+  if (!mark) return text
+  return 'check' in mark ? (mark.check ? '✓' : '') : '★'.repeat(mark.stars) + '☆'.repeat(mark.max - mark.stars)
+}
+
+/** A Checkbox cell's box, ticked when on. */
+function checkNode(on) {
+  const box = document.createElement('span')
+  box.className = on ? 'cell-check on' : 'cell-check'
+  box.setAttribute('role', 'img')
+  box.setAttribute('aria-label', on ? 'Checked' : 'Unchecked')
+  box.innerHTML = CHECK_SVG
+  return box
+}
+
+/** A Rating cell's stars: max of them, the first n filled, each with its number (data-star) for clicks. */
+function starsNode(n, max) {
+  const list = document.createElement('span')
+  list.className = 'cell-stars'
+  list.setAttribute('role', 'img')
+  list.setAttribute('aria-label', `${n} of ${max} stars`)
+  for (let i = 1; i <= max; i++) {
+    const star = document.createElement('span')
+    star.className = i <= n ? 'star on' : 'star'
+    star.dataset.star = i
+    star.innerHTML = STAR_SVG
+    list.append(star)
+  }
+  return list
+}
+
+/**
+ * What a Checkbox or Rating cell shows: { check } whether it is ticked, or { stars, max }; null for text the column
+ * can't read (shown as it is, and marked) and for other columns.
+ */
+function markOf(field, text) {
+  if (!isMark(field)) return null
+  const type = typeOf(field)
+  if (!type) return null
+  if (isCheck(field)) {
+    const on = types.isChecked(text, type)
+    return on === null ? null : { check: on }
+  }
+  const n = String(text ?? '').trim() ? types.read(text, type) : 0
+  return n === null ? null : { stars: n, max: type.max }
+}
+
 /**
  * A cell's value as chips, rendered Markdown or a link, the way its column shows it, for the grid and for
  * gallery cards; null for text shown as it is. lines is how many lines it has room for (Infinity on a card).
  */
 function valueNode(t, field, value, lines) {
+  const mark = markOf(field, value)
+  if (mark) return 'check' in mark ? checkNode(mark.check) : starsNode(mark.stars, mark.max)
   if (value && isLink(field)) return linksNode(field, value, lines)
   if (value && isChips(field)) return chipsNode(t, field, value, lines)
   if (markdownLib && isMarkdown(field)) return markdownNode(value, lines)
@@ -1166,7 +1226,7 @@ function typeToEdit(e) {
   if (!table || e.target.closest('input, textarea')) return
   if (table.modules.edit?.currentCell) return
   const cell = table.modules.selectRange?.getActiveCell()
-  if (!cell || !titles.has(cell.column.getField()) || isFixed(cell.column.getField())) return
+  if (!cell || !titles.has(cell.column.getField()) || isFixed(cell.column.getField()) || isMark(cell.column.getField())) return
   e.preventDefault()
   // A chips cell's editor takes the key into its filter box (chipEditor).
   typedKey = e.key
@@ -1317,6 +1377,7 @@ function column(field) {
       if (isButton(field)) return buttonNode(field, cell.getRow()._getSelf())
       const value = String(cell.getValue() ?? '')
       cell.getElement().classList.toggle('cell-invalid', !!cellProblem(field, value))
+      cell.getElement().classList.toggle('cell-centered', isCheck(field) && !!markOf(field, value))
       const text = shownCell(field, value)
       // Not the outer table: the first cells are drawn before it is assigned.
       const node = valueNode(cell.getTable(), field, text, props.lines)
@@ -1346,9 +1407,10 @@ function column(field) {
     // Auto-numbers are written by csvmax only (see Auto-number); a link column only in its base.
     editable: () => {
       if (isLink(field) && !pairOf(field)) emit('note', `${titles.get(field)} links to rows of ${kinds.get(titles.get(field)).table}: open the base to edit it`)
-      return !isFixed(field)
+      return !isFixed(field) && !isMark(field)
     },
-    cellClick: (e) => (isUrl(field) || isEmail(field) ? openLink(e) : isLink(field) && openLinkChip(e, field, false)),
+    cellClick: (e, cell) =>
+      isUrl(field) || isEmail(field) ? openLink(e) : isLink(field) ? openLinkChip(e, field, false) : isMark(field) && markClick(e, cell._getSelf()),
     cellDblClick: cancelLink,
     // Text columns: Tabulator's, guessed from the cells. See typeChanged.
     sorter: typeOf(field) ? typedSorter : undefined,
@@ -1798,12 +1860,14 @@ function recompute(some = null) {
  * plus 1 is the next day: a Number, Currency or Percent cell as its number
  * (12.5% is 12.5), a date as a Date (in local time, as formula.js makes them),
  * a time of day as a fraction of a day (18:00 is 0.75, so Day + Time works), a
- * duration as its seconds. Text, and cells a type can't read, go as text.
+ * duration as its seconds, a checkbox as TRUE or FALSE (blank too), a rating as its number of stars. Text, and cells a
+ * type can't read, go as text.
  */
 function formulaInput(field, text) {
   const type = typeOf(field)
   const kind = types.kindOf(type)
   if (!kind) return text
+  if (kind === 'checkbox') return types.isChecked(text, type) ?? text
   const v = types.read(text, type)
   if (v === null) return text
   if (kind === 'time') return v / 86400
@@ -2118,7 +2182,8 @@ function promptColumns(exclude = null) {
 function isNumberColumn(field, texts) {
   if (isFormula(field)) return formulas.get(field).type === 'number'
   const type = typeOf(field)
-  if (type) return types.kindOf(type) === 'number'
+  // A Rating shows stars, not digits.
+  if (type) return types.kindOf(type) === 'number' && !isRating(field)
   if (typeName(field) !== 'text') return false
   const filled = texts.filter((t) => t.trim())
   return filled.length > 0 && filled.every((t) => typeof cellValue(t) === 'number')
@@ -2547,6 +2612,16 @@ function conversion(field, to) {
   return { changes, bad }
 }
 
+/**
+ * For the dialog: the Checkbox and Rating settings a file column's cells suggest, so making it one keeps how it is
+ * written (TRUE / FALSE stays so) and the stars its ratings need (an 8 makes it 8 stars).
+ */
+function fieldStarts(field) {
+  if (!table || !titles.has(field) || isFormula(field)) return {}
+  const texts = table.rowManager.rows.map((r) => String(r.data[field] ?? ''))
+  return { checkbox: { type: 'checkbox', style: types.checkStyleOf(texts) }, rating: { type: 'rating', max: types.ratingMaxOf(texts) } }
+}
+
 /** For the dialog: how many cells a value type would rewrite, a few of them, and those it can't read. */
 function previewType(to) {
   const field = fieldDialog.value?.field
@@ -2843,6 +2918,10 @@ function filterValues(field) {
     return { cell: (data) => types.resultValue(results.get(data)?.[field], format), value: (text) => types.read(text, format) }
   }
   const type = typeOf(field)
+  if (isCheck(field)) {
+    const check = (text) => ({ true: 1, false: 0 })[types.isChecked(text, type)] ?? null
+    return { check: true, cell: (data) => check(data[field]), value: check }
+  }
   return type && { cell: (data) => types.read(data[field], type), value: (text) => types.read(text, type) }
 }
 
@@ -3468,6 +3547,8 @@ const multiChips = (field) => isChips(field) && settingsOf(field).multi
 function cellFilters(cell) {
   const field = cell.column.getField()
   const text = String(cell.getValue() ?? '')
+  const check = isCheck(field) ? types.isChecked(text, typeOf(field)) : null
+  if (check !== null) return [{ field, op: check ? 'checked' : 'unchecked', value: '' }]
   if (!text.trim()) return [{ field, op: 'empty', value: '' }]
   if (multiChips(field)) return chipParts(text, true).map((value) => ({ field, op: 'has', value }))
   return [{ field, op: 'is', value: text }]
@@ -3836,6 +3917,67 @@ function fill(cells, raw) {
 
 // Cells a column without new values refused keep their text, as when typing.
 const refusedNote = (n) => (n ? ` · ${n.toLocaleString()} not an option, skipped` : '')
+
+// --- Checkbox and Rating cells ----------------------------------------------
+//
+// No editor: a click on a box toggles it, a click on a star sets the rating (the same star again clears it).
+// With the grid focused, Space or Enter toggles the selected checkboxes (all on, or all off when they all are) and
+// 0–9 rate the selected Rating cells (0 clears them). Delete, paste and fill work as for any cell.
+
+/** Write cells from a click or a key, textOf(cell) → text (null to leave it): one cell as an edit, several as one step. */
+function writeMarks(cells, textOf) {
+  const writes = []
+  for (const c of cells) {
+    const field = c.column.getField()
+    if (!writable(field)) continue
+    const text = textOf(c)
+    if (text !== null && text !== String(c.getValue() ?? '')) writes.push({ row: c.row, field, text })
+  }
+  if (writes.length === 1) writes[0].row.getCell(writes[0].field).getComponent().setValue(writes[0].text)
+  else if (writes.length) recordPaste(cells[0].column, writeRows(writes))
+}
+
+/** Toggle the Checkbox cells among cells: all checked, or all unchecked when every one is checked already. */
+function toggleChecks(cells) {
+  const boxes = cells.filter((c) => isCheck(c.column.getField()))
+  const on = boxes.every((c) => types.isChecked(c.getValue(), typeOf(c.column.getField())) === true)
+  writeMarks(boxes, (c) => types.formatValue(on ? 0 : 1, typeOf(c.column.getField())))
+}
+
+/** Rate the Rating cells among cells n stars (0: none); with again, a cell that has n already is cleared. */
+function rate(cells, n, again = false) {
+  const stars = cells.filter((c) => isRating(c.column.getField()))
+  const over = stars.filter((c) => n > typeOf(c.column.getField()).max)
+  if (over.length) emit('note', `${titles.get(over[0].column.getField())} goes up to ${typeOf(over[0].column.getField()).max} stars`)
+  writeMarks(stars, (c) => {
+    const type = typeOf(c.column.getField())
+    if (n > type.max) return null
+    return !n || (again && types.read(c.getValue(), type) === n) ? '' : String(n)
+  })
+}
+
+/** A click in a Checkbox or Rating cell: on its box, or on a star. Not with a modifier key, which extends the selection. */
+function markClick(e, cell) {
+  if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || !table || !ready) return
+  if (isCheck(cell.column.getField()) && e.target.closest('.cell-check')) toggleChecks([cell])
+  const star = e.target.closest('.star')
+  if (star && isRating(cell.column.getField())) rate([cell], Number(star.dataset.star), true)
+}
+
+/** Space, Enter and digits on Checkbox and Rating cells, before Tabulator takes Enter to edit and typeToEdit the rest. */
+function markKeys(e) {
+  if (!table || !ready || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || table.modules.edit?.currentCell) return
+  if (!e.target.closest?.('.tabulator-tableholder') || e.target.closest('input, textarea, select, [contenteditable="true"]')) return
+  const active = table.modules.selectRange?.getActiveCell()
+  if (!active) return
+  const field = active.column.getField()
+  const cells = selectedCells()?.flat() ?? []
+  if (isCheck(field) && (e.key === ' ' || e.key === 'Enter') && !e.shiftKey) toggleChecks(cells)
+  else if (isRating(field) && /^[0-9]$/.test(e.key)) rate(cells, Number(e.key))
+  else return
+  e.preventDefault()
+  e.stopPropagation()
+}
 
 // Undone in reverse: the cells' text, then the rows it added, then its columns (kept for a redo).
 HistoryModule.undoers.paste = async function ({ data }) {
@@ -4826,8 +4968,11 @@ function touch() {
   galleryTimer = setTimeout(() => emit('rows'))
 }
 
-/** How a field is edited: 'formula', 'lookup', 'rollup' and 'autonumber' (never), 'typed', or its type: 'chips', 'link', 'markdown', 'url', 'email', 'longtext', 'serverpath' or 'text'. */
-const kindOf = (field) => (isAuto(field) ? 'autonumber' : typeOf(field) ? 'typed' : typeName(field))
+/**
+ * How a field is edited: 'formula', 'lookup', 'rollup' and 'autonumber' (never), 'checkbox' and 'rating' (a click),
+ * 'typed', or its type: 'chips', 'link', 'markdown', 'url', 'email', 'longtext', 'serverpath' or 'text'.
+ */
+const kindOf = (field) => (isAuto(field) ? 'autonumber' : isMark(field) ? typeName(field) : typeOf(field) ? 'typed' : typeName(field))
 
 const galleryApi = {
   /**
@@ -4858,8 +5003,17 @@ const galleryApi = {
   /** Whether a row is still in the table (an undo can take an added one away). */
   has: (row) => !!table && table.rowManager.rows.includes(row),
   text: (row, field) => String(row.data[field] ?? ''),
-  /** Whether a field has something to show for a row: text, or a Button (grayed out ones too). */
-  shows: (row, field) => isButton(field) || String(row.data[field] ?? '') !== '',
+  /** Whether a field has something to show for a row: text, a Button (grayed out ones too), or a box or stars (empty ones too). */
+  shows: (row, field) => isButton(field) || isMark(field) || String(row.data[field] ?? '') !== '',
+  /**
+   * A Checkbox or Rating field changed from the popup, as a click or a key in the grid does it: stars null toggles the
+   * box; else the rating it gets, the same one again (again) clearing it, 0 none.
+   */
+  mark(row, field, stars, again = true) {
+    if (!table || !ready || !table.rowManager.rows.includes(row)) return
+    const cell = row.getCell(field)
+    if (cell) stars === null ? toggleChecks([cell]) : rate([cell], stars, again)
+  },
   /** The number a row shows in the row-number column. */
   position: (row) => row.position,
   /** Scroll a row into view in the table and give the table the keys back (the card popup closed on it). */
@@ -4964,12 +5118,20 @@ const groupedBy = (field) => grouping.some((g) => g.field === field)
 /** Whether a change to a column's cells can move rows: it is sorted or grouped by. */
 const ordersBy = (field) => groupedBy(field) || (!!table && table.getSorters().some((s) => s.field === field))
 
-/** The group a row's cell puts it in: its text trimmed, a multi-select chips cell's chips as they show, '' for empty. */
+/**
+ * The group a row's cell puts it in: its text trimmed, a multi-select chips cell's chips as they show, '' for empty;
+ * a Checkbox or Rating cell as the column writes its value (a blank checkbox in the unchecked group).
+ */
 function groupKey(field, data) {
   const text = String(data[field] ?? '')
-  if (!text.trim()) return ''
+  if (!text.trim()) return isCheck(field) ? types.formatValue(0, typeOf(field)) : ''
   if (multiChips(field)) return joinParts(chipParts(text, true))
   if (isLink(field)) return joinLinks(linkValues(text))
+  // Checkboxes and ratings by what they read as, written the column's way: TRUE and true in one group.
+  if (isMark(field)) {
+    const v = types.read(text, typeOf(field))
+    if (v !== null) return types.formatValue(v, typeOf(field))
+  }
   return text.trim()
 }
 
@@ -5008,7 +5170,9 @@ function sortGroups(list, level) {
     : place ? byPlace(a, b)
     : type ? types.compare(a.key, b.key, type)
     : collator.compare(a.key, b.key)
-  list.sort((a, b) => (a.key === '') - (b.key === '') || sign * compare(a, b))
+  // A Checkbox column's unchecked group can be blank: it sorts as unchecked, not last.
+  const last = (x) => x.key === '' && !isCheck(g.field)
+  list.sort((a, b) => last(a) - last(b) || sign * compare(a, b))
   for (const x of list) if (x.groupList.length) sortGroups(x.groupList, level + 1)
 }
 
@@ -5026,7 +5190,12 @@ const groupHeader = (level) => (value, count, data, component) => {
   name.textContent = title ?? ''
   const shown = document.createElement('span')
   shown.className = 'group-value'
-  if (value === '' || field === undefined) {
+  const check = field !== undefined && isCheck(field) ? types.isChecked(value, typeOf(field)) : null
+  if (check !== null) {
+    // A box and what it means: the box alone says little in a header.
+    shown.classList.add('group-check')
+    shown.append(checkNode(check), check ? 'Checked' : 'Unchecked')
+  } else if (value === '' || field === undefined) {
     shown.classList.add('group-empty')
     shown.textContent = '(Empty)'
   } else {
@@ -5487,6 +5656,16 @@ function chipLook() {
   return look
 }
 
+/** A checked box's fill and tick color as the theme draws them (table.css .cell-check.on), read off a probe. */
+function checkPaint() {
+  const probe = checkNode(true)
+  host.value.querySelector('.tabulator-tableholder').append(probe)
+  const s = getComputedStyle(probe)
+  const paint = { check: s.backgroundColor, checkInk: s.color }
+  probe.remove()
+  return paint
+}
+
 /**
  * The grid as an SVG picture, as it is shown: filtered rows in sorted order,
  * columns in their order and at their widths, at the current zoom and theme.
@@ -5525,6 +5704,8 @@ function toSvg() {
       red: color('red'),
       invalid: color('invalid'),
       link: color('link'),
+      star: color('star'),
+      ...checkPaint(),
     },
     header: {
       font: fontOf(title),
@@ -5590,6 +5771,7 @@ function toSvg() {
       // By the cell's own text: a rounded number isn't in its column's format.
       invalid: (value, r) => !!cellProblem(fields[i], String(raw[r][fields[i]] ?? '')),
       link: isUrl(fields[i]) ? (value) => !!linkOf(value) : isEmail(fields[i]) ? (value) => isEmailText(value) : null,
+      mark: isMark(fields[i]) ? (value) => markOf(fields[i], value) : null,
       summary: summaryOf(fields[i]),
     })),
     rows: look.cell ? rows : [],
@@ -5933,6 +6115,7 @@ onMounted(() => {
   document.addEventListener('keydown', closeMenuKey, true)
   document.addEventListener('keydown', reselect, true)
   host.value.addEventListener('keydown', editKeys, true)
+  host.value.addEventListener('keydown', markKeys, true)
   host.value.addEventListener('keydown', clipKeys)
   host.value.addEventListener('keydown', clearKeys)
   host.value.addEventListener('keydown', typeToEdit)
@@ -6153,7 +6336,9 @@ defineExpose({
     const fields = table.getColumns().filter((c) => titles.has(c.getField()) && c.isVisible()).map((c) => c.getField())
     if (!fields.length) return null
     const links = fields.map((f) => isUrl(f) || isEmail(f))
-    const rows = viewRows().map(({ data: d }) => fields.map((f, i) => (isButton(f) ? buttonMarkdown(f, d) : links[i] ? markdownLink(d[f] ?? '') : shownCell(f, d[f] ?? ''))))
+    const rows = viewRows().map(({ data: d }) =>
+      fields.map((f, i) => (isButton(f) ? buttonMarkdown(f, d) : links[i] ? markdownLink(d[f] ?? '') : isMark(f) ? markText(f, d[f] ?? '') : shownCell(f, d[f] ?? '')))
+    )
     const right = fields.map((f, i) => isNumberColumn(f, rows.map((r) => r[i])))
     return { text: markdownTable(fields.map((f) => titles.get(f)), rows, right), rows: rows.length }
   },
@@ -6165,6 +6350,8 @@ defineExpose({
   columnValues: (field, chips = false) => (table && ready ? columnValues(table, field, chips && multiChips(field)).map(([value]) => value) : []),
   /** Whether a column is a multi-select Chips column, whose filters can test for one chip. */
   multiChips: (field) => multiChips(field),
+  /** Whether a column is a Checkbox column, whose filters test checked and unchecked. */
+  isCheck: (field) => isCheck(field),
   /**
    * Forget field types (formula columns too), hidden, sized, frozen and summarized columns and the sort,
    * for a newly opened file, or take on the view it came with. Takes effect on the next build.
@@ -6213,6 +6400,7 @@ defineExpose({
     :is-new="!fieldDialog.field"
     :renamable="!fieldDialog.field || isFormula(fieldDialog.field) || !!doc?.header"
     :taken="[...titles].filter(([f]) => f !== fieldDialog.field).map(([, t]) => t)"
+    :starts="fieldStarts(fieldDialog.field)"
     :filled="fieldDialog.field && !isFormula(fieldDialog.field) ? table.rowManager.rows.filter((r) => String(r.data[fieldDialog.field] ?? '') !== '').length : 0"
     :private-paths="fieldDialog.field && !isFormula(fieldDialog.field) ? privatePaths(fieldDialog.field).length : 0"
     :link-info="linkInfo()"

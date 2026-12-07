@@ -7,14 +7,18 @@
  */
 
 import { chipParts } from './chips.js'
+import { looseCheck } from './types.js'
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
 /**
  * The conditions a rule can test, in menu order. `unary` ones take no value; `chips` ones are for
- * multi-select Chips columns and match one whole chip of the cell's list, ignoring case.
+ * multi-select Chips columns and match one whole chip of the cell's list, ignoring case; `check` ones for Checkbox
+ * columns (a blank cell is unchecked).
  */
 export const OPS = [
+  { value: 'checked', label: 'is checked', unary: true, check: true },
+  { value: 'unchecked', label: 'is not checked', unary: true, check: true },
   { value: 'has', label: 'has', chips: true },
   { value: 'has-not', label: "doesn't have", chips: true },
   { value: 'contains', label: 'contains' },
@@ -47,7 +51,8 @@ function compare(a, b) {
 
 /**
  * by, when given, is how a typed column reads for greater than and the like:
- * { cell: data → value, value: text → value }, null for what can't be read.
+ * { cell: data → value, value: text → value }, null for what can't be read; check: true for a Checkbox column,
+ * whose cells read as 1 or 0.
  */
 function tester({ field, op, value }, by) {
   const q = value.toLowerCase()
@@ -64,7 +69,11 @@ function tester({ field, op, value }, by) {
     return v.trim() !== '' && ok(compare(v, value))
   }
   const has = (d) => chipParts(cell(d), true).some((p) => p.toLowerCase() === q.trim())
+  // A Checkbox column's cells as 1, 0 or null (text it can't read); another column's yes and no as people write them.
+  const check = (d) => (by?.check ? by.cell(d) : cell(d).trim() ? looseCheck(cell(d)) : 0)
   switch (op) {
+    case 'checked': return (d) => check(d) === 1
+    case 'unchecked': return (d) => check(d) === 0
     case 'has': return has
     case 'has-not': return (d) => !has(d)
     case 'not-contains': return (d) => !text(d).includes(q)

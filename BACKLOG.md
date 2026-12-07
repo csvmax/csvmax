@@ -30,6 +30,28 @@ Remove an item when it is fixed; add new ones as they come up.
 
 ## Field types
 
+- **Checkbox and Rating**:
+  - No icon or color choice for Rating (Diamant has none either): stars only,
+    in the theme's `--star` yellow. No "new rows start checked" default for
+    Checkbox (Diamant's `defaultChecked`): a new row's box is unchecked.
+  - A formula column can't have a Checkbox or Rating format: a formula giving
+    TRUE / FALSE shows TRUE / FALSE as text, not a box.
+  - Review suggestions offers Checkbox for columns written in one style's
+    spelling (yes / no, x, TRUE / FALSE…), not for 1 / 0 (suggested as
+    Number) and never Rating; SQL over a plain CSV server file never detects
+    either (they stay text there).
+  - A click on a star clears the rating only when it is the cell's own
+    rating; a Rating column's cells take whole numbers only (no half stars).
+  - Space toggles the selected checkboxes only while the active cell is in a
+    Checkbox column, and digits rate only while it is in a Rating column; a
+    mixed selection changes only the cells of that kind.
+  - Keys and clicks in a Gallery card itself don't edit (only its popup
+    does). Group headers and the row popup show the stars at the text's
+    size; Copy as SVG draws them at the grid's.
+  - Copy as Markdown writes `✓` / nothing and `★★★☆☆`, not the file's text;
+    Download and ⌘C copy the file's text.
+  - The server's SQL copy (`server/sql/types.js`) has the readers ported by
+    hand, not Review suggestions' Checkbox detection.
 - **Formula columns saved with a Percent format before percents became their
   digits** now show their results as digits: a formula giving 0.5 shows 0.5%,
   not 50% as before. Edit the formula to `* 100`. Typed cells are unaffected

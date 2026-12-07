@@ -308,8 +308,29 @@ const fixed = (c) => c.kind === 'formula' || c.kind === 'autonumber' || c.fixed
 // A link field's values are one per line: its picker takes them all.
 const domEditor = (c) => c.kind === 'link' || ((c.kind === 'typed' || c.kind === 'chips') && !props.api.text(props.row, c.field).includes('\n'))
 
+/**
+ * A Checkbox or Rating field: a click on its box toggles it, a click on a star rates (the same star again clears it);
+ * with the field focused, Space or Enter toggles and 0–9 rate. Written at once, no editor.
+ */
+function markKey(c, e) {
+  if (fixed(c) || e.metaKey || e.ctrlKey || e.altKey) return
+  if (c.kind === 'checkbox' && (e.key === ' ' || e.key === 'Enter')) props.api.mark(props.row, c.field, null)
+  else if (c.kind === 'rating' && /^[0-9]$/.test(e.key)) props.api.mark(props.row, c.field, Number(e.key), false)
+  else return
+  e.preventDefault()
+  e.stopPropagation()
+}
+
 async function startEdit(c, e) {
   if (fixed(c) || editing.value === c.field) return
+  if (c.kind === 'checkbox' || c.kind === 'rating') {
+    if (e?.type === 'keydown') return markKey(c, e)
+    const star = e?.target.closest?.('.star')
+    if (c.kind === 'rating' && star) props.api.mark(props.row, c.field, Number(star.dataset.star))
+    // The box, or anywhere on the line: the box is small, and the field holds nothing else.
+    else if (c.kind === 'checkbox') props.api.mark(props.row, c.field, null)
+    return
+  }
   // A link opens itself, and a <details> section's summary opens the section (click or Enter).
   if (e?.target.closest?.('a[href], summary')) return
   if (e?.type === 'keydown') e.preventDefault()
@@ -631,9 +652,11 @@ const setSlot = (field) => (el) => (el ? slots.set(field, el) : slots.delete(fie
                   v-else
                   class="value"
                   :tabindex="fixed(c) ? -1 : 0"
-                  :title="c.kind === 'button' ? 'Button column: worked out, not edited' : c.kind === 'formula' ? 'Formula column: worked out, not edited' : c.kind === 'autonumber' ? 'Auto-number: given when the row is added, not edited' : 'Click to edit'"
+                  :class="{ mark: c.kind === 'checkbox' || c.kind === 'rating' }"
+                  :title="c.kind === 'button' ? 'Button column: worked out, not edited' : c.kind === 'formula' ? 'Formula column: worked out, not edited' : c.kind === 'autonumber' ? 'Auto-number: given when the row is added, not edited' : c.kind === 'checkbox' ? 'Click, Space or Enter to toggle' : c.kind === 'rating' ? 'Click a star, or press 1–9; 0 clears' : 'Click to edit'"
                   @click="startEdit(c, $event)"
                   @keydown.enter="startEdit(c, $event)"
+                  @keydown="(c.kind === 'checkbox' || c.kind === 'rating') && $event.key !== 'Enter' && markKey(c, $event)"
                 >
                   <component :is="ComarkReader" v-if="c.kind === 'markdown' && c.text && ComarkReader" :source="c.text" class="field-md">
                     <div v-node="c.node" />
@@ -915,6 +938,7 @@ dd { margin: 0; font-size: 14px; }
 }
 .value:hover { border-color: var(--line); }
 .value:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.value.mark { cursor: default; }
 .readonly .value { cursor: default; }
 .readonly .value:hover { border-color: transparent; }
 .empty { color: var(--muted); }

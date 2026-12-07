@@ -20,6 +20,10 @@
 // writes the result in the column's format. Within a family a value means the
 // same in every format: switching a column from Percent to Number to Currency
 // keeps 12.5 as 12.5, and from Date to Date & time keeps the moment.
+// Two more stand on their own (family 'mark'): Rating (rating), whole numbers from 1 to its max written as digits,
+// read as numbers like a Number's (a blank cell has no rating; 0 is written blank); and Checkbox (checkbox), 1 for
+// checked and 0 for unchecked, written as its style's pair (CHECK_STYLES: true / false, yes / no, x / blank…), with
+// a blank cell unchecked and the usual spellings of yes and no read in any style.
 //
 //   read(text, field)      the value text stands for: in the column's format, or
 //                          another format whose meaning is clear; null if neither
@@ -48,6 +52,8 @@ export const TYPES = [
   { value: 'datetime', label: 'Date & time' },
   { value: 'time', label: 'Time' },
   { value: 'duration', label: 'Duration' },
+  { value: 'checkbox', label: 'Checkbox' },
+  { value: 'rating', label: 'Rating' },
   { value: 'formula', label: 'Formula' },
   { value: 'button', label: 'Button' },
   { value: 'link', label: 'Link' },
@@ -77,6 +83,7 @@ export const FAMILIES = [
   { value: 'number', label: 'Number', heading: true, types: ['number', 'currency', 'percent', 'autonumber'] },
   { value: 'date', label: 'Date & time', heading: true, types: ['date', 'datetime', 'time'] },
   { value: 'duration', label: 'Duration', heading: false, types: ['duration'] },
+  { value: 'mark', label: 'Checkbox and rating', heading: false, types: ['checkbox', 'rating'] },
   { value: 'formula', label: 'Computed', heading: true, types: ['formula', 'button'] },
   { value: 'link', label: 'Links', heading: true, types: LINK_TYPES },
 ]
@@ -118,6 +125,22 @@ export const DECIMALS = [null, 0, 1, 2, 3, 4, 5, 6]
 export const showChoices = (decimals) => DECIMALS.filter((d) => d !== null && (decimals === null || decimals === undefined || d < decimals))
 const ROUNDED = ['number', 'currency', 'percent']
 
+// How a Checkbox column writes its cells: checked (on) and unchecked (off; '' writes a blank cell).
+export const CHECK_STYLES = [
+  { value: 'true', on: 'true', off: 'false' },
+  { value: 'TRUE', on: 'TRUE', off: 'FALSE' },
+  { value: 'yes', on: 'yes', off: 'no' },
+  { value: 'Yes', on: 'Yes', off: 'No' },
+  { value: '1', on: '1', off: '0' },
+  { value: 'x', on: 'x', off: '' },
+  { value: '✓', on: '✓', off: '' },
+  // As Airtable's CSV exports write them.
+  { value: 'checked', on: 'checked', off: '' },
+]
+export const checkStyle = (field) => CHECK_STYLES.find((s) => s.value === field.style) ?? CHECK_STYLES[0]
+// A Rating column's most stars.
+export const RATING_MAX = 10
+
 const DEFAULTS = {
   number: { decimals: null, thousands: ',', decimal: '.' },
   currency: { symbol: '$', position: 'before', decimals: 2, thousands: ',', decimal: '.' },
@@ -127,6 +150,8 @@ const DEFAULTS = {
   datetime: { pattern: 'YYYY-MM-DD', clock: '24', seconds: false },
   time: { clock: '24', seconds: false },
   duration: { seconds: false },
+  checkbox: { style: 'true' },
+  rating: { max: 5 },
 }
 
 const VALID = {
@@ -139,6 +164,8 @@ const VALID = {
   pattern: (v) => DATE_PATTERNS.includes(v),
   clock: (v) => v === '12' || v === '24',
   seconds: (v) => typeof v === 'boolean',
+  style: (v) => CHECK_STYLES.some((s) => s.value === v),
+  max: (v) => Number.isInteger(v) && v >= 1 && v <= RATING_MAX,
 }
 
 /** A column type with its settings checked and the missing ones filled in; null for Text or anything unknown. */
@@ -290,8 +317,8 @@ export function defaultEntry(type) {
   return DEFAULTS[type] ? defaultsOf(type) : columnType({ type })
 }
 
-const KIND = { number: 'number', currency: 'number', percent: 'number', autonumber: 'number', date: 'date', datetime: 'date', time: 'time', duration: 'duration' }
-/** What a type's values are: 'number' (Number, Currency, Percent), 'date' (Date, Date & time), 'time' or 'duration'. */
+const KIND = { number: 'number', currency: 'number', percent: 'number', autonumber: 'number', rating: 'number', date: 'date', datetime: 'date', time: 'time', duration: 'duration', checkbox: 'checkbox' }
+/** What a type's values are: 'number' (Number, Currency, Percent, Rating), 'date' (Date, Date & time), 'time', 'duration' or 'checkbox' (1 or 0). */
 export const kindOf = (field) => (field ? KIND[field.type] : null)
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -617,6 +644,69 @@ function looseDuration(s) {
   })
 }
 
+// --- Checkboxes and ratings ----------------------------------------------
+
+// Checked and unchecked as people and programs write them, in any case: a Checkbox column reads these in every style.
+const CHECKED = new Set(['true', 't', 'yes', 'y', '1', 'x', '✓', '✔', '✔️', '☑', '☑️', '✅', 'checked', 'on', '[x]'])
+const UNCHECKED = new Set(['false', 'f', 'no', 'n', '0', 'unchecked', 'off', '☐', '✗', '✘', '❌', '[ ]', '[]'])
+
+/** 1 for a way of writing checked, 0 for unchecked, null for anything else (blank too). */
+export function looseCheck(s) {
+  const t = String(s ?? '').trim().toLowerCase()
+  return CHECKED.has(t) ? 1 : UNCHECKED.has(t) ? 0 : null
+}
+
+// The style's own pair; a blank cell is unchecked only to tell writeExactly that a blank off is exact.
+function strictCheck(s, f) {
+  const { on, off } = checkStyle(f)
+  return s === on ? 1 : s === off ? 0 : null
+}
+
+/**
+ * Whether a Checkbox cell is checked: true, false (a blank cell too), or null for text that says neither. Other
+ * columns read the same spellings (a filter rule left on a column that stopped being a Checkbox).
+ */
+export function isChecked(text, field = null) {
+  const s = String(text ?? '')
+  if (!s.trim()) return false
+  const v = field?.type === 'checkbox' ? read(s, field) : looseCheck(s)
+  return v === null ? null : v === 1
+}
+
+/** The style most of a column's cells are written in exactly (blank ones aside), to keep it when it becomes a Checkbox. */
+export function checkStyleOf(texts) {
+  const counts = new Map()
+  for (const t of texts) {
+    if (!String(t ?? '').trim()) continue
+    for (const s of CHECK_STYLES) if (t === s.on || (s.off && t === s.off)) counts.set(s.value, (counts.get(s.value) ?? 0) + 1)
+  }
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? DEFAULTS.checkbox.style
+}
+
+// A rating as stars: ★ (or ⭐, *) filled and ☆ empty, as text copied from a rating widget writes them.
+const STARS = /^[★⭐☆✩*\s]+$/u
+
+/** A rating written some other way: 4.0, 4/5 (out of the column's max), ★★★★☆, "4 stars"; 0 for none. */
+function looseRating(s, f) {
+  const t = s.trim()
+  let n = null
+  let m = t.match(/^(\d+)(?:\.0+)?(?:\s*stars?)?$/i)
+  if (m) n = +m[1]
+  else if ((m = t.match(/^(\d+)\s*\/\s*(\d+)$/))) n = +m[2] === f.max ? +m[1] : null
+  else if (STARS.test(t)) n = [...t].filter((c) => c === '★' || c === '⭐' || c === '*').length
+  return n !== null && n <= f.max ? n : null
+}
+
+/** The largest rating the cells of a column hold, at least the default (5), at most RATING_MAX: a Rating's max for them. */
+export function ratingMaxOf(texts) {
+  let max = DEFAULTS.rating.max
+  for (const t of texts) {
+    const n = looseRating(String(t ?? ''), { max: RATING_MAX })
+    if (n !== null && n > max) max = n
+  }
+  return max
+}
+
 // --- By type -------------------------------------------------------------
 
 const FORMATS = {
@@ -630,6 +720,13 @@ const FORMATS = {
   datetime: { format: formatDateTime, strict: strictDateTime, loose: looseDateTime },
   time: { format: formatTime, strict: strictTime, loose: looseTime },
   duration: { format: formatDuration, strict: strictDuration, loose: looseDuration },
+  checkbox: { format: (v, f) => (v ? checkStyle(f).on : checkStyle(f).off), strict: strictCheck, loose: looseCheck },
+  // An average of ratings has decimals: written as digits too.
+  rating: {
+    format: (n) => formatNumber(n, PLAIN),
+    strict: (s, f) => (/^(?:[1-9]|10)$/.test(s) && +s <= f.max ? +s : null),
+    loose: looseRating,
+  },
 }
 
 function strictDigitsSigned(s, f) {
@@ -674,19 +771,25 @@ export function patternOf(field) {
     case 'time': return time(field)
     case 'duration': return field.seconds ? 'h:mm:ss' : 'h:mm'
     case 'autonumber': return 'a whole number'
+    case 'rating': return `${field.max} stars`
+    case 'checkbox': return `${checkStyle(field).on} or ${checkStyle(field).off || 'blank'}`
     default: return `like ${example(field)}`
   }
 }
 
 // 5 March 2024, 14:30:15; 1 h 30 min 15 s. The day is over 12, so day and month can't be mixed up.
-const SAMPLES = { number: 1234.5, currency: 1234.5, percent: 12.5, autonumber: 42, date: Date.UTC(2024, 2, 25), datetime: Date.UTC(2024, 2, 25, 14, 30, 15), time: 52215, duration: 5415 }
+const SAMPLES = { number: 1234.5, currency: 1234.5, percent: 12.5, autonumber: 42, date: Date.UTC(2024, 2, 25), datetime: Date.UTC(2024, 2, 25, 14, 30, 15), time: 52215, duration: 5415, checkbox: 1, rating: 4 }
 
 /** A value in the column's format, to show what it looks like. */
 export const example = (field) => formatValue(SAMPLES[field.type], field)
 
 /** What a cell in the column should look like: "Expected date DD.MM.YYYY". */
-export const expected = (field) =>
-  field.type === 'autonumber' ? 'Expected a whole number' : `Expected ${typeLabel(field.type).toLowerCase()} ${patternOf(field)}`
+export function expected(field) {
+  if (field.type === 'autonumber') return 'Expected a whole number'
+  if (field.type === 'rating') return `Expected a rating from 1 to ${field.max}`
+  if (field.type === 'checkbox') return `Expected ${patternOf(field)}`
+  return `Expected ${typeLabel(field.type).toLowerCase()} ${patternOf(field)}`
+}
 
 /** '' when text is empty or in the column's format, else what was expected. */
 export function problem(text, field) {
@@ -708,8 +811,9 @@ function lossMessage(v, field) {
   }
 }
 
-/** v in the column's format, or null when that would round or drop part of it. */
+/** v in the column's format, or null when that would round or drop part of it. A rating of 0 is none: blank. */
 function writeExactly(v, field) {
+  if (field.type === 'rating' && v === 0) return ''
   const out = formatValue(v, field)
   return same(strict(out, field), v) ? out : null
 }
@@ -750,8 +854,10 @@ export function convert(text, to, from = null) {
 /** Two cells' text in sort order for a column: by value, with text that can't be read after, in natural order. dir as Tabulator sorts: unreadable cells stay last either way. */
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 export function compare(a, b, field, dir = 'asc') {
-  const x = read(a, field)
-  const y = read(b, field)
+  // A blank checkbox is unchecked, not empty.
+  const value = (t) => (field.type === 'checkbox' && !String(t ?? '').trim() ? 0 : read(t, field))
+  const x = value(a)
+  const y = value(b)
   if (x !== null && y !== null) return x - y
   if (x === null && y === null) {
     // Blanks after text that can't be read.
@@ -860,6 +966,9 @@ function formatsOf(s) {
   if (/^\d{1,2}:\d{2}(:\d{2})?( [AP]M)?$/.test(t))
     for (const clock of ['24', '12']) for (const seconds of [false, true]) fits({ type: 'time', clock, seconds })
   if (/^-?\d+:\d{2}(:\d{2})?$/.test(t)) for (const seconds of [false, true]) fits({ type: 'duration', seconds })
+  // Yes and no in a checkbox style's spelling; not 1 and 0, which are numbers first.
+  if (t.length <= 7)
+    for (const s of CHECK_STYLES) if (s.value !== '1' && (t === s.on || (s.off && t === s.off))) out.push(fieldType({ type: 'checkbox', style: s.value }))
   return out
 }
 

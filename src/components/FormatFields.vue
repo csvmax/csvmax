@@ -2,7 +2,7 @@
 import { ref, computed } from 'vue'
 import ComboBox from './ComboBox.vue'
 import { Icon } from '../icons.js'
-import { CURRENCIES, DATE_PATTERNS, DECIMALS, FAMILIES, PATTERN_LABELS, THOUSANDS, POSITIONS, currencySettings, defaultsOf, example, familyOf, fieldType, formatValue, showChoices, shownText } from '../types.js'
+import { CHECK_STYLES, CURRENCIES, DATE_PATTERNS, RATING_MAX, DECIMALS, FAMILIES, PATTERN_LABELS, THOUSANDS, POSITIONS, currencySettings, defaultsOf, example, familyOf, fieldType, formatValue, showChoices, shownText } from '../types.js'
 
 // The type and format settings of a column, with an example of the format.
 // Shared by the Field settings dialog (every type in a sidebar, by family, with
@@ -16,11 +16,14 @@ const props = defineProps({
   types: { type: Array, required: true },
   // 'row' or 'sidebar'.
   layout: { type: String, default: 'row' },
+  // Settings to start a type with instead of its defaults, by type: what the column's cells suggest (a Checkbox's
+  // style, a Rating's max).
+  starts: { type: Object, default: () => ({}) },
 })
 const emit = defineEmits(['update:modelValue'])
 
 // Settings per type, so switching type and back keeps what was set.
-const drafts = ref(Object.fromEntries(props.types.map((t) => [t.value, defaultsOf(t.value)])))
+const drafts = ref(Object.fromEntries(props.types.map((t) => [t.value, fieldType(props.starts[t.value]) ?? defaultsOf(t.value)])))
 if (fieldType(props.modelValue)) drafts.value[props.modelValue.type] = fieldType(props.modelValue)
 const type = computed(() => props.modelValue?.type ?? props.types[0].value)
 // The format settings shown: a value type's, else none.
@@ -31,7 +34,11 @@ const groups = computed(() =>
 )
 // What a type without a format looks like in the sidebar.
 const SAMPLES = { text: 'abc', longtext: 'a¶b', markdown: '**abc**', url: 'example.com', email: 'a@b.com', chips: 'a, b', serverpath: 'a/b.md', formula: 'Price * Qty' }
-const exampleOf = (value) => (drafts.value[value] ? example(drafts.value[value]) : SAMPLES[value] ?? '')
+// Checkbox and Rating show what their cells look like rather than how they are written.
+const LOOKS = { checkbox: '☑', rating: '★★★' }
+const exampleOf = (value) => LOOKS[value] ?? (drafts.value[value] ? example(drafts.value[value]) : SAMPLES[value] ?? '')
+const styleLabel = (s) => `${s.on} / ${s.off || 'blank'}`
+const RATING_MAXES = Array.from({ length: RATING_MAX }, (_, i) => i + 1)
 
 function pick(value) {
   if (drafts.value[value]) emit('update:modelValue', fieldType(drafts.value[value]))
@@ -176,6 +183,26 @@ const showable = computed(() => ['number', 'currency', 'percent'].includes(field
         </div>
       </template>
 
+      <template v-if="has('style')">
+        <label for="ff-style">Written as</label>
+        <div class="inline">
+          <select id="ff-style" :value="field.style" @change="set('style', $event.target.value)">
+            <option v-for="s in CHECK_STYLES" :key="s.value" :value="s.value">{{ styleLabel(s) }}</option>
+          </select>
+          <span class="hint">Checked / unchecked. A blank cell is unchecked too.</span>
+        </div>
+      </template>
+
+      <template v-if="has('max')">
+        <label for="ff-max">Stars</label>
+        <div class="inline">
+          <select id="ff-max" :value="String(field.max)" @change="set('max', Number($event.target.value))">
+            <option v-for="n in RATING_MAXES" :key="n" :value="String(n)">{{ n }}</option>
+          </select>
+          <span class="stars" aria-hidden="true"><span v-for="n in field.max" :key="n" :class="{ on: n <= Math.min(4, field.max) }">★</span></span>
+        </div>
+      </template>
+
       <template v-if="field.type === 'duration'">
         <label for="ff-duration">Format</label>
         <select id="ff-duration" :value="String(field.seconds)" @change="set('seconds', $event.target.value === 'true')">
@@ -260,6 +287,8 @@ select, input {
 :deep(input.symbol) { width: 100%; font-family: 'JetBrains Mono', ui-monospace, monospace; }
 select:focus, input:focus { outline: 1px solid var(--blue); outline-offset: -1px; }
 .hint { color: var(--muted); font-size: 12px; }
+.stars { color: var(--line); font-size: 15px; letter-spacing: 1px; }
+.stars .on { color: var(--star); }
 .toggle { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
 .check { flex: none; width: 12px; height: 12px; border: 1px solid var(--edge); }
 .check.on { background: var(--blue); border-color: var(--blue); }

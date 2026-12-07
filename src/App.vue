@@ -2184,6 +2184,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
               :columns="columns"
               :values="(field, chips) => table.columnValues(field, chips)"
               :chips="(field) => table.multiChips(field)"
+              :checks="(field) => table.isCheck(field)"
             />
           </div>
         </Teleport>

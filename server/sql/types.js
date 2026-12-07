@@ -5,7 +5,7 @@
 // A column's type is { type, ...settings }; fieldType() checks one and fills in what is missing. Values are
 // numbers: Number, Currency and Percent their digits ("$1,234.50" is 1234.5, "12.5%" is 12.5); Date and
 // Date & time milliseconds since 1970 of the wall-clock time read as UTC; Time seconds since midnight;
-// Duration seconds.
+// Duration seconds; Rating its number of stars; Checkbox 1 or 0 (written in its style, yes and no read in any).
 
 const DATE_PATTERNS = [
   'YYYY-MM-DD',
@@ -26,6 +26,9 @@ const DECIMAL_MARKS = ['.', ',']
 const POSITIONS = ['before', 'before-space', 'after', 'after-space']
 // null is as many decimals as the value has.
 const DECIMALS = [null, 0, 1, 2, 3, 4, 5, 6]
+// How a Checkbox column writes checked and unchecked (csvmax types.js CHECK_STYLES).
+const CHECK_STYLES = { true: ['true', 'false'], TRUE: ['TRUE', 'FALSE'], yes: ['yes', 'no'], Yes: ['Yes', 'No'], 1: ['1', '0'], x: ['x', ''], '✓': ['✓', ''], checked: ['checked', ''] }
+const RATING_MAX = 10
 
 const DEFAULTS = {
   number: { decimals: null, thousands: ',', decimal: '.' },
@@ -35,6 +38,8 @@ const DEFAULTS = {
   datetime: { pattern: 'YYYY-MM-DD', clock: '24', seconds: false },
   time: { clock: '24', seconds: false },
   duration: { seconds: false },
+  checkbox: { style: 'true' },
+  rating: { max: 5 },
 }
 
 const VALID = {
@@ -47,6 +52,8 @@ const VALID = {
   pattern: (v) => DATE_PATTERNS.includes(v),
   clock: (v) => v === '12' || v === '24',
   seconds: (v) => typeof v === 'boolean',
+  style: (v) => typeof v === 'string' && Object.hasOwn(CHECK_STYLES, v),
+  max: (v) => Number.isInteger(v) && v >= 1 && v <= RATING_MAX,
 }
 
 /** A column type with its settings checked and the missing ones filled in; null for Text or anything unknown. */
@@ -86,8 +93,8 @@ export function columnType(x) {
   }
 }
 
-const KIND = { number: 'number', currency: 'number', percent: 'number', date: 'date', datetime: 'date', time: 'time', duration: 'duration' }
-/** What a type's values are: 'number' (Number, Currency, Percent), 'date' (Date, Date & time), 'time' or 'duration'. */
+const KIND = { number: 'number', currency: 'number', percent: 'number', rating: 'number', date: 'date', datetime: 'date', time: 'time', duration: 'duration', checkbox: 'checkbox' }
+/** What a type's values are: 'number' (Number, Currency, Percent, Rating), 'date' (Date, Date & time), 'time', 'duration' or 'checkbox'. */
 export const kindOf = (field) => (field ? (KIND[field.type] ?? null) : null)
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -444,7 +451,31 @@ function strictDigitsSigned(s, f) {
   return v === null ? null : neg ? -v : v
 }
 
+// Checked and unchecked as people and programs write them, in any case (csvmax types.js looseCheck).
+const CHECKED = new Set(['true', 't', 'yes', 'y', '1', 'x', '✓', '✔', '✔️', '☑', '☑️', '✅', 'checked', 'on', '[x]'])
+const UNCHECKED = new Set(['false', 'f', 'no', 'n', '0', 'unchecked', 'off', '☐', '✗', '✘', '❌', '[ ]', '[]'])
+const looseCheck = (s) => {
+  const t = s.trim().toLowerCase()
+  return CHECKED.has(t) ? 1 : UNCHECKED.has(t) ? 0 : null
+}
+// A rating written some other way: 4.0, 4/5 (out of the column's max), ★★★★☆, "4 stars" (csvmax types.js looseRating).
+function looseRating(s, f) {
+  const t = s.trim()
+  let n = null
+  let m = t.match(/^(\d+)(?:\.0+)?(?:\s*stars?)?$/i)
+  if (m) n = +m[1]
+  else if ((m = t.match(/^(\d+)\s*\/\s*(\d+)$/))) n = +m[2] === f.max ? +m[1] : null
+  else if (/^[★⭐☆✩*\s]+$/u.test(t)) n = [...t].filter((c) => c === '★' || c === '⭐' || c === '*').length
+  return n !== null && n <= f.max ? n : null
+}
+
 const FORMATS = {
+  checkbox: {
+    format: (v, f) => CHECK_STYLES[f.style][v ? 0 : 1],
+    strict: (s, f) => (s === CHECK_STYLES[f.style][0] ? 1 : s === CHECK_STYLES[f.style][1] ? 0 : null),
+    loose: looseCheck,
+  },
+  rating: { format: (n) => String(n), strict: (s, f) => (/^(?:[1-9]|10)$/.test(s) && +s <= f.max ? +s : null), loose: looseRating },
   number: { format: formatNumber, strict: strictDigitsSigned, loose: (s, f) => signed(s, (t) => looseDigits(t, f)) },
   currency: { format: formatCurrency, strict: strictCurrency, loose: looseCurrency },
   percent: { format: formatPercent, strict: strictPercent, loose: loosePercent },

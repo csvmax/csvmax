@@ -393,11 +393,11 @@ const plural = (n, word) => `${n.toLocaleString()} ${n === 1 ? word : `${word}s`
     <p v-if="tables" class="note">
       Query the base's tables by their names, in brackets: <code>SELECT * FROM [TV Shows]</code>. Each is its whole file,
       unsaved edits and formula columns too, in file order: filters and sorting don't apply. Typed columns are values:
-      amounts and percents are numbers, dates <code>YYYY-MM-DD</code>, durations seconds. Read-only.
+      amounts and percents are numbers, dates <code>YYYY-MM-DD</code>, durations seconds, ratings stars, checkboxes 1 or 0. Read-only.
     </p>
     <p v-else class="note">
       Query the whole file as <code>data</code>, formula columns too, in file order: filters and sorting don't apply.
-      Typed columns are values: amounts and percents are numbers, dates <code>YYYY-MM-DD</code>, durations seconds. Read-only.
+      Typed columns are values: amounts and percents are numbers, dates <code>YYYY-MM-DD</code>, durations seconds, ratings stars, checkboxes 1 or 0. Read-only.
       <template v-if="connection">
         Other CSV and CSVY files on your server join by their path in brackets: <code>JOIN [sales/2026.csv] s</code>.
       </template>

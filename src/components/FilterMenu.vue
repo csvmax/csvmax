@@ -11,6 +11,8 @@ const props = defineProps({
   values: { type: Function, default: () => [] },
   // field → whether it is a multi-select Chips column, which gets the has / doesn't have conditions.
   chips: { type: Function, default: () => false },
+  // field → whether it is a Checkbox column, which gets is checked / is not checked (first, and picked for a new rule).
+  checks: { type: Function, default: () => false },
 })
 // [{ id, field, op, value, join }]; see filter.js. A join of 'all' shows as an "All of the above, and…" divider.
 const rules = defineModel('rules', { type: Array, required: true })
@@ -35,9 +37,11 @@ const mixed = computed(() => mixesJoins(rules.value))
 const canDivide = computed(() => needsAll(rules.value))
 
 // The conditions for a rule: has / doesn't have only on multi-select Chips columns (or when already picked).
-const opsFor = (r) => OPS.filter((o) => !o.chips || o.value === r.op || props.chips(r.field))
+const opsFor = (r) => OPS.filter((o) => (!o.chips || o.value === r.op || props.chips(r.field)) && (!o.check || o.value === r.op || props.checks(r.field)))
 // Moved to a column without chips, has and doesn't have become contains and does not contain.
 const CHIPLESS = { has: 'contains', 'has-not': 'not-contains' }
+// Moved to a column that isn't a Checkbox, is checked and is not checked become is not empty and is empty.
+const CHECKLESS = { checked: 'not-empty', unchecked: 'empty' }
 
 // The column values of the value box whose list is open; the list narrows them to what is typed.
 const pool = ref([])
@@ -48,8 +52,13 @@ function set(i, patch) {
 }
 
 function setField(i, field) {
-  const op = CHIPLESS[rules.value[i].op]
-  set(i, op && !props.chips(field) ? { field, op } : { field })
+  const r = rules.value[i]
+  const op = CHIPLESS[r.op]
+  if (op && !props.chips(field)) return set(i, { field, op })
+  if (CHECKLESS[r.op] && !props.checks(field)) return set(i, { field, op: CHECKLESS[r.op] })
+  // A Checkbox column starts on is checked, unless the rule already tests something.
+  if (props.checks(field) && !opOf(r.op).check && !opOf(r.op).unary && r.value === '') return set(i, { field, op: 'checked' })
+  set(i, { field })
 }
 
 /** A new empty rule at the end: with the last one's join, or after a divider with all. */
@@ -57,7 +66,8 @@ async function add(all = false) {
   const last = rules.value.at(-1)
   const first = props.columns.find((c) => c.visible) ?? props.columns[0]
   const join = all ? 'all' : last?.join === 'or' ? 'or' : 'and'
-  rules.value = [...rules.value, { id: nextId++, field: last?.field ?? first?.field, op: 'contains', value: '', join }]
+  const field = last?.field ?? first?.field
+  rules.value = [...rules.value, { id: nextId++, field, op: field !== undefined && props.checks(field) ? 'checked' : 'contains', value: '', join }]
   await nextTick()
   root.value?.querySelector('.rule:last-child select')?.focus()
 }

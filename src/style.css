@@ -22,6 +22,8 @@
   /* Links in cells: URL columns, Markdown. */
   --link: #1f49a6;
   --yellow: #f2c318;
+  /* A Rating column's stars (deeper than --yellow, which washes out on white and on --sel). */
+  --star: #e3a008;
 
   --scroll-thumb: #b6b3ab;
   --scroll-thumb-hover: #8a877f;
@@ -55,6 +57,7 @@
   --sel: #4a3d08;
   --invalid: #3b201d;
   --link: #8fb0ef;
+  --star: #f2c318;
   --scroll-thumb: #4d4d4d;
   --scroll-thumb-hover: #6b6b6b;
   /* The front window's frame a mid gray, the rest dim: lighter than --edge so it stands out, well short of --ink so it doesn't glare. */

@@ -316,6 +316,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   - Number: **Number**, **Currency**, **Percent**, **Auto-number**.
   - Date & time: **Date**, **Date & time**, **Time**.
   - **Duration**.
+  - **Checkbox** and **Rating**.
   - Computed: **Formula**, **Button**.
   - Links (a base's CSVY tables only): **Link**, **Lookup**, **Rollup** (see
     [Links between tables](#links-between-tables)).
@@ -401,6 +402,42 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   row's (an edit in the Text tab), is shaded red, and new rows go on from the
   largest whole number. Filters, sorting, summaries, formulas and SQL see the
   cells as numbers; it is saved as `type: autonumber`.
+- **Checkbox** columns show a box per cell. A click on the box, or Space or
+  Enter on the selected cells, toggles it (several selected boxes: all checked,
+  or all unchecked when they all are); a click elsewhere in the cell only
+  selects it. Cells are written in the column's style, set in Field settings
+  under **Written as**: `true` / `false` (the default), `TRUE` / `FALSE`,
+  `yes` / `no`, `Yes` / `No`, `1` / `0`, or `x`, `✓` or `checked` with a
+  blank cell for unchecked. A blank cell is always unchecked. Any style reads
+  the usual spellings in any case (true / false, t / f, yes / no, y / n,
+  1 / 0, x, ✓, ✔, ☑, ✅, checked / unchecked, on / off, `[x]` / `[ ]`) and a
+  typed, pasted or app-written one is saved in the column's style; anything
+  else (`maybe`) is left as it is and shaded red. Making a column a Checkbox
+  picks the style most of its cells are already written in, so a file of
+  `TRUE` / `FALSE` keeps that. Filters have **is checked** and **is not
+  checked**, sorting puts unchecked before checked, Group by shows a box and
+  "Checked" / "Unchecked" (blank cells in the unchecked group), and the
+  summary row offers **Count checked** and **Count unchecked**. Formulas see
+  TRUE or FALSE (a blank one FALSE), SQL and apps 1 or 0 (a blank one 0).
+  Saved as `type: checkbox` with `style`.
+- **Rating** columns show stars, 1 to the column's **Stars** (5 by default,
+  up to 10). The file holds the number (`4`), a blank cell for no rating. A
+  click on a star sets the rating, a click on the current one clears it;
+  hovering lights the stars up to the pointer. With cells selected, 1–9 rate
+  them and 0, Delete or Backspace clear them. Typing, paste and conversion
+  read `4`, `4.0`, `4/5` (out of the column's stars), `★★★★☆` and `4 stars`;
+  `0` becomes blank; `4.5`, or more stars than the column has, is left as it
+  is and shaded red. Making a column a Rating picks enough stars for its
+  largest whole rating (an 8 gives 8). Filters compare it as a number, it
+  sorts by its number with unrated cells last, groups show its stars, and
+  the summary row has Sum, Average, Min, Max and Range. Formulas, SQL and
+  apps see the number (blank: nothing / NULL / `null`). Saved as `type:
+  rating` with `max`.
+  Both edit without an editor, also in the row popup and on a card's popup
+  (click, or the keys with the field focused); Gallery cards show the box or
+  the stars. Paste, fill, ⌘Z / ⌘Y and Clear cells work as for any column.
+  Copy as SVG draws boxes and stars as the grid does; Copy as Markdown writes
+  `✓` (or nothing) and `★★★☆☆`.
 - **Chips** show a column's values as colored tags. Each Chips column has an
   ordered list of **options**, each a name and a color, kept with the column's
   settings; cells hold the names as plain text. An option keeps its color
@@ -771,7 +808,9 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   1234.5, `12.5%` 12.5), dates are `YYYY-MM-DD` text (with ` HH:mm:ss` for
   date & time) and times `HH:mm:ss`, so they compare and order correctly
   against literals like `'2024-01-01'`, and MIN and MAX give the earliest and
-  latest; durations are seconds. Cells a type can't read are NULL. Queries see
+  latest; durations are seconds, ratings their number of stars, checkboxes
+  1 or 0 (a blank checkbox 0, so `SUM([Done])` counts the checked rows).
+  Cells a type can't read are NULL. Queries see
   every row in file order, whatever the filters and sorting. While connected
   to your server, a query can also use the server's other CSV and CSVY files:
   their path from the server root in brackets right after FROM or JOIN,

@@ -184,8 +184,9 @@ an Open URL button opens, or the parameter an Open app button gives.
 tables only), in the base's order. `type` is the column's CSVmax type:
 `text`, `longtext`, `markdown`, `url`, `email`, `chips`, `serverpath`,
 `number`, `currency`, `percent`, `autonumber`, `date`, `datetime`, `time`,
-`duration`, `formula`, `button`, `link`, `lookup` or `rollup`. `settings` is the type's
-settings as the CSVY file has them (a date's `pattern`, a currency's `symbol`,
+`duration`, `checkbox`, `rating`, `formula`, `button`, `link`, `lookup` or `rollup`. `settings` is the type's
+settings as the CSVY file has them (a date's `pattern`, a currency's `symbol`, a
+Checkbox's `style`, how it writes checked / unchecked, `'true'` for `true` / `false`; a Rating's `max` stars,
 a Chips column's `multi` and `options` with their colors…), or `null` for
 plain Text. `hidden`: the column is hidden in the table's view.
 
@@ -206,8 +207,10 @@ Resolves to `{ table, view, columns, rows }`.
 - **`values: true`** (the default): typed cells are values, as CSVmax's SQL
   reports read them: Number, Currency and Percent are numbers (`$1,234.50` is
   `1234.5`, `12.5%` is `12.5`), dates are text `'YYYY-MM-DD'` (date & time
-  `'YYYY-MM-DD HH:mm:ss'`), times `'HH:mm:ss'`, durations a number of seconds;
-  a blank or unreadable typed cell is `null`. Text columns (and Long text,
+  `'YYYY-MM-DD HH:mm:ss'`), times `'HH:mm:ss'`, durations a number of seconds,
+  ratings their number of stars (`null` when unrated), checkboxes `1` (checked)
+  or `0` (unchecked, a blank cell too), so `if (row.Done)` reads as it says;
+  otherwise a blank or unreadable typed cell is `null`. Text columns (and Long text,
   Markdown, URL, Email, Chips, Server path, Link) are their text, number-like
   text as a number; a multi-select Chips cell is its values joined by commas
   (`'a, b'`).
@@ -277,12 +280,16 @@ await csvmax.deleteRow(added)                        // true
   `true`/`false` as text, `null` or `''` for a blank cell, a list
   (`['a', 'b']`) for a multi-select Chips or a Link column. Typed columns take
   the values `rows()` gives (`1234.5` for Currency, `'2026-12-05'` for a
-  date, a number of seconds for a Duration) or text in the column's format,
-  and write it in the column's format. Chips values match an option ignoring
+  date, a number of seconds for a Duration, a whole number of stars for a
+  Rating, `0` or `null` clearing it; `true` / `false` or `1` / `0` for a
+  Checkbox, which also reads `'yes'`, `'no'`, `'x'`, `'✓'`…) or text in the
+  column's format, and write it in the column's format (a Checkbox in its own
+  style: `x` and blank, `TRUE` and `FALSE`…). Chips values match an option ignoring
   case; a Link value naming no row of the other table adds that row, as typing
   it in the cell would (one ⌘Z takes both out). A value that doesn't fit its column is **refused**,
   and the whole call with it: text in a Number column, a date that doesn't
-  exist, a Chips value that isn't one of its options when the column doesn't
+  exist, `4.5` or `6` stars in a 5-star Rating, `'maybe'` in a Checkbox, a
+  Chips value that isn't one of its options when the column doesn't
   allow new values, a URL that isn't a link, a column that doesn't exist, or a
   column CSVmax fills in itself (Formula, Lookup, Rollup, Auto-number, Button).
   The error names the column and says why (`Hours is a Number column: “lots”

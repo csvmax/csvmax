@@ -161,10 +161,39 @@ function baseline(font, height) {
   return (height - ascent - descent) / 2 + ascent
 }
 
+// Lucide's star, in a 24-unit box; a Checkbox's tick in a 16-unit one (CsvTable's STAR_SVG and CHECK_SVG).
+const STAR = 'M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z'
+const TICK = 'M3.5 8.5l3 3 6-6.5'
+
 /**
- * columns: [{ title, width, sort: 'asc' | 'desc' | null, chip, invalid, link, summary }],
+ * A Checkbox cell's box or a Rating cell's stars, as the grid draws them (table.css .cell-check, .cell-stars), from
+ * left at the top of the line (top, lineHeight tall), size the cell's font size scaled as the grid's 15 px are at 13.
+ */
+function markShapes(mark, { left, center, top, lineHeight, size, colors: c }) {
+  const box = size * (15 / 13)
+  const y = top + (lineHeight - box) / 2
+  if ('check' in mark) {
+    const x = center - box / 2
+    const s = box / 16
+    const frame = `<rect x="${px(x + 0.75)}" y="${px(y + 0.75)}" width="${px(box - 1.5)}" height="${px(box - 1.5)}" rx="${px((3 * box) / 15)}" stroke-width="1.5"`
+    if (!mark.check) return `${frame} fill="${c.surface}" stroke="${c.muted}"/>`
+    return `${frame} fill="${c.check}" stroke="${c.check}"/><path transform="translate(${px(x)} ${px(y)}) scale(${px(s)})" d="${TICK}" fill="none" stroke="${c.checkInk}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`
+  }
+  const out = []
+  const s = box / 24
+  for (let i = 0; i < mark.max; i++) {
+    const x = left + i * (box + size / 13)
+    out.push(`<path transform="translate(${px(x)} ${px(y)}) scale(${px(s)})" d="${STAR}" fill="${i < mark.stars ? c.star : c.line}"/>`)
+  }
+  return out.join('')
+}
+
+/**
+ * columns: [{ title, width, sort: 'asc' | 'desc' | null, chip, invalid, link, mark, summary }],
  *   chip being null, or for a chips column value → [{ text, fill, ink }], one per
- *   chip; invalid being (value, row index) → whether the cell is shaded as invalid; link null,
+ *   chip; invalid being (value, row index) → whether the cell is shaded as invalid; mark null, or for a
+ *   Checkbox or Rating column value → { check } or { stars, max }, drawn as the grid draws them (null for text it
+ *   can't read, drawn as text); link null,
  *   or for a URL column value → whether its text is a link, drawn in the link color; summary
  *   null, or { label, text } for the summary row under the rows.
  * rows: string[][], in the order shown; they are numbered from 1.
@@ -192,7 +221,7 @@ export function tableToSvg({ columns, rows, numberWidth, look }) {
   const wrapCell = cell && wrapper(cell.font)
   const texts = rows.map((row) =>
     columns.map((col, j) => {
-      if (col.chip && String(row[j] ?? '')) return null
+      if ((col.chip && String(row[j] ?? '')) || col.mark?.(row[j])) return null
       if (cell.lines === 1) return [fitCell(shown(row[j]), room(col))]
       const lines = wrapCell(row[j], room(col), cell.lines)
       const more = lines.length > cell.lines
@@ -272,6 +301,13 @@ export function tableToSvg({ columns, rows, numberWidth, look }) {
       out.push(`<g clip-path="url(#csv-col-${j})">`)
       rows.forEach((row, i) => {
         const textY = px(rowTops[i] + rowY)
+        const mark = col.mark?.(row[j])
+        if (mark) {
+          const left = xs[j] + cell.padLeft
+          const shape = { left, center: left + room(col) / 2, top: rowTops[i] + cell.padTop, lineHeight: cell.lineHeight, size: cell.font.size, colors: c }
+          out.push(markShapes(mark, shape))
+          return
+        }
         // Chips are one-line boxes in a row from the cell's padding; the one that
         // reaches the cell's edge has its text cut to fit.
         if (col.chip && String(row[j] ?? '')) {

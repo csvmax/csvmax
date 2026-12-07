@@ -16,6 +16,9 @@ export const SUMMARIES = [
   { value: 'empty', label: 'Count empty', short: 'Empty' },
   { value: 'filled', label: 'Count filled', short: 'Filled' },
   { value: 'unique', label: 'Unique', short: 'Unique' },
+  // A Checkbox column's (a blank cell is unchecked; text it can't read is neither).
+  { value: 'checked', label: 'Count checked', short: 'Checked', kinds: ['checkbox'] },
+  { value: 'unchecked', label: 'Count unchecked', short: 'Unchecked', kinds: ['checkbox'] },
   { value: 'sum', label: 'Sum', short: 'Sum', kinds: AMOUNTS },
   { value: 'average', label: 'Average', short: 'Average', kinds: AMOUNTS },
   { value: 'min', label: 'Min', short: 'Min', kinds: VALUE_KINDS },
@@ -53,6 +56,10 @@ export function summarize(fn, texts, valueAt, format) {
       return count(texts.filter((t) => t.trim()).length)
     case 'unique':
       return count(new Set(texts.filter((t) => t.trim())).size)
+    case 'checked':
+      return count(texts.filter((t, i) => valueAt(i) === 1).length)
+    case 'unchecked':
+      return count(texts.filter((t, i) => !t.trim() || valueAt(i) === 0).length)
   }
   const f = format ?? PLAIN
   let n = 0

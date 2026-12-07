@@ -40,7 +40,7 @@ const sampleText = (c) => (c.samples?.length ? `; e.g. ${c.samples.map((s) => JS
 const braced = (name) => `{${name.replace(/[\\}]/g, '\\$&')}}`
 
 /** How a typed column's values reach a formula. */
-const IN_FORMULA = { number: 'a number', date: 'a date', time: 'a fraction of a day', duration: 'seconds' }
+const IN_FORMULA = { number: 'a number', date: 'a date', time: 'a fraction of a day', duration: 'seconds', checkbox: 'TRUE or FALSE' }
 
 export function formulaPrompt(columns, samples = true) {
   const list = columns.map((c) => {
@@ -56,6 +56,7 @@ How formulas work:
 - = and <> compare (== and != work too). Conditions: IF(cond, then, else), AND(), OR(), NOT().
 - A blank cell is 0 in arithmetic and "" in text.
 - Text, Long text, Markdown, URL, Email and Chips cells are their text as written; a multi-select Chips cell is its values joined by commas ("a, b").
+- Checkbox cells are TRUE or FALSE (a blank one is FALSE): IF({Done}, "✓", ""). Rating cells are their number of stars (blank when unrated).
 - Number, Currency and Percent cells are numbers, and so is number-like text in a Text column (10% there too). A percent is its digits: 10% is 10, not 0.1, so divide by 100 for a rate: {Price} * {Tax rate} / 100.
 - Dates are dates: {Day} + 1 is the next day, {Day} - 7 a week before, {End} - {Start} the number of days between them. YEAR, MONTH, DAY, WEEKDAY and DATEDIF work on them. A time of day is a fraction of a day (18:00 is 0.75); a duration is a number of seconds.
 - Other formula columns can be used too, but not one that uses this formula (no cycles).
@@ -76,6 +77,7 @@ const IN_SQL = {
   datetime: "text 'YYYY-MM-DD HH:mm:ss'",
   time: "text 'HH:mm:ss'",
   duration: 'a number of seconds',
+  checkbox: '1 or 0',
 }
 const sqlKind = (type) => (type ? (type.type === 'datetime' ? IN_SQL.datetime : IN_SQL[kindOf(type)]) : null)
 
@@ -89,7 +91,7 @@ const FILE_COUNT = 200
 const RULES = `- Write column names in square brackets: [Unit price]. Names are case-sensitive.
 - Only SELECT runs (WITH, UNION, subqueries, GROUP BY, ORDER BY, LIMIT are fine); no INSERT, UPDATE, DELETE, CREATE or SELECT … INTO.
 - Use SQL and AlaSQL's built-in functions only: no JavaScript (\`\`…\`\`), JSON values (@{…}, @[…]), variables or parameters (@x, ?), the -> operator, NEW, or FROM sources other than the tables above (no CSV(), JSON(), FILE() or other URLs); such queries are refused.
-- Typed columns are values: Number, Currency and Percent are numbers, a percent as its digits (12.5% is 12.5, not 0.125). Dates are text 'YYYY-MM-DD' (with ' HH:mm:ss' for date & time), times 'HH:mm:ss', so they compare and sort right against literals like '2024-01-01', and MIN and MAX give the earliest and latest. Durations are numbers of seconds. In typed columns, blank cells and cells the type can't read are NULL.
+- Typed columns are values: Number, Currency and Percent are numbers, a percent as its digits (12.5% is 12.5, not 0.125). Dates are text 'YYYY-MM-DD' (with ' HH:mm:ss' for date & time), times 'HH:mm:ss', so they compare and sort right against literals like '2024-01-01', and MIN and MAX give the earliest and latest. Durations are numbers of seconds. Ratings are numbers of stars (1 to the column's most). Checkboxes are 1 or 0, a blank checkbox 0: WHERE [Done] = 1, SUM([Done]) counts the checked rows. In other typed columns blank cells are NULL, and in every typed column cells the type can't read are NULL.
 - Text columns (and Long text, Markdown, URL, Email and Chips, which are text too): number-like text is a number (and 12.5% is 12.5); a leading zero (007) stays text; a blank cell is ''. A multi-select Chips cell is its values joined by commas ('a, b').
 - Formula columns are columns like the rest, as their cells show them (with a format, typed like the columns above); error cells are ''.
 - Strings go in 'single quotes'. Dates are text, not date values: use string functions (SUBSTRING([Day], 1, 7) for the month) rather than date arithmetic.`
