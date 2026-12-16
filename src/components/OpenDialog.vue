@@ -64,6 +64,8 @@ function onCancel(e) {
 
 onMounted(() => {
   dialog.value.showModal()
+  // The dialog itself takes the focus, not New file (which would show its focus ring at once); Tab reaches the buttons.
+  dialog.value.focus()
   refresh()
 })
 </script>
@@ -73,6 +75,7 @@ onMounted(() => {
     ref="dialog"
     class="open-dialog"
     aria-labelledby="open-title"
+    tabindex="-1"
     @cancel="onCancel"
     @close="onClose"
     @pointerdown.self="locked || dialog.close()"
@@ -149,6 +152,9 @@ onMounted(() => {
   background: var(--surface);
   color: var(--ink);
 }
+.open-dialog:focus { outline: none; }
+/* Keyboard focus: a square ring like the buttons, not the browser's rounded one. */
+.tools button:focus-visible, .foot button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .open-dialog::backdrop { background: color-mix(in srgb, var(--bg) 60%, transparent); }
 /* The dialog's height less its border: the body takes what the head and foot leave, and scrolls. */
 .inner { display: flex; flex-direction: column; max-height: calc(100vh - 36px); max-height: calc(100dvh - 36px); }
