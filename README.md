@@ -1,10 +1,6 @@
 <p align="center">
-  <a href="https://csvmax.com">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
-      <img src="docs/images/logo.svg" alt="CSVmax" width="260">
-    </picture>
-  </a>
+  <a href="https://csvmax.com/#gh-light-mode-only"><img src="docs/images/logo.svg" alt="CSVmax" width="260"></a>
+  <a href="https://csvmax.com/#gh-dark-mode-only"><img src="docs/images/logo-dark.svg" alt="CSVmax" width="260"></a>
 </p>
 
 <p align="center">
@@ -23,12 +19,8 @@
   <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/csvmax/csvmax"><img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare"></a>
 </p>
 
-<a href="https://csvmax.com/app/?open=eyJmaWxlIjoicmVhZGluZy1sb2cvUmVhZGluZyBsb2cuYmFzZS55YW1sIiwidmlldyI6InRhYmxlIn0">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://github.com/user-attachments/assets/8371292b-3f97-41f4-8067-63fba44d17d4">
-    <img src="https://github.com/user-attachments/assets/42c06fd0-e1f3-453f-b1c4-e8ece13725bd" alt="The Reading log base in CSVmax: a Books table with linked authors, chips, dates and formula columns">
-  </picture>
-</a>
+<a href="https://csvmax.com/app/?open=eyJmaWxlIjoicmVhZGluZy1sb2cvUmVhZGluZyBsb2cuYmFzZS55YW1sIiwidmlldyI6InRhYmxlIn0#gh-light-mode-only"><img src="https://github.com/user-attachments/assets/42c06fd0-e1f3-453f-b1c4-e8ece13725bd" alt="The Reading log base in CSVmax: a Books table with linked authors, chips, dates and formula columns"></a>
+<a href="https://csvmax.com/app/?open=eyJmaWxlIjoicmVhZGluZy1sb2cvUmVhZGluZyBsb2cuYmFzZS55YW1sIiwidmlldyI6InRhYmxlIn0#gh-dark-mode-only"><img src="https://github.com/user-attachments/assets/8371292b-3f97-41f4-8067-63fba44d17d4" alt="The Reading log base in CSVmax: a Books table with linked authors, chips, dates and formula columns"></a>
 
 CSVmax opens a CSV file as a table and saves your edits back as plain text.
 There is no import step and no database: each table is one file that you can
@@ -53,16 +45,12 @@ on a folder with `npx csvmax`, or host your own copy on Cloudflare.
 <table>
   <tr>
     <td width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/gallery-dark.webp">
-        <img src="docs/images/gallery-light.webp" alt="The Books table as a gallery of book covers">
-      </picture>
+      <a href="docs/images/gallery-light.webp#gh-light-mode-only"><img src="docs/images/gallery-light.webp" alt="The Books table as a gallery of book covers"></a>
+      <a href="docs/images/gallery-dark.webp#gh-dark-mode-only"><img src="docs/images/gallery-dark.webp" alt="The Books table as a gallery of book covers"></a>
     </td>
     <td width="50%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/sql-dark.webp">
-        <img src="docs/images/sql-light.webp" alt="A saved SQL report that joins the Books and Authors tables">
-      </picture>
+      <a href="docs/images/sql-light.webp#gh-light-mode-only"><img src="docs/images/sql-light.webp" alt="A saved SQL report that joins the Books and Authors tables"></a>
+      <a href="docs/images/sql-dark.webp#gh-dark-mode-only"><img src="docs/images/sql-dark.webp" alt="A saved SQL report that joins the Books and Authors tables"></a>
     </td>
   </tr>
   <tr>
