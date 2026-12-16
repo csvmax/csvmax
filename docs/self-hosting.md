@@ -33,7 +33,7 @@ icon), and the server's address is in the connection box at bottom right.
   1280 px, or a width or height of your own, aspect ratio locked), name it
   (a path such as `pics/a.png` puts it in a folder) and **Make public**.
   **Optimize** re-encodes it with Squoosh's codecs (MozJPEG, WebP, OxiPNG
-  with libimagequant's palette for PNG, Lanczos resizing) in a Web Worker:
+  with an image-q palette for PNG, Lanczos resizing) in a Web Worker:
   its orientation is applied and EXIF, GPS and other metadata dropped.
   **Upload original** sends the file as it is. An image uploaded public (or
   into a public folder) shows the **Uploaded** view: its public link,
@@ -42,7 +42,7 @@ icon), and the server's address is in the connection box at bottom right.
   image dropped or pasted on the list opens this window; several files, a
   folder, or an SVG are uploaded as before (Optimize images applies only to
   those). A screenshot pasted is named `pasted-<time>.png`. The codecs
-  (about 1.3 MB of WebAssembly, 0.5 MB compressed, for the build the browser
+  (about 0.9 MB of WebAssembly and JavaScript, 0.3 MB compressed, for the build the browser
   supports) load only when the window first opens. Not offered to a read-only key, or on a Highland space with
   its binary module off.
 - **Notepad**: a text file's row (Markdown, JSON, YAML, CSV and CSVY, TXT,

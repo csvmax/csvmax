@@ -251,13 +251,20 @@ Remove an item when it is fixed; add new ones as they come up.
   version instead). Images open in the file view, not Highland's image dialog.
 - Add image (Highland's image window): tried in headless Chromium only, not
   Safari or Firefox (it needs module workers and OffscreenCanvas in a worker:
-  Safari 16.4+). It loads and warms every codec when it opens (about 0.5 MB
+  Safari 16.4+). It loads and warms every codec when it opens (about 0.3 MB
   compressed), also to send the original. One image at a time. It differs from
   Highland's in one way: an image is shown only once its size is read (Highland
   shows it at once, and an Optimize pressed in that moment encodes it at 0 × 0,
   a 1 × 1 image; worth fixing there too). The server's 10 MB limit applies (on
   Highland too, whose own is 100 MB): over it, Upload stays off until it is
   optimized smaller.
+- Add image's PNG palette comes from image-q (MIT, plain JavaScript), not
+  libimagequant (GPL), and is slower: in Node, a 1920 × 1147 screenshot took
+  about 7 s against 3 s with libimagequant, a 2984 × 1774 one 20 s against
+  10 s (OxiPNG takes about half of the new time, as before). Quality sets a fixed palette size
+  (76 colors at 75), where libimagequant used fewer for simple images, so a
+  plain screenshot comes out larger at the same Quality (171 KB against
+  103 KB for the one above); photos come out about the same.
 - Optimize images (the checkbox) and Add image both make images smaller, with
   different encoders: one image dropped or pasted opens Add image; several
   files, a folder, an SVG, or Upload files go through Optimize images.

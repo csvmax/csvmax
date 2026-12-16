@@ -296,7 +296,7 @@ We also rely on these open-source projects:
 - [Lucide](https://lucide.dev) for icons
 - [jSquash](https://github.com/jamsinclair/jSquash), from Google's
   [Squoosh](https://squoosh.app), and
-  [libimagequant](https://pngquant.org/lib/) for image optimization
+  [image-q](https://github.com/ibezkrovnyi/image-quantization) for image optimization
 - [node-ignore](https://github.com/kaelzhang/node-ignore) for reading
   `.gitignore` files in local mode
 

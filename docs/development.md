@@ -128,7 +128,7 @@ scripts/mock-server.mjs     a local file server for trying Connect to your serve
 src/
   main.js                   entry
   update.js                 "CSVmax was updated. Reload" when a lazy part of an older build fails to load
-  image-worker.js           Add image's Web Worker: Squoosh's codecs (@jsquash MozJPEG, WebP, OxiPNG, resize) and libimagequant, each .wasm fetched when first needed
+  image-worker.js           Add image's Web Worker: Squoosh's codecs (@jsquash MozJPEG, WebP, OxiPNG, resize) and image-q, each fetched when first needed
   favicon.js                the browser tab's favicon: the app's own, the open file's kind or a base's tile
   Root.vue                  one file (App) or a base (BaseApp, lazy); ?open= links; local mode's #local=; the demo's welcome popup over a base; Exit demo (exitDemo)
   demo.js                   the demo's server and key (Try the demo), when its welcome popup or picker shows (and whether it was asked for), the tab's demo mark

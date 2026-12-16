@@ -11,5 +11,5 @@ export default defineConfig({
   // it is a module worker. Their Emscripten and wasm-bindgen glue finds its .wasm next to itself (new URL(…,
   // import.meta.url), emitted into assets/); pre-bundling for the dev server would move it.
   worker: { format: 'es' },
-  optimizeDeps: { exclude: ['@jsquash/jpeg', '@jsquash/oxipng', '@jsquash/webp', '@jsquash/resize', 'libimagequant-wasm'] },
+  optimizeDeps: { exclude: ['@jsquash/jpeg', '@jsquash/oxipng', '@jsquash/webp', '@jsquash/resize'] },
 })

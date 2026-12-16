@@ -1,7 +1,7 @@
 // Server files' Add image window (ImageDialog), its codecs, run off the main thread: Highland's image-worker.js.
 // Squoosh's codecs compiled to WebAssembly (the @jsquash packages: MozJPEG, WebP, OxiPNG and its resizer) and
-// libimagequant for PNG color quantization. Each is fetched the first time it's needed; the window warms them up when
-// it opens. Nothing here is in the main bundle: Vite emits this worker, its glue and the .wasm files as their own files
+// image-q for PNG color quantization. Each is fetched the first time it's needed; the window warms them up when it
+// opens. Nothing here is in the main bundle: Vite emits this worker, its glue and the .wasm files as their own files
 // in /app/assets/.
 //
 // The image is decoded by the browser into plain pixels and encoded again from them, so EXIF, GPS and every other
@@ -15,11 +15,8 @@ const codecs = {
   webp: () => import('@jsquash/webp/encode.js').then(async (m) => (await m.init(), m.default)),
   oxipng: () => import('@jsquash/oxipng/optimise.js').then(async (m) => (await m.init(), m.default)),
   resize: () => import('@jsquash/resize').then(async (m) => (await m.initResize(), m.default)),
-  imagequant: () =>
-    import('libimagequant-wasm/wasm/libimagequant_wasm.js').then(async (m) => {
-      await m.default()
-      return m
-    }),
+  // Plain JavaScript (MIT): libimagequant, which pngquant uses, is GPL.
+  quantize: () => import('image-q'),
 }
 const loaded = {}
 const load = (name) => (loaded[name] ??= codecs[name]())
@@ -33,23 +30,23 @@ async function decode(blob) {
   return ctx.getImageData(0, 0, canvas.width, canvas.height)
 }
 
-/** A palette PNG made with libimagequant (as pngquant and TinyPNG do), then squeezed by OxiPNG. */
+/**
+ * A palette PNG (as pngquant and TinyPNG make): image-q picks the colors (Xiaolin Wu's quantizer) and dithers the
+ * image to them (Floyd–Steinberg), then OxiPNG writes it, as a palette PNG since it has 256 colors at most. Quality
+ * sets how many: 256 at 100, 76 at the default 75, 23 at 50, 3 at 10 (about what libimagequant, used before, chose
+ * for screenshots and photos at those qualities).
+ */
 async function encodePng(image, quality) {
-  const [iq, optimize] = await Promise.all([load('imagequant'), load('oxipng')])
-  const quantizer = new iq.ImageQuantizer()
-  let png
-  try {
-    quantizer.setQuality(0, quality)
-    quantizer.setSpeed(3)
-    const result = quantizer.quantizeImage(image.data, image.width, image.height)
-    result.setDithering(1)
-    const indices = result.getPaletteIndices(image.data, image.width, image.height)
-    png = iq.encode_palette_to_png(indices, result.getPalette(), image.width, image.height)
-    result.free()
-  } finally {
-    quantizer.free()
-  }
-  return optimize(png.buffer, { level: 3, interlace: false, optimiseAlpha: true })
+  const [{ distance, palette, image: dither, utils }, optimize] = await Promise.all([load('quantize'), load('oxipng')])
+  const colors = Math.round(2 ** (1 + (7 * quality) / 100))
+  const metric = new distance.EuclideanBT709()
+  const points = utils.PointContainer.fromImageData(image)
+  const wu = new palette.WuQuant(metric, colors)
+  wu.sample(points)
+  const diffusion = new dither.ErrorDiffusionArray(metric, dither.ErrorDiffusionArrayKernel.FloydSteinberg)
+  const pixels = diffusion.quantizeSync(points, wu.quantizeSync()).toUint8Array()
+  const quantized = new ImageData(new Uint8ClampedArray(pixels.buffer), image.width, image.height)
+  return optimize(quantized, { level: 3, interlace: false, optimiseAlpha: true })
 }
 
 async function process({ blob, format, width, height, quality }) {
