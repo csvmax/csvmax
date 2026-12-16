@@ -10,8 +10,8 @@ npx csvmax ~/data       # another one
 ```
 
 This serves the folder and CSVmax together at `http://127.0.0.1:<port>/app/`
-and opens it in your browser, already connected to the folder. Open CSV and CSVY files and
-bases from **Open file…**, edit them as a table, gallery or text, and every
+and opens it in your browser, already connected to the folder. Open bases from **Open file…**
+and CSV and CSVY files (or any other file) from **Server files**, edit them as a table, gallery or text, and every
 change is written to the file on disk. Press Ctrl+C to stop, or **Stop the local
 server** in the folder's panel (the connection button).
 
@@ -19,7 +19,7 @@ Nothing is uploaded anywhere: the page talks only to the server on your own
 computer. No account is needed. Works in every browser, Safari included.
 
 Each folder gets its own port, the same every time (from its path), so its
-address, settings and recent files stay put. Open more tabs or bookmark it
+address and settings stay put. Open more tabs or bookmark it
 while `npx csvmax` runs; run it in other folders to have several open at once.
 
 ## Options

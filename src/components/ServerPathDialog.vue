@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { host, listFiles, keyProblem } from '../server.js'
 import ComboBox from './ComboBox.vue'
 import { NO_FILL } from '../pickers.js'
+import { Icon } from '../icons.js'
 
 const props = defineProps({
   // 'new' for New file (an existing key is refused), 'upload' for a local file or the table stored in this browser,
@@ -10,11 +11,10 @@ const props = defineProps({
   // and 'fork' for Save mine as a copy, when the server's copy changed too (an existing key is overwritten after
   // asking; a copy never goes over the open file, current). 'gone' is Save mine as a copy when the open file, current,
   // is gone from the server: the copy may take its old path. 'move' is Rename / Move… of current, in its format; a
-  // file already at the new path is replaced only after asking. 'base' is New base…: a .base.yaml file (an existing
-  // key is refused), created by action (key). 'table' is New table… in a base's Edit details: always a CSVY file (an
-  // existing key is refused), created by action (key). 'sealed' is New encrypted base… (or, with encrypt, the file
-  // Encrypt this base… makes): a .base.enc file (an existing key is refused), whose passphrase is asked next by
-  // action (key). 'decrypt' is Decrypt…: a .base.yaml file (an existing key is refused), with the tables' CSVY
+  // file already at the new path is replaced only after asking. 'base' is New base…: a .base.yaml file, or with its
+  // Encrypted box a .base.enc file whose passphrase is asked next (an existing key is refused), created by action (key). 'table' is New table… in a base's Edit details: always a CSVY file (an
+  // existing key is refused), created by action (key). 'sealed' is the file Encrypt this base… makes: a .base.enc
+  // file (an existing key is refused), whose passphrase is asked next by action (key). 'decrypt' is Decrypt…: a .base.yaml file (an existing key is refused), with the tables' CSVY
   // files beside it.
   mode: { type: String, default: 'new' },
   // Upload: the name to start from, without its extension, and whether CSVY is picked at first.
@@ -30,8 +30,6 @@ const props = defineProps({
   // async (key, csvy): creates or uploads the file; what it throws shows in the dialog. Move: async (key, overwrite),
   // which throws a ServerError with status 409 when the key is taken and overwrite is false.
   action: { type: Function, required: true },
-  // 'sealed' only: for Encrypt this base…
-  encrypt: Boolean,
 })
 const emit = defineEmits(['close'])
 
@@ -48,14 +46,16 @@ const busy = ref(false)
 const confirming = ref('')
 
 const folders = computed(() => [...new Set(files.value.flatMap((f) => f.key.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/'))))].sort())
-const newBase = props.mode === 'base' || props.mode === 'decrypt'
-const sealed = props.mode === 'sealed'
-// New file, New base, New encrypted base, New table and Decrypt: a key that is taken is refused.
+// New base's Encrypted box: a .base.enc file in place of a .base.yaml one.
+const encrypted = ref(false)
+const sealed = computed(() => props.mode === 'sealed' || (props.mode === 'base' && encrypted.value))
+const newBase = computed(() => props.mode === 'decrypt' || (props.mode === 'base' && !encrypted.value))
+// New file, New base, Encrypt this base, New table and Decrypt: a key that is taken is refused.
 const fresh = ['new', 'base', 'table', 'sealed', 'decrypt'].includes(props.mode)
 const key = computed(() => {
   const dir = folder.value.trim().replace(/^\/+|\/+$/g, '')
-  const file = base.value.trim().replace(newBase ? /(\.base)?\.ya?ml$/i : sealed ? /(\.base)?\.enc$/i : /\.csvy?$/i, '')
-  return file ? `${dir ? `${dir}/` : ''}${file}.${newBase ? 'base.yaml' : sealed ? 'base.enc' : format.value}` : ''
+  const file = base.value.trim().replace(newBase.value ? /(\.base)?\.ya?ml$/i : sealed.value ? /(\.base)?\.enc$/i : /\.csvy?$/i, '')
+  return file ? `${dir ? `${dir}/` : ''}${file}.${newBase.value ? 'base.yaml' : sealed.value ? 'base.enc' : format.value}` : ''
 })
 
 // Move within the same folder: a rename.
@@ -118,7 +118,7 @@ onMounted(async () => {
 <template>
   <dialog ref="dialog" class="path-dialog" aria-labelledby="path-title" @close="emit('close')" @pointerdown.self="dialog.close()">
     <form @submit.prevent="submit">
-      <h2 id="path-title">{{ { new: 'New file on the server', base: 'New base on the server', sealed: encrypt ? 'Encrypt this base' : 'New encrypted base', decrypt: 'Decrypt to a plain base', table: 'New table on the server', upload: 'Save to server', copy: 'Save a copy to server', fork: 'Save mine as a copy', gone: 'Save mine as a copy', move: 'Rename or move' }[mode] }}</h2>
+      <h2 id="path-title">{{ { new: 'New file on the server', base: 'New base on the server', sealed: 'Encrypt this base', decrypt: 'Decrypt to a plain base', table: 'New table on the server', upload: 'Save to server', copy: 'Save a copy to server', fork: 'Save mine as a copy', gone: 'Save mine as a copy', move: 'Rename or move' }[mode] }}</h2>
       <div class="field">
         <label for="path-folder">Folder</label>
         <ComboBox
@@ -146,6 +146,10 @@ onMounted(async () => {
           <span><strong>CSVY</strong> Data plus all view settings, so the setup comes back anywhere.</span>
         </label>
       </fieldset>
+      <label v-if="mode === 'base'" class="check" title="A base whose tables and settings are encrypted in this browser with a passphrase">
+        <input v-model="encrypted" type="checkbox" @change="confirming = ''" />
+        <Icon name="lock" />Encrypted
+      </label>
       <p class="key">
         <template v-if="key && moving">Becomes <span class="mono">{{ key }}</span> on {{ host }}</template>
         <template v-else-if="key">Saves as <span class="mono">{{ key }}</span> on {{ host }}</template>
@@ -157,7 +161,7 @@ onMounted(async () => {
       <p v-if="error" class="error" role="alert"><span class="dot" />{{ error }}</p>
       <p v-if="sealed" class="note">
         One file holds the base and all its tables, encrypted in this browser with a passphrase you choose next.{{
-          encrypt ? ' The plain base and its table files stay until you choose to delete them.' : ''
+          mode === 'sealed' ? ' The plain base and its table files stay until you choose to delete them.' : ''
         }}
       </p>
       <p v-else-if="mode === 'decrypt'" class="note">
@@ -175,7 +179,7 @@ onMounted(async () => {
       <div class="actions">
         <button type="button" @click="dialog.close()">Cancel</button>
         <button type="submit" class="primary" :disabled="busy">
-          {{ confirming ? (moving ? 'Replace' : 'Overwrite') : { new: 'Create', base: 'Create base', sealed: 'Next', decrypt: 'Decrypt', table: 'Create table', upload: 'Save to server', copy: 'Save copy', fork: 'Save copy', gone: 'Save copy', move: renaming ? 'Rename' : 'Move' }[mode] }}
+          {{ confirming ? (moving ? 'Replace' : 'Overwrite') : { new: 'Create', base: encrypted ? 'Next' : 'Create base', sealed: 'Next', decrypt: 'Decrypt', table: 'Create table', upload: 'Save to server', copy: 'Save copy', fork: 'Save copy', gone: 'Save copy', move: renaming ? 'Rename' : 'Move' }[mode] }}
         </button>
       </div>
     </form>
@@ -210,6 +214,8 @@ legend { padding: 0; margin-bottom: 4px; }
 .format.on { border-color: var(--edge); background: var(--hover); }
 .format input { margin: 3px 0 0; accent-color: var(--blue); }
 .format strong { margin-right: 6px; }
+.check { display: inline-flex; align-self: flex-start; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.check input { margin: 0; accent-color: var(--blue); }
 .key { font-size: 13px; color: var(--muted-2); }
 .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--ink); }
 .error, .warn { display: flex; gap: 8px; font-size: 13px; line-height: 1.4; }

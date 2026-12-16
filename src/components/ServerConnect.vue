@@ -1,13 +1,13 @@
 <script setup>
 import { ref, computed, nextTick, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
-import { connection, host, connect, connectNext, homePath, demo, stopped, hostedUrl, serverInfo, ACCESS_TOKEN, viaAccess, remoteFiles } from '../server.js'
+import { connection, host, connect, connectNext, homePath, demo, stopped, hostedUrl, serverInfo, ACCESS_TOKEN, viaAccess, filesOffered } from '../server.js'
 import { Icon } from '../icons.js'
 import CopyCommand from './CopyCommand.vue'
 
 const KeysDialog = defineAsyncComponent(() => import('./KeysDialog.vue'))
 
 const emit = defineEmits(['disconnect'])
-// Server files, where it is offered (server.js remoteFiles): the page's own way to open it (App's openServerFiles,
+// Server files, where it is offered (server.js filesOffered): the page's own way to open it (App's openServerFiles,
 // BaseApp's openFiles), given as @server-files. A prop rather than an emit so the button shows only where a page
 // listens: Server files itself uses this form too, without it.
 const props = defineProps({ onServerFiles: Function })
@@ -47,7 +47,7 @@ async function openForm(middle) {
       admin.value = info?.server === 'csvmax' && info.admin === true
       login.value = mine.value?.token === ACCESS_TOKEN ? `${info?.key ?? ''}${info?.access === 'read-only' ? ', read-only' : ''}` : ''
     })
-  if (props.onServerFiles && mine.value) remoteFiles(mine.value).then((yes) => (files.value = yes))
+  if (props.onServerFiles && mine.value) filesOffered(mine.value).then((yes) => (files.value = yes))
   await nextTick()
   // The remote server's URL when the form shows (below the local folder's Copy), else the panel's first button.
   // On csvmax's own server, the key: its URL is filled in.
@@ -138,6 +138,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
         <p class="note">{{ mine.local.self ? 'Every CSVmax tab at this address connects to it while npx csvmax runs.' : 'For this tab only, while npx csvmax runs.' }}</p>
         <template v-if="!stopped">
           <div class="actions">
+            <button v-if="files && onServerFiles" type="button" class="files" @click="serverFiles"><Icon name="hard-drive" />Server files</button>
             <button type="button" class="primary" @click="disconnect">{{ mine.local.self ? 'Stop the local server' : 'Stop the local server and disconnect' }}</button>
           </div>
           <p class="note">

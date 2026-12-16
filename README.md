@@ -502,7 +502,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   and cards show a chip with the file's (or folder's) icon and name, the
   whole path in the tooltip; images never load in the table or on cards
   (only a card's cover, when asked for). Editing opens a file picker over
-  the page with the Open file dialog's tree and search, only the kind the
+  the page with a tree of folders and a search, only the kind the
   column takes, and a **Path** box to type or change the path by hand. Not
   connected, it says "Connect to your server to browse files" with a
   **Connect** button (the URL and token right there); the Path box works
@@ -930,15 +930,19 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   and the host; both are kept in this browser's `localStorage` until you click
   it and Disconnect, which forgets them and closes a file open from the server.
   While connected you work on server files only (see **The local table**
-  below). "Open file…" opens the Open file dialog, which lists the server's
-  `.csv` and `.csvy` files as a
-  tree of folders, with a search that filters as you type and opens the folders
-  with matches, and the last 5 server files you opened at the top (CSV and
-  CSVY files and folders each with their icon). Its **Upload…** and **Paste**
-  take a file from this computer or CSV text from the clipboard to the server
-  (as a dropped file does). At `/app/` with no file open it can't be closed (no
+  below). "Open file…" opens the Open file dialog, which is about the server's
+  bases: a grid of cards, by name, each with its icon, name and table count
+  (or "encrypted" with a lock), the file's path in its tooltip and the open
+  one marked (see [Bases](#bases)). One column on a phone; only the cards
+  scroll, so the buttons and the footer stay in sight on a short screen.
+  Its top row has **New file ▾** (Start with a blank file, **Upload…**, which
+  takes a file from this computer to the server as a dropped file does, and
+  **Paste**, CSV text from the clipboard) and **New base…**; its footer has
+  **Server files**, where CSV and CSVY files (and every other file) are
+  found, opened, renamed, moved and deleted. With no bases it says so and
+  points to both. At `/app/` with no file open it can't be closed (no
   Close, Esc or backdrop click): open something, or **Disconnect** there. Opened
-  over a file or base, it closes as before. **New file…** asks for a folder, a name and
+  over a file or base, it closes as before. **Start with a blank file** asks for a folder, a name and
   CSV (just the data, readable by any tool; view settings stay in this
   browser) or CSVY (data plus all view settings, so the setup comes back
   anywhere); the file starts empty and is created on the server with its first
@@ -963,14 +967,11 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   status bar, or use ⋯ More → **Rename / Move…**, for a dialog with its folder
   and name (like Save to server, without the format: the file keeps it).
   Moving to a path that is taken asks "Replace it?" first. The open file
-  saves what's waiting, then moves; its URL, the page title, recent files and
+  saves what's waiting, then moves; its URL, the page title and
   its view (for a CSV file) follow the new path, and autosave goes on there
   without a false "changed elsewhere". ⋯ More → **Delete…** asks first,
-  then deletes it and closes it, showing the Open file dialog. In the Open
-  file dialog every CSV and CSVY file has **Rename**, **Move** (the dialog
-  starting in the folder field) and **Delete** at the end of its row (shown
-  on hover or focus; always on touch screens), the open one too, which is
-  marked "open". SQL reports that name a moved file's old path are left as
+  then deletes it and closes it, showing the Open file dialog. Other files
+  are renamed, moved and deleted in **Server files**. SQL reports that name a moved file's old path are left as
   written. Another tab with a moved or deleted file open notices on its next
   save, or when it gets the focus back: autosave pauses and it offers to save
   your version as a copy (at the old path or another), close it, or, when the
@@ -990,7 +991,7 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   it was last viewed in, and the URL says so. `/app/` itself shows the local
   table while disconnected, and the Open file dialog while connected. Settings
   such as header row, delimiter, text sizes and the last tab used are shared
-  by all tabs, as are recent files and server CSV files' views. With a server
+  by all tabs, as are server CSV files' views. With a server
   file open the Download menu has **Save a copy to
   server…**: the copy starts in the same folder as "<name> copy" in
   the file's own format, can't go over the open file, and is uploaded as the
@@ -1090,14 +1091,15 @@ hold CSVY files only: a plain `.csv` listed in a base file shows as not
 supported (as a missing table does), with a note that bases hold CSVY files;
 save a CSVY copy of it and point the table there.
 
-- **Opening one**: the Open file dialog lists every `*.base.yaml` on the server
-  under **Bases**, above the files, each with its icon and name, and every
+- **Opening one**: the Open file dialog shows every `*.base.yaml` on the server
+  as a card with its icon, name and table count, and every
   [encrypted base](#encrypted-bases) (`*.base.enc`) with a lock. Which bases
   there are comes from the file list (`GET /`); their names, icons and table
   counts come from one `GET /?bases` where the server has it (Highland with its
   `csvmax` module), else from reading each base file. **New base…**
   there asks for a folder and name, writes the file and opens **Edit
-  details** to fill it in. A link to a base opens it too.
+  details** to fill it in; its **Encrypted** box makes an encrypted base
+  instead. A link to a base opens it too.
 - **Base mode** changes only the header and the toolbar. In place of the
   Table / Gallery / Text tabs the header has the base's icon and name, a menu
   (the base file's path, **Edit details…**, **SQL reports**, **Open another
@@ -1269,8 +1271,8 @@ An **encrypted base** is one file, `<Name>.base.enc`, that holds a base and all
 its tables, encrypted in the browser with a passphrase you choose. It works on
 any server (Highland included) and in [local mode](#local-mode-npx-csvmax).
 
-- **Making one**: **New encrypted base…** in the Open file dialog (next to New
-  base…) asks for a folder and name, then the passphrase (twice), then opens
+- **Making one**: **New base…** in the Open file dialog with **Encrypted**
+  checked asks for a folder and name, then the passphrase (twice), then opens
   Edit details, where **New table…** makes an empty table inside the file and
   **Copy tables in…** copies CSVY files from the server into it (the files on
   the server stay as they are). **Encrypt this base…** in a plain base's menu
@@ -1536,8 +1538,8 @@ npx csvmax ~/data       # another one
 ```
 
 opens CSVmax in the browser with a folder on your computer as its workspace:
-the Open file dialog lists its CSV and CSVY files and its bases, and a file
-opened from it saves back to it as you edit, as with your own server. Nothing
+the Open file dialog shows its bases, Server files lists every file in it, and
+a file opened from either saves back to it as you edit, as with your own server. Nothing
 goes through Highland or any other server: `bin/csvmax.mjs` (the npm package's
 only file) serves, on `127.0.0.1` only, with a bearer token made for that run:
 
@@ -1553,7 +1555,7 @@ only file) serves, on `127.0.0.1` only, with a bearer token made for that run:
 
 **Its port comes from the folder's path** (a hash of it, 4700 to 4999), so a
 folder has the same address, and with it the same browser storage (theme,
-recent files, views), each time; another folder there already takes the next
+views), each time; another folder there already takes the next
 free port. `--port` names one. Running `npx csvmax` again in a folder that is
 already served just opens that address.
 
@@ -1699,7 +1701,7 @@ the page is open), and a reload or another connection clears them. Upload…,
 New file…, New base…, New table…, Upload… and Paste in Open file, Save a copy to server…,
 Rename, Move and Delete are disabled with the tooltip "Not available in the
 demo", and moving, deleting or making a file public is refused before
-anything is sent. Recent files and views stay in memory too; theme, text
+anything is sent. Views stay in memory too; theme, text
 size, row height and other display settings save as always.
 
 **Try the demo**, on the empty page while not connected (a "New to CSVmax?"
@@ -1758,7 +1760,7 @@ stand-in, files in memory) all run, each over its own store.
 
 ### Server files
 
-**Server files** is a file manager for every file on a remote server, not
+**Server files** is a file manager for every file on the server, not
 only tables and bases: Highland's `/ui/` file manager, brought into CSVmax
 with its look, light and dark. Open it at `/app/server-files` (csvmax.com's,
 or the same path on your own Worker), with **Server files** in the Open file
@@ -1821,9 +1823,9 @@ icon), and the server's address is in the connection box at bottom right.
 - A read-only key sees everything and can download, but gets no upload, edit,
   move or delete.
 
-It shows only for a remote server: CSVmax's own Cloudflare server below, or
-Highland. Not with `npx csvmax` (whose files are in a folder on your
-computer; its whoami says `"local": true`) and not in the demo.
+It shows for a server that answers `GET /?whoami`: CSVmax's own Cloudflare
+server below, Highland, and `npx csvmax` (the folder on your computer, which
+keeps no history, public links or thumbnails). Not in the demo.
 
 ### Host your own on Cloudflare
 
@@ -1952,7 +1954,7 @@ it locally, with the bucket in `.wrangler/` and the key in `.dev.vars` (see
   app's icon before the penguin, without its black tile) and `file-csvy.svg`
   (a yellow bar, the front matter, above the same grid made a little
   shorter). The amber is 3.3:1 on white and 5.6:1 on `#161616`. `icons.js` has them in line form
-  (`file-csv`, `file-csvy`) for the Open file dialog, the path picker and
+  (`file-csv`, `file-csvy`) for the path picker and
   Edit details.
 - **The tab's favicon** (`src/favicon.js`) is the open file's icon, CSV or
   CSVY, local or from the server; the penguin with nothing open; a base's
@@ -2056,7 +2058,7 @@ src/
   mdtable.js                a GitHub-style Markdown table, for Copy as Markdown and SQL results
   prompts.js                Copy prompt for AI: the formula, SQL and app prompts, with columns and samples
   csvy.js                   CSVY: split off YAML front matter, view ⇄ front matter, js-yaml read/write (lazy)
-  server.js                 Connect to your server: connection (a link's or local mode's for one tab), demo mode (writes kept in memory), list/read/write/upload/rename/delete requests and their errors, recent files, server CSV files' views, moves for other tabs, encrypted bases' tables in the tab's memory (the vault); Server path cells: the file tree, the path picker's request, images as object URLs
+  server.js                 Connect to your server: connection (a link's or local mode's for one tab), demo mode (writes kept in memory), list/read/write/upload/rename/delete requests and their errors, server CSV files' views, moves for other tabs, encrypted bases' tables in the tab's memory (the vault); Server path cells: the file tree, the path picker's request, images as object URLs
   editor.js                 CodeMirror setup for the Text tab: search panel, theme, line endings
   sql.js                    SQL reports: AlaSQL over the parsed rows, MIN/MAX for dates, column checks, examples, SQL editor (lazy)
   sqlfiles.js               SQL reports: other server CSV/CSVY files named in a query, downloaded, typed and rewritten to tables (lazy)
@@ -2099,7 +2101,7 @@ src/
     AppDialog.vue           Edit details' New app… and Edit HTML…: an app's name and HTML, with Copy prompt for AI
     WindowEdges.vue         a desktop window's edges and corners, dragged to resize it
     BaseDetails.vue         Edit details… (lazy): Details (name, icon search, icon color, background), Tables, Apps (name, icon, order, place, HTML)
-    BaseList.vue            the Open file dialog's Bases (lazy)
+    BaseList.vue            the Open file dialog's base cards (lazy)
     BaseIcon.vue            a base's icon on its tile
     ViewSwitch.vue          base mode's Table | Gallery | <apps that are views> | Text; one dropdown with two or more apps
     FullscreenButton.vue    the header's Full screen button, beside the theme toggle
@@ -2110,7 +2112,7 @@ src/
     AccessDialog.vue        the Cloudflare Access sign-in ended: locks the page; Sign in again (another tab) or Log out
     HistoryDialog.vue       History… on CSVmax's own server (lazy): a file's kept versions, a preview, Restore
     KeysDialog.vue          Manage keys… on CSVmax's own server (lazy): its named keys, Make key (the token shown once), Revoke
-    OpenDialog.vue          the Open file dialog while connected: the server's bases, file tree, search and recent files, each file's Rename / Move / Delete; Upload… and Paste; New base…; Disconnect while nothing is open
+    OpenDialog.vue          the Open file dialog while connected: the server's bases as cards; New file ▾ (blank, Upload…, Paste); New base…; Server files; Disconnect while nothing is open
     ConfirmDialog.vue       every question about the local table and uploads (Continue where you left off?, Clear, Discard, Open for editing?), with a table preview; an encrypted base's questions
     PassphraseDialog.vue    an encrypted base's passphrase: asked to open one, chosen for a new one or for Encrypt this base…
     ServerPathDialog.vue    New file, Save to server (an upload), Save a copy and Rename / Move…: folder, name, CSV or CSVY, overwrite check

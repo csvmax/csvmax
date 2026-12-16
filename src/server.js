@@ -6,11 +6,8 @@ import { ref, shallowRef, computed } from 'vue'
 import { RASTER } from './images.js'
 
 const CONNECTION_KEY = 'csvmax:server'
-// The last server files opened, per server URL: { [url]: key[] }, newest first.
-const RECENT_KEY = 'csvmax:server-recent'
 // The view of each server CSV file (a CSVY file keeps its own), by URL and key: { [url\nkey]: view }.
 const VIEWS_KEY = 'csvmax:server-views'
-const RECENT = 5
 const VIEWS = 100
 // The server's limit. It may count a megabyte as a million bytes; then it says so with a 413.
 export const MAX_BYTES = 10 * 1024 * 1024
@@ -71,11 +68,10 @@ export const demo = ref(connection.value?.demo === true)
 const isDemoInfo = (info) => info?.space === 'demo' && info.access === 'read-only'
 const kept = new Map()
 const keptViews = new Map()
-let keptRecent = []
-// Views and recent files of the demo, or of a link's connection (which may be another space at the same URL as the
+// Views of the demo, or of a link's connection (which may be another space at the same URL as the
 // user's own), stay in memory too: the browser's own are left as they are. Local mode's are kept, by folder.
 const inMemory = () => demo.value || (!!connection.value?.tab && !connection.value.local)
-// What recent files, views and moves are kept under: the server's URL, or in local mode the folder (its port and
+// What views and moves are kept under: the server's URL, or in local mode the folder (its port and
 // token change from run to run, and another folder may get the same port).
 const storeId = () => (connection.value.local ? `local:${connection.value.local.root}` : connection.value.url)
 /** Whether connection is the demo, whoami asked when the flag doesn't say so yet. */
@@ -91,7 +87,6 @@ function use(conn) {
   const wasOwn = !!connection.value && !connection.value.tab && !demo.value
   kept.clear()
   keptViews.clear()
-  keptRecent = []
   keptLink = ''
   connection.value = conn
   stopped.value = false
@@ -713,7 +708,7 @@ export function fileList() {
 /**
  * Files (or, with folders, the folders they are in) as the rows of a tree: folders first, then files, by name;
  * only matches of query, with the folders holding them open. expanded: folder paths opened by hand. Each row is
- * { type: 'folder' | 'file', path, name, depth, open, file }. The Open file dialog and the Server path picker.
+ * { type: 'folder' | 'file', path, name, depth, open, file }. The Server path picker and the uploader.
  */
 export function fileTree(files, { query = '', expanded = new Set(), folders = false } = {}) {
   const q = query.trim().toLowerCase()
@@ -803,7 +798,7 @@ export async function uploadFile(key, file) {
 
 /**
  * Rename or move a file to key to; with overwrite, over a file already there (without, that is a ServerError with
- * status 409). Its recent entry and kept view follow it, and other tabs of this browser can find it (movedTo).
+ * status 409). Its kept view follows it, and other tabs of this browser can find it (movedTo).
  */
 export async function moveFile(from, to, overwrite = false) {
   if (vault.has(from)) throw new ServerError('an encrypted base’s table isn’t a file on the server')
@@ -812,7 +807,7 @@ export async function moveFile(from, to, overwrite = false) {
   follow(from, to)
 }
 
-/** Delete a file; it leaves recent files, and its kept view goes. */
+/** Delete a file; its kept view goes. */
 export async function deleteFile(key) {
   if (vault.has(key)) throw new ServerError('an encrypted base’s table isn’t a file on the server')
   listed = null
@@ -820,14 +815,14 @@ export async function deleteFile(key) {
   follow(key, null)
 }
 
-// --- Server files (FileManager): csvmax's own file manager, only for a remote server --------------------------------
-// Shown while connected to a server that answers GET /?whoami (Highland, or csvmax's own on Cloudflare), unless whoami
-// says its files are on this computer ("local": true, npx csvmax) or it is the demo.
+// --- Server files (FileManager): csvmax's own file manager -------------------------------------------------------------
+// Shown while connected to a server that answers GET /?whoami (Highland, csvmax's own on Cloudflare, npx csvmax), unless
+// it is the demo.
 /** Whether Server files is offered for this connection. */
-export async function remoteFiles(conn = connection.value) {
-  if (!conn || conn.local || (same(conn, connection.value) && demo.value)) return false
+export async function filesOffered(conn = connection.value) {
+  if (!conn || (same(conn, connection.value) && demo.value)) return false
   const info = await serverInfo(conn)
-  return !!info && info.local !== true && !isDemoInfo(info)
+  return !!info && !isDemoInfo(info)
 }
 // The file manager's page: /app/server-files, then what it shows: a folder (/app/server-files/notes/2026/) or a file
 // csvmax doesn't open itself (/app/server-files/notes/today.md).
@@ -858,7 +853,7 @@ export const readBlob = async (key) => (await request(connection.value, key)).bl
 /**
  * Deletes and renames ([{ op: 'delete', path } | { op: 'rename', from, to, overwrite? }], folders ending in "/") in one
  * request (POST / with {"operations": [...]}): all checked first, none run unless all pass. The files moved and
- * deleted take what this browser keeps about them along (recent files, views, the moves other tabs read). A refusal is
+ * deleted take what this browser keeps about them along (views, the moves other tabs read). A refusal is
  * a ServerError whose body (the server's answer: { failures } or { results }) says why.
  */
 export async function bulk(operations) {
@@ -893,9 +888,6 @@ const MOVES = 50
 /** What this browser keeps about from goes to to (null: away), and the move is logged. */
 function follow(from, to) {
   const url = storeId()
-  const recent = read(RECENT_KEY) ?? {}
-  if (Array.isArray(recent[url]))
-    write(RECENT_KEY, { ...recent, [url]: [...new Set(recent[url].map((k) => (k === from ? to : k)))].filter(Boolean) })
   const views = read(VIEWS_KEY) ?? {}
   const view = views[viewId(from)]
   delete views[viewId(from)]
@@ -956,8 +948,8 @@ export async function connectLink(url, token) {
 
 /**
  * Local mode: the folder npx csvmax serves on this machine (bin/csvmax.mjs), from the #local= it opened the page with
- * (Root.vue). Tested as connect does and kept for this browser tab only, as a link's is, but with its recent files and
- * views kept by folder. Only a loopback URL: a #local= can't connect the page anywhere else.
+ * (Root.vue). Tested as connect does and kept for this browser tab only, as a link's is, but with its views kept by
+ * folder. Only a loopback URL: a #local= can't connect the page anywhere else.
  */
 export async function connectLocal(url, token, { name, root, self = false }) {
   // npx csvmax serves the folder under /api (at its root before version 0.2).
@@ -1058,19 +1050,6 @@ export function keyProblem(key) {
   if (parts.some((p) => p === '.' || p === '..')) return 'Folders can’t be . or ..'
   if (parts[0] === 'mcp') return 'mcp is reserved on the server; pick another folder.'
   return ''
-}
-
-export const recentFiles = () => {
-  if (inMemory()) return keptRecent
-  const all = read(RECENT_KEY)
-  return (connection.value && Array.isArray(all?.[storeId()]) && all[storeId()]) || []
-}
-export function addRecent(key) {
-  if (inMemory()) return void (keptRecent = [key, ...keptRecent.filter((k) => k !== key)].slice(0, RECENT))
-  const all = read(RECENT_KEY) ?? {}
-  const url = storeId()
-  all[url] = [key, ...(Array.isArray(all[url]) ? all[url] : []).filter((k) => k !== key)].slice(0, RECENT)
-  write(RECENT_KEY, all)
 }
 
 const viewId = (key) => `${storeId()}\n${key}`

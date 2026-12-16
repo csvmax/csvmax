@@ -38,9 +38,8 @@ Any server with this API works; the URL is yours, CSVmax never has one built in.
   deleted ones.
 - Optional, as Highland has them: `GET <url>/?whoami` (a JSON object with
   `space` and `access`: `read-write` or `read-only`; `"local": true` when the
-  files are on the user's own computer, as `npx csvmax` says, which hides
-  **Server files**: it shows for a server whose whoami answers without it,
-  outside the demo) turns on demo mode for
+  files are on the user's own computer, as `npx csvmax` says; **Server
+  files** shows for any server whose whoami answers, outside the demo) turns on demo mode for
   the `demo` space, lets `?open=` links check that their key is read-only, and
   tells the uploaders whether to offer **Add image…** (not with `"modules": {"binary": false}` or a read-only key)
   and to make thumbnails (with `"modules": {"thumbnails": true}` and a read-write key); `GET`, `POST` and `DELETE

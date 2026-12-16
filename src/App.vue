@@ -1097,8 +1097,8 @@ function showTab(next) {
 // Before each save, and when the page gets the focus back, the server's list says whether its copy changed since
 // this tab loaded or saved it (by size and time, nothing downloaded): with unsaved edits here, autosave stops
 // and the user picks which version stays; without, the newer one loads.
-// Rename / Move… and Delete… (here or in the Open file dialog) change the server first; the open file follows a
-// move (URL, name, recent, view) and closes on a delete. A tab whose file is gone from the server finds out the
+// Rename / Move… and Delete… of the open file change the server first; the open file follows a
+// move (URL, name, view) and closes on a delete. A tab whose file is gone from the server finds out the
 // same way, from the list, and asks what next (gone).
 
 const SAVE_DELAY = 1200
@@ -1131,9 +1131,8 @@ const gone = shallowRef(null)
 const openDialog = ref(false)
 const openNote = ref('')
 const pathDialog = ref('')
-const openDialogRef = ref(null)
-// Rename / Move… ({ key, focus: 'name' or 'folder' }) and Delete… (the key) of a server file, the open one or one in
-// the Open file dialog; null and '' while closed.
+// Rename / Move… ({ key, focus: 'name' or 'folder' }) and Delete… (the key) of the open server file; null and ''
+// while closed.
 const moveDialog = ref(null)
 const deleteDialog = ref('')
 // History… of a server file (HistoryDialog), on a server that keeps it: the file's key while it is open.
@@ -1392,7 +1391,6 @@ async function openServerFile(key) {
   try {
     const file = await fetchServerFile(key)
     if (!file) throw new server.ServerError('not found on the server')
-    server.addRecent(key)
     await applyServer(key, file.content, file.entry)
     closeOpenDialog()
   } catch (e) {
@@ -1425,8 +1423,6 @@ async function openUrlFile() {
       )
       return
     }
-    // A base's tables aren't recent files: the base is.
-    if (!inBase) server.addRecent(key)
     await applyServer(key, file.content, file.entry, { tab: urlFile.tab })
   } catch (e) {
     parseError.value = `Couldn’t open ${key} from ${where}: ${e.message}. Reload the page to try again.`
@@ -1532,10 +1528,6 @@ async function closeServerFile() {
  * One not on the server yet (New file…) only takes the new key.
  */
 async function moveServerFile(from, to, overwrite) {
-  if (from !== serverKey.value) {
-    await server.moveFile(from, to, overwrite)
-    return openDialogRef.value?.refresh()
-  }
   // What's waiting goes to the old path first; a save under way is waited for.
   await saveNow()
   relocating = true
@@ -1547,22 +1539,16 @@ async function moveServerFile(from, to, overwrite) {
       if (!overwrite && (await server.listFiles()).some((f) => f.key === to)) throw new server.ServerError('already exists', 409)
       if (overwrite) await server.deleteFile(to).catch((e) => e.status === 404 || Promise.reject(e))
       addNewFile(to)
-      server.addRecent(to)
     }
     serverKey.value = to
     name.value = to.split('/').at(-1)
   } finally {
     relocating = false
   }
-  openDialogRef.value?.refresh()
 }
 
 /** Delete…: the server file key goes; the open file closes first, dropping what wasn't saved. */
 async function deleteServerFile(key) {
-  if (key !== serverKey.value) {
-    await server.deleteFile(key)
-    return openDialogRef.value?.refresh()
-  }
   relocating = true
   try {
     clearTimeout(saveTimer)
@@ -1572,7 +1558,6 @@ async function deleteServerFile(key) {
   } finally {
     relocating = false
   }
-  openDialogRef.value?.refresh()
 }
 
 // New base… in the Open file dialog: BaseApp writes it once this file saved what was waiting.
@@ -1586,7 +1571,6 @@ async function openBase(key) {
 // The format is in the key's extension.
 async function createServerFile(key) {
   if (!(await leaveServerFile())) return
-  server.addRecent(key)
   addNewFile(key)
   await applyServer(key, '', null)
   closeOpenDialog()
@@ -1606,7 +1590,6 @@ async function saveToServer(key, asCsvy) {
   lastMeta = JSON.stringify(meta.value)
   saveState.value = 'saved'
   saveError.value = ''
-  server.addRecent(key)
   saveView()
 }
 
@@ -1614,7 +1597,6 @@ async function saveToServer(key, asCsvy) {
 async function saveCopy(key, asCsvy) {
   flushTable()
   await server.writeFile(key, asCsvy ? await writeCsvy(meta.value, text.value) : text.value)
-  server.addRecent(key)
   copyKey.value = key
   serverNote.value = `Saved a copy as ${key}.`
   clearTimeout(noteTimer)
@@ -1779,8 +1761,6 @@ function askPath(fileName, csvy, upload) {
       csvy,
       action: async (key, asCsvy) => {
         await upload(key, asCsvy)
-        server.addRecent(key)
-        openDialogRef.value?.refresh()
         saved = key
       },
       done: () => {
@@ -2577,18 +2557,12 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
     <DemoWelcome v-if="demoPicker" picker :note="openNote" @open-base="pickDemoBase" @close="closeDemoPicker" />
     <OpenDialog
       v-if="openDialog"
-      ref="openDialogRef"
       :note="openNote"
       :open-key="serverKey"
       :locked="locked"
       @server-files="openServerFiles"
-      @open-server="openServerFile"
       @open-base="openBase"
       @new-base="pathDialog = 'base'"
-      @new-sealed-base="pathDialog = 'sealed'"
-      @move="(key, focus) => (moveDialog = { key, focus })"
-      @delete="(key) => (deleteDialog = key)"
-      @history="(key) => (historyDialog = key)"
       @new="pathDialog = 'new'"
       @upload="fileInput.click()"
       @paste="pasteDocument"
@@ -2599,7 +2573,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
       v-if="pathDialog"
       :mode="pathDialog"
       :current="pathDialog === 'copy' || pathDialog === 'fork' || pathDialog === 'gone' ? serverKey : ''"
-      :action="{ copy: saveCopy, fork: saveFork, gone: saveGone, new: createServerFile, base: createBase, sealed: createBase }[pathDialog]"
+      :action="{ copy: saveCopy, fork: saveFork, gone: saveGone, new: createServerFile, base: createBase }[pathDialog]"
       @close="pathDialog = ''"
     />
     <ServerPathDialog

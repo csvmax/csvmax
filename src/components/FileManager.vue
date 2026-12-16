@@ -21,9 +21,9 @@ const HistoryDialog = defineAsyncComponent(() => import('./HistoryDialog.vue'))
 // Loaded, with its WebAssembly codecs, only when it opens.
 const ImageDialog = defineAsyncComponent(() => import('./ImageDialog.vue'))
 
-// Server files: Highland's file manager (its ui/src/App.vue) in csvmax, over the server it is connected to, only a
-// remote one (server.js remoteFiles). page: the whole page at /app/server-files (Root), with a header and the
-// folder or file in the URL; else a base's desktop window (BaseApp), where it keeps its place itself. A CSV or CSVY
+// Server files: Highland's file manager (its ui/src/App.vue) in csvmax, over the server it is connected to, where it is
+// offered (server.js filesOffered: one that answers whoami, npx csvmax's folder too). page: the whole page at
+// /app/server-files (Root), with a header and the folder or file in the URL; else a base's desktop window (BaseApp), where it keeps its place itself. A CSV or CSVY
 // file or a base opens in csvmax (open, with its key: the page goes there, a window's base decides; a plain base file
 // asks first, as it can be edited as text instead); anything else opens here (FileView). A text file's notepad icon
 // opens it in a notepad window (Notepads): on the page, windows over the file list; in a base, the desktop's
@@ -33,7 +33,7 @@ const emit = defineEmits(['open', 'notepad'])
 
 const root = ref(null)
 const info = ref(null) // GET /?whoami
-const remote = ref(null) // null while asked
+const offered = ref(null) // null while asked
 const writable = computed(() => info.value?.access === 'read-write')
 const links = computed(() => writable.value && info.value?.modules?.public === true)
 const keepsHistory = computed(() => info.value?.modules?.history === true)
@@ -99,7 +99,7 @@ function openResult(e) {
 const clearSearch = () => (query.value = '')
 // "/" focuses the box, unless typing somewhere or a dialog is open; Escape in it brings the folder back.
 function onKeydown(e) {
-  if (route.value.file || !remote.value || document.querySelector('dialog[open]')) return
+  if (route.value.file || !offered.value || document.querySelector('dialog[open]')) return
   if ((!props.page && !root.value?.contains(e.target)) || notes?.el.value?.contains(e.target)) return
   const typing = e.target.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"]')
   if (e.key === '/' && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -167,7 +167,7 @@ function onNoteSaved(path) {
   reload()
   if (route.value.file === path && !fileView.value?.dirty) fileView.value?.reload()
 }
-defineExpose({ reload: () => remote.value && reload() })
+defineExpose({ reload: () => offered.value && reload() })
 // A table or base named in the URL (a link from elsewhere): csvmax opens it.
 watch(() => route.value.file, (f) => f && opensInCsvmax(f) && emit('open', f), { immediate: true })
 
@@ -362,7 +362,7 @@ async function onDrop(e) {
 }
 // Pasted files are uploaded into the folder shown; one image (a screenshot: pasted-<time>.png) opens Add image.
 function onPaste(e) {
-  if (!writable.value || route.value.file || !remote.value || imageOpen.value || e.target.closest?.('input, textarea, dialog')) return
+  if (!writable.value || route.value.file || !offered.value || imageOpen.value || e.target.closest?.('input, textarea, dialog')) return
   if (!props.page && !root.value?.contains(e.target)) return
   const stamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')
   const named = (file) => (file.name && file.name !== 'image.png' ? file : new File([file], `pasted-${stamp}.${file.type.split('/')[1] || 'png'}`, { type: file.type }))
@@ -396,8 +396,8 @@ onMounted(async () => {
   addEventListener('paste', onPaste)
   addEventListener('keydown', onKeydown)
   status.value = null
-  remote.value = await server.remoteFiles()
-  if (!remote.value) return
+  offered.value = await server.filesOffered()
+  if (!offered.value) return
   info.value = await server.serverInfo()
   await reload()
 })
@@ -450,18 +450,17 @@ function disconnect() {
       <AboutMarks />
     </header>
 
-    <main v-if="remote === false" class="list-pane">
+    <main v-if="offered === false" class="list-pane">
       <div class="empty">
-        <p class="lead">Server files is for a remote server</p>
-        <p v-if="server.connection.value?.local">This folder’s files are on this computer: open them from Open file, or in your own file manager.</p>
-        <p v-else-if="server.demo.value">The demo’s files open from its picker of bases.</p>
+        <p class="lead">Server files isn’t available here</p>
+        <p v-if="server.demo.value">The demo’s files open from its picker of bases.</p>
         <p v-else-if="server.connection.value">{{ server.host.value }} doesn’t answer GET /?whoami, so CSVmax can’t manage its files here.</p>
         <p v-else>Connect to your server (CSVmax’s own, or Highland) to manage its files here.</p>
         <a :href="server.withLink(server.homePath)">Open CSVmax</a>
       </div>
     </main>
 
-    <template v-else-if="remote">
+    <template v-else-if="offered">
       <nav class="bar" aria-label="Folder">
         <ol class="crumbs">
           <li><a class="root" :href="server.filesPage('')" :title="`Every file on ${server.host.value}`" @click.prevent="go('')"><Icon name="hard-drive" />Server files</a></li>

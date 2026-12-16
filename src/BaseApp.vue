@@ -230,7 +230,6 @@ async function load() {
     firstId = activeId.value = (tables.value.find((t) => t.name === urlTable) ?? tables.value[0])?.id ?? null
     if (props.create) {
       await saveBase()
-      server.addRecent(props.baseKey)
       details.value = true
     }
   } catch (e) {
@@ -1342,12 +1341,12 @@ function showOpen() {
   if (server.demo.value) demoPicker.value = true
   else openDialog.value = true
 }
-// New base… or New encrypted base…: 'base' or 'sealed' while its path is asked for.
-const newBaseDialog = ref('')
+// New base…, while its path is asked for (encrypted or not).
+const newBaseDialog = ref(false)
 async function openServerFile(key) {
   if (await leaveAll()) emit('leave', server.pagePath(key))
 }
-// --- Server files: from the connection box or Open file (on a remote server, server.js remoteFiles), the file manager
+// --- Server files: from the connection box or Open file (where server.js filesOffered says so), the file manager
 // in a window as big as a table's on a desktop, else its own page. ---
 const FILES = 'files'
 function openFiles() {
@@ -2114,14 +2113,12 @@ watch(tables, (list) => {
       in-base
       :open-key="baseKey"
       @server-files="openFiles"
-      @open-server="openServerFile"
       @open-base="openOtherBase"
-      @new-base="newBaseDialog = 'base'"
-      @new-sealed-base="newBaseDialog = 'sealed'"
+      @new-base="newBaseDialog = true"
       @close="openDialog = false"
     />
     <DemoWelcome v-if="demoPicker" picker @open-base="openOtherBase" @close="demoPicker = false" />
-    <ServerPathDialog v-if="newBaseDialog" :mode="newBaseDialog" :action="(key) => openOtherBase(key, true)" @close="newBaseDialog = ''" />
+    <ServerPathDialog v-if="newBaseDialog" mode="base" :action="(key) => openOtherBase(key, true)" @close="newBaseDialog = false" />
     <!-- Encrypted bases: the passphrase, the question for a table changed on both sides, Encrypt this base…, Decrypt…. -->
     <PassphraseDialog
       v-if="unlock && !unlock.closed"
@@ -2146,7 +2143,6 @@ watch(tables, (list) => {
     <ServerPathDialog
       v-if="encryptStep && !encryptStep.key"
       mode="sealed"
-      encrypt
       :name="base?.name ?? ''"
       :folder="baseKey.split('/').slice(0, -1).join('/')"
       :action="(key) => (encryptStep = { ...encryptStep, key })"

@@ -130,10 +130,6 @@ Remove an item when it is fixed; add new ones as they come up.
   at it.
 - Edits made in the second before closing the page are lost if you leave
   anyway; the page only warns, it can't save while closing.
-- In the Open file dialog, rename, move and delete are for one file at a time,
-  and a move keeps the file's format. Folders and many files at once are in
-  Server files, which shows only for a remote server: with `npx csvmax` a
-  folder is renamed or deleted in your own file manager.
 - Another tab learns where its file went only when it was moved from the same
   browser (`csvmax:server-moves`, the last 50); moved from another device,
   the tab only knows it is gone and offers to save it as a copy. The same
@@ -141,22 +137,29 @@ Remove an item when it is fixed; add new ones as they come up.
   that made it.
 - A file opened in two tabs and moved in one: until the other tab saves or
   gets the focus back, its URL and status still name the old path.
-- In the Open file dialog a file's Rename, Move and Delete show on hover or
-  keyboard focus (always on touch screens); there is no context menu.
-- Recent files and server CSV files' views are kept per browser.
+- Server CSV files' views are kept per browser.
 - The change check trusts the server's `size` and `uploaded`: a save from
   elsewhere with the same size within the same timestamp isn't noticed, and a
   server whose `GET /` reports a different `uploaded` than its `POST` returned
   would ask on every save.
 - A link names only the path: opened on another server (or by someone
   connected elsewhere) it opens that path there, or says it is missing.
-- A file made with New file… and not saved yet reopens empty on reload only in
+- A file made with New file ▾ → Start with a blank file and not saved yet reopens empty on reload only in
   the tab that made it; a link to it elsewhere says it is missing.
 - Disconnecting in one browser tab leaves the others connected until they
   reload; connecting doesn't reach other tabs either.
 - The connect form opened in the middle of the page (the empty page's
   Connect…) doesn't keep Tab inside it: the keyboard can reach the page
   behind its backdrop. Esc or a click on the backdrop closes it.
+- The Open file dialog shows only bases; CSV and CSVY files are opened from
+  Server files. A server that doesn't answer `GET /?whoami` (one with only
+  SERVER-API.md's five file requests) gets no Server files, so its files
+  open only by link (`/app/f/<path>`), from a base, or by uploading them
+  again. Server files there would need a list without whoami's modules.
+- A base card shows its file's path only as a tooltip: on a touch screen two
+  bases with the same name in different folders look the same.
+- The Open file dialog's demo states (New file ▾ and New base… disabled) are
+  kept but not seen: the demo shows its picker of bases instead.
 
 ## CSVmax's own server (Cloudflare)
 
@@ -185,8 +188,8 @@ Remove an item when it is fixed; add new ones as they come up.
 - File history (Highland's rules): saves by one key keep a version only once
   it is 15 minutes old, so the edits between two kept versions are only in
   the newer one. Each kept version lists the file's history folder in R2 to
-  prune it to 20. History… shows for files the Open file dialog lists (CSV
-  and CSVY), the open file and any text file in Server files, not for a
+  prune it to 20. History… shows for the open file and any text file in
+  Server files, not for a
   deleted file (its versions are kept, but only the API reaches them), nor in
   a base's tables. The preview leaves a CSVY's front matter out and
   shows the first 30 rows.
@@ -301,7 +304,7 @@ Remove an item when it is fixed; add new ones as they come up.
   from the stopped dialog and copy over by hand.
 - Each port is its own origin: a folder whose port was taken by another one
   first gets the next free port, and there starts with fresh browser storage
-  (theme, recent files, views) and an empty `localStorage` table. Two folders
+  (theme, views) and an empty `localStorage` table. Two folders
   can hash to the same port. Settings made on csvmax.com don't carry over.
 - CSVmax is fetched from csvmax.com as the browser asks for it, nothing kept:
   offline, local mode doesn't load. A tab open across a csvmax.com deploy gets
@@ -312,14 +315,19 @@ Remove an item when it is fixed; add new ones as they come up.
 - The heartbeat (`GET /api/?ping` every 4 s) runs only while the tab is shown, so a
   hidden tab learns the server stopped when it is shown again.
 - `GET /` walks the whole folder every time the app lists it (the Open file
-  dialog, the path picker, the check on focus): a very large folder (a home
+  dialog, Server files, the path picker, the check on focus): a very large folder (a home
   folder) lists slowly.
 - Only `.gitignore` files are read, not `.git/info/exclude` or git's global
   excludes file.
 - Moving or deleting the last file of a folder leaves the empty folder.
 - The app still says "server" in places (Save to server, not found on the
-  server); the folder's name shows where it names the server (Files on …,
-  Search …, Delete … from …).
+  server, Server files itself); the folder's name shows where it names the
+  server (Files on …, Search …, Delete … from …).
+- Server files on a folder: tried in Chromium against `npx csvmax`
+  (listing, opening a CSV and a Markdown file, rename and delete of a file and
+  a folder, move, New folder, upload). Not tried there: Add image…, images
+  with Optimize images, New file, notepads. The folder keeps no history,
+  public links or thumbnails, so those don't show.
 - A `#local=` link opened in a tab that already shows CSVmax at the same URL
   (only the `#` part differs) isn't read until a reload: the browser doesn't
   load the page again. Only `--direct` uses such links.
@@ -347,7 +355,7 @@ Remove an item when it is fixed; add new ones as they come up.
   a browser that closes a dialog anyway (Chromium's rule for a repeated Esc
   without a click between) gets it shown again at once. Not seen in headless
   Chromium, where two Esc presses left it up.
-- The Open file dialog's Paste reads the clipboard, which the browser may ask
+- The Open file dialog's Paste (New file ▾) reads the clipboard, which the browser may ask
   about or refuse (it then says so in the dialog).
 
 ## Demo mode and links
@@ -600,8 +608,7 @@ Remove an item when it is fixed; add new ones as they come up.
   base; moved from another device, the table shows it is missing until Edit
   details points it at the new path. Delete… on a table leaves it in the base,
   missing.
-- In base mode the Open file dialog has no Rename, Move or Delete, and a file
-  dropped on the page is ignored.
+- In base mode a file dropped on the page is ignored.
 - The Open file dialog and the demo's picker get their bases' details from
   one `GET /?bases` (Highland's `csvmax` module); a server without it gets each
   base file read (once per page load while its size and time stay the same).
@@ -685,9 +692,7 @@ Remove an item when it is fixed; add new ones as they come up.
 - The demo's base picker and the Open file dialog don't show whether a base
   opens as a desktop.
 - File windows (a `.csv` or `.csvy` file that isn't one of the base's tables,
-  opened from the Server files window): only Server files opens them; the Open
-  file dialog in a base still leaves the base for the file's page. They don't
-  go into Recent files. A CSVY file's link column in one says "open the base
+  opened from the Server files window): only Server files opens them. A CSVY file's link column in one says "open the base
   to edit it" though a base is open (its own page's wording: the file isn't
   in this base). On a small screen (tabs) they are hidden, edits kept, with
   their row windows, and come back with the desktop; switched to tabs
@@ -802,7 +807,6 @@ Remove an item when it is fixed; add new ones as they come up.
   MutationObserver, after the browser may have connected.
 - `alert`, `confirm`, `prompt`, `localStorage` and downloads don't work in an
   app (the sandbox); the guide says so.
-- The Open file dialog lists `.app.html` files as any other file.
 - A rename in Edit details' Apps tab moves the app's file within its folder;
   New app… always writes next to the base file (another folder only by
   editing the base file).
