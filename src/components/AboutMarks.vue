@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { version } from '../../package.json'
 import { Icon } from '../icons.js'
+import logo from '../assets/logo.svg?raw'
 
 // The header's red square, blue circle and yellow triangle: a button that opens About CSVmax (its version, from
 // package.json at build time, and where to read more or ask). Every header with the shapes uses this.
@@ -28,10 +29,9 @@ const onClick = (e) => e.target === dialog.value && dialog.value.close()
   <!-- Keys stay in the dialog: the page's shortcuts (and a window's Esc) don't see them. -->
   <dialog ref="dialog" class="cleanup-dialog about-dialog" aria-labelledby="about-title" @click="onClick" @keydown.stop>
     <form method="dialog">
-      <h2 id="about-title">
-        <span class="shapes" aria-hidden="true"><span class="sq" /><span class="ci" /><span class="tri" /></span>
-        CSVmax <span class="name">{{ version }}</span>
-      </h2>
+      <!-- The website's logo; its wordmark takes the theme's ink, so one file serves light and dark. -->
+      <h2 id="about-title" class="logo" role="img" aria-label="CSVmax" v-html="logo" />
+      <p class="version">Version {{ version }}</p>
       <p class="lead">Your tables, as plain CSV files you own. A fast, Airtable-like base for your own data. Open source, with no account and no lock-in.</p>
       <a class="site" :href="`${SITE}/`" target="_blank" rel="noopener">csvmax.com <Icon name="external" /></a>
       <nav class="sections" aria-label="csvmax.com">
@@ -68,10 +68,9 @@ const onClick = (e) => e.target === dialog.value && dialog.value.close()
 .tri { width: 12px; height: 12px; background: var(--yellow); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 
 .about-dialog { width: min(420px, calc(100vw - 32px)); }
-h2 { align-items: center; font-size: 18px; }
-h2 .name { font-size: 13px; }
-.shapes { display: flex; gap: 5px; align-items: center; }
-.shapes span { width: 10px; height: 10px; }
+.logo { display: block; width: min(260px, 100%); margin: 0; color: var(--ink); line-height: 0; }
+.logo :deep(svg) { width: 100%; height: auto; }
+.version { margin: -6px 0 0; color: var(--muted-2); font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
 .lead { margin: 0 0 4px; color: var(--muted-2); font-size: 13.5px; }
 a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; }
