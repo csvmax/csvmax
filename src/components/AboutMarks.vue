@@ -32,7 +32,7 @@ const onClick = (e) => e.target === dialog.value && dialog.value.close()
         <span class="shapes" aria-hidden="true"><span class="sq" /><span class="ci" /><span class="tri" /></span>
         CSVmax <span class="name">{{ version }}</span>
       </h2>
-      <p class="lead">A quick CSV viewer and editor.</p>
+      <p class="lead">Your tables, as plain CSV files you own. A fast, Airtable-like base for your own data. Open source, with no account and no lock-in.</p>
       <a class="site" :href="`${SITE}/`" target="_blank" rel="noopener">csvmax.com <Icon name="external" /></a>
       <nav class="sections" aria-label="csvmax.com">
         <a v-for="[label, path] in SECTIONS" :key="path" :href="SITE + path" target="_blank" rel="noopener">{{ label }}</a>
