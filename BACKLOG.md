@@ -924,3 +924,21 @@ Remove an item when it is fixed; add new ones as they come up.
   a desktop, a base-level app, Server files), not on a real phone, Safari or Firefox.
 - The version is package.json's, read at build time: a deploy without a version bump shows the same number.
 - Keys pressed while it is open stay in it (`@keydown.stop`), so the page's shortcuts are off until it closes.
+
+## Licenses
+
+- Shiki's grammars (the app and the public pages) still include MPL-2.0 ones
+  (bird2, hcl, terraform), 12 whose license tm-grammars couldn't identify
+  (their text is in licenses/tm-grammars-NOTICE.txt), and 21 it lists no
+  license for (THIRD-PARTY-NOTICES.md names them). The GPL and LGPL ones are
+  left out of the builds only (`scripts/drop-gpl-grammars.js`): the dev server
+  still colors them.
+- THIRD-PARTY-NOTICES.md was generated from the packages the app, pages and
+  Worker builds actually include (73 at the versions in package-lock.json); it
+  isn't regenerated when dependencies change. It doesn't list the Rust crates
+  compiled into jSquash's WebAssembly beyond the notices those packages ship.
+- image-q's bundle carries its PNGQuant color distance (unused here: its
+  formula is from pngquant, and its source notes "ask author for usage
+  rights"); image-q has one module, so it can't be tree-shaken out.
+- The notices live in the repo only: the built app and pages don't serve them,
+  and the minified bundles keep only some packages' license comments.

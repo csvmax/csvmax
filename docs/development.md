@@ -125,6 +125,7 @@ server/
   node.js                   Node's http requests as Requests and Responses, for npx csvmax and the mock
 wrangler.jsonc              the Worker's config: assets, the R2 bucket; .dev.vars.example its secret (ADMIN_TOKEN)
 scripts/mock-server.mjs     a local file server for trying Connect to your server (not part of the build)
+scripts/drop-gpl-grammars.js  the builds' Vite plugin that leaves Shiki's GPL and LGPL grammars out
 src/
   main.js                   entry
   update.js                 "CSVmax was updated. Reload" when a lazy part of an older build fails to load

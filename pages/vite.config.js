@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { parse } from 'acorn'
 import { defineConfig } from 'vite'
+import { dropGplGrammars } from '../scripts/drop-gpl-grammars.js'
 
 // The scripts, styles and fonts of the public pages the Worker renders (server/pages/pages.js, Highland's), built into dist/p-assets and
 // served from static assets at /p-assets/. The entry keeps a fixed name: page.js, which a page links to load KaTeX,
@@ -15,6 +16,7 @@ export default defineConfig({
   root: import.meta.dirname,
   base: '/',
   plugins: [
+    dropGplGrammars(),
     {
       name: 'check-es5',
       closeBundle() {

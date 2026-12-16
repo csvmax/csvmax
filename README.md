@@ -302,4 +302,5 @@ We also rely on these open-source projects:
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The open-source packages CSVmax's builds include, and
+their licenses, are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
