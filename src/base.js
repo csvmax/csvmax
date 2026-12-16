@@ -1,5 +1,5 @@
 // A base: a *.base.yaml file on the server that lists CSVY files (its tables; a .csv one is listed but not opened), opened together in base mode
-// (BaseApp.vue). README's Bases section describes the file. Loaded with base mode, not with the app.
+// (BaseApp.vue). docs/bases.md describes the file. Loaded with base mode, not with the app.
 import { readYaml, toYaml } from './csvy.js'
 import { DEFAULT_ICON, DEFAULT_ICON_COLOR, hexColor } from './base-icons.js'
 import { connection, isBase, isTable, keptFiles, keptInPage, listBases, listFiles, pathKey, readFile, readHead } from './server.js'
@@ -12,7 +12,7 @@ const KNOWN = ['name', 'icon', 'iconColor', 'background', 'welcome', 'layout', '
 export const nameFromKey = (key) => key.split('/').at(-1).replace(/\.base\.(yaml|enc)$/i, '')
 /** A table's name from its path: the file name without .csv or .csvy. */
 export const nameFromPath = (path) => path.split('/').at(-1).replace(/\.csvy?$/i, '')
-/** Whether key is an app's file (a base's apps:, README's Apps): <Name>.app.html. */
+/** Whether key is an app's file (a base's apps:, docs/bases.md's Apps): <Name>.app.html. */
 export const isApp = (key) => /\.app\.html$/i.test(key)
 /** An app's name from its path: the file name without .app.html. */
 export const nameFromApp = (path) => path.split('/').at(-1).replace(/\.app\.html$/i, '')
@@ -263,7 +263,7 @@ function readLinks(list, names) {
 }
 
 /**
- * The base file's apps (README's Apps, public/apps-guide.md): each { name, path } of a <Name>.app.html file, with an
+ * The base file's apps (docs/bases.md's Apps, public/apps-guide.md): each { name, path } of a <Name>.app.html file, with an
  * icon (a Lucide name), viewOf (the names of the tables it is a view of: it shows in their view switchers instead of
  * the header), onDemand (true: it shows nowhere on its own, only opened by a table's Button fields; viewOf is then
  * left out) and edits (true: the app may change the tables: cells, rows added and deleted, appbridge.js) only when set. A path alone

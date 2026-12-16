@@ -8,7 +8,7 @@ import { NO_FILL } from '../pickers.js'
 const ImageDialog = defineAsyncComponent(() => import('./ImageDialog.vue'))
 
 // Upload… in the Server path picker, on every server (Highland, csvmax's own, npx csvmax's local folder, any server
-// with README's API): files from this computer, chosen or dropped, POSTed into a folder of the server, which is picked
+// with SERVER-API.md's API): files from this computer, chosen or dropped, POSTed into a folder of the server, which is picked
 // in its tree or made with New folder (a folder is there once a file is in it). A name already taken gets " 2" (and
 // so on) unless Replace is checked. Only the kind the column takes is uploaded. done(files) with [{ path }] uploaded,
 // or null when closed; with back, "Pick or type a path…" emits back. Fetched with the first Upload… (PathPicker loads

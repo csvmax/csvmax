@@ -1,4 +1,4 @@
-// A base's apps (README's Apps, public/apps-guide.md): user-written HTML pages that show the base's tables, each run
+// A base's apps (docs/bases.md's Apps, public/apps-guide.md): user-written HTML pages that show the base's tables, each run
 // in a sandboxed frame that can't reach csvmax's page, storage or the network, and talks to csvmax only through
 // postMessage (the bridge: the csvmax global below, answered by appbridge.js).
 //

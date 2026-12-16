@@ -32,7 +32,7 @@ Any server with this API works; the URL is yours, CSVmax never has one built in.
   `{"op", "path", "status": 200, "deleted": [...]}` or `{"op", "from", "to",
   "status": 200, "moved": [{"from", "to"}]}` in `{"results": [...]}`; storage
   failing partway is a 500 whose failed result says what was done (`deleted`
-  and `notDeleted`, or `moved` and `notMoved`) and whose later ones are 424s,
+  and `notDeleted`, or `moved`, `copied` and `notMoved`) and whose later ones are 424s,
   not run. A single `PATCH` or `DELETE` answers its one result the same way,
   with its own status. Public links follow moved files and folders and go with
   deleted ones.
@@ -44,13 +44,16 @@ Any server with this API works; the URL is yours, CSVmax never has one built in.
   tells the uploaders whether to offer **Add image…** (not with `"modules": {"binary": false}` or a read-only key)
   and to make thumbnails (with `"modules": {"thumbnails": true}` and a read-write key); `GET`, `POST` and `DELETE
   <url>/<key>?public` read, turn on and turn off a file's or a folder's (`<folder>/?public`) public link (`{"path",
-  "public", "url", "via"?}`, `via` naming the public folder a file is public through) for **Store public URLs** and
-  Server files; `GET /` then marks files `"public": true` (and `"via"`) and adds `"publicFolders"` and
+  "public", "url", "via"?}`, `via` naming the public folder a file is public through; turning such a file's own link
+  on or off is a 409) for **Store public URLs** and
+  Server files; `GET /` then marks files `"public": true` (and `"via"`) and adds `"publicFolders"` (`["<folder>/"]`) and
   `"publicSubfolders"` (`[{"key", "via"}]`), as Highland lists them; `"thumb": true` on an image in `GET /` and
   `GET <url>/<key>?thumb` (its thumbnail, or a 404) give S and M gallery cards **Thumbnails**; with whoami's
-  `thumbnails` module on, CSVmax makes a 320 px thumbnail (WebP; JPEG in Safari) of each image it uploads, and of one
-  listed without, and stores it with `POST <url>/<key>?thumb&of=<uploaded>` (`of`: the image's `uploaded`, so a
-  thumbnail of a version replaced meanwhile is refused; Highland ignores it and takes WebP only).
+  `thumbnails` module on, CSVmax makes a 320 px thumbnail (WebP; JPEG only where neither the canvas nor CSVmax's WebP
+  encoder works) of each image it uploads, and of one
+  listed without, and stores it with `POST <url>/<key>?thumb&of=<uploaded>` (`image/webp`, `image/jpeg` or
+  `image/png`, up to 128 KB; `of`: the image's `uploaded`, so a
+  thumbnail of a version replaced meanwhile is refused with a 412; Highland ignores it and takes WebP only).
   `GET <url>/?bases` (Highland's `csvmax` module) answers every `*.base.yaml`
   file at once, `{"bases": [{"key", "size", "uploaded", "name", "icon",
   "iconColor", "background", "welcome", "tables"}]}` with `size` and
@@ -79,16 +82,17 @@ Any server with this API works; the URL is yours, CSVmax never has one built in.
   `{"keys": [{"id", "name", "access", "created"}]}`; `POST <url>/?keys` with
   `{"name", "access"}` makes one and answers `{"key": {…}, "token"}`, the only
   time the token is shown (409 when the name is taken); `DELETE
-  <url>/?keys=<id>` revokes one. Any other key gets a 403. Its public links
+  <url>/?keys=<id>` revokes one (`{"revoked": "<id>"}`, 404 for an unknown id). Any other key gets a 403. Its public links
   (`?public`, a file or a folder with a trailing `/`) are served at
   `/p/<id>/<name>` (a folder's files at `/p/<id>/<path>`) without a key, in a
-  CSP sandbox; a Markdown file's (`.md`, `.markdown`, up to 1 MB) is also an
+  CSP sandbox; an image's (not an SVG's) `?public` answer adds `thumbUrl`, its link's `?thumb`
+  (its thumbnail, or the image when it has none); a Markdown file's (`.md`, `.markdown`, up to 1 MB) is also an
   HTML page at `/p-md/<id>/…`, its `?public` answer's `renderedUrl`, and a
   public folder's `/p/<id>/` (or `/p/<id>/<sub>/`) is a page listing it, as on
   Highland. A link follows its file when it is moved and goes when it is
   deleted.
 - Only on this repository's Cloudflare server (whoami `modules.history`):
-  `GET <url>/<key>?history` lists a file's kept versions, newest first,
+  `GET <url>/<key>?history` lists a file's kept versions (text files up to 10 MB), newest first,
   `{"key", "versions": [{"version", "size", "uploaded", "replaced", "source",
   "key"}]}` (a deleted file's too; `source` is who wrote that version: `rest`,
   `bulk` for `POST /` operations, or `mcp`, and `key` the name of the key that
@@ -108,22 +112,33 @@ Any server with this API works; the URL is yours, CSVmax never has one built in.
   `POST <url>/csvmax/query` with `{"file", "query"}` (SQL over the table as
   `data`), `{"file", "report"}` (a report the file defines) or only
   `{"file"}` (its columns and reports) answers `{"columns", "rows", "ms"}`, or
-  the rows as CSV with `?format=csv` (a read-only key may query); `GET
+  the rows as CSV with `?format=csv` (a read-only key may query; files up to 5 MB); `GET
   <url>/<file>?meta[&sampleRows=N]` (N from 0 to 20) describes a `.csv` or
   `.csvy` table (`{"path", "size", "version", "columns": [{"name", "type"}],
   "rows", "sample"?}`) or a base (`{"path", "size", "version", "base",
-  "tables": [...]}`), a 400 for any other file. `csvmax` is then a reserved
+  "tables": [...]}`; an encrypted one's as below), a 400 for any other file. `csvmax` is then a reserved
   top-level name, as on Highland.
-- Every request sends `Authorization: Bearer <token>`.
+- Only `npx csvmax`, for the page it serves itself: `GET /api/?session` gives
+  that page the run's token (`{"key", "name", "root"}`, never with CORS
+  headers; a 403 for another origin), and with the token `GET /api/?ping`
+  answers `{"ok": true}` without reading the folder and `POST /api/?stop`
+  (`{"stopping": true}`) ends the run.
+- Every request sends `Authorization: Bearer <token>` (a 401 without a key the
+  server knows; a read-only key's changes are 403s). On this repository's
+  Cloudflare server behind Cloudflare Access, the sign-in's JWT
+  (`Cf-Access-Jwt-Assertion` or the `CF_Authorization` cookie) stands in for a
+  key.
 - Files are any bytes, up to 10 MB (413 above that; an empty body is a 400).
-  An encrypted base holds a whole base in one file: Highland, `npx csvmax` and
+  An encrypted base holds a whole base in one file: Highland, this repository's
+  Worker, `npx csvmax` and
   the mock server take `.base.enc` files up to 25 MB, and CSVmax sends them up
   to that; a server with a lower limit answers 413, which the base reports.
   `GET <url>/<key>` should send a `Content-Type` from the extension
   (`image/png`, `text/csv; charset=utf-8`, …). A server may keep text only
   (UTF-8 without null bytes) and refuse other bodies with a 415, but then
   images in Server path columns can't be uploaded or shown. `mcp` is
-  reserved (and `csvmax/` where `POST /csvmax/query` is served). Errors are JSON `{"error": "..."}`.
+  reserved where `/mcp` is served (`.csvmax` too on the Worker; `npx csvmax`
+  refuses hidden and `.gitignore`d paths instead), and `csvmax/` where `POST /csvmax/query` is served. Errors are JSON `{"error": "..."}`.
 - **CORS**: the browser only lets the page talk to the server if it answers
   preflight `OPTIONS` requests and its responses with
   `Access-Control-Allow-Origin` (this site's origin, or `*`),
@@ -186,7 +201,7 @@ together.
 - **The plaintext** is UTF-8 JSON: `{"csvmax": "encrypted-base-content", "v": 1,
   "base": {...}, "tables": [{"id", "name", "csvy"}]}`. `base` is what a
   `*.base.yaml` file holds (name, icon, iconColor, background, welcome,
-  reports, links, unknown keys kept) without `tables` and `apps`; each table is
+  layout, reports, links, unknown keys kept) without `tables` and `apps`; each table is
   its id (stable across renames, for merging), its name and its whole CSVY
   text, view settings included. `apps` (optional, absent in files written
   before apps) is `[{"id", "name", "icon"?, "viewOf"? or "onDemand"?, "edits"?, "html"}]`: each app's
@@ -195,10 +210,11 @@ together.
 ## Apps (`*.app.html`)
 
 A base's apps are plain HTML files, `<Name>.app.html`, listed in the base file's
-`apps:` (README's Apps, `public/apps-guide.md`). CSVmax reads them as text with
+`apps:` ([Apps](docs/bases.md#apps), [`public/apps-guide.md`](public/apps-guide.md)). CSVmax reads them as text with
 `GET <url>/<key>` and runs them in its own sandboxed frames: the content type
 the server sends doesn't matter to it (the mock server sends `text/html`), and
 nothing is served to the browser from the server as a page.
 
-`?meta` on a `.base.enc` (Highland) answers `{path, size, version, encrypted:
-true, name?…}`, or 422 for a bad header; CSVmax doesn't use it.
+`?meta` on a `.base.enc` (Highland, and this repository's Cloudflare server and
+mock) answers `{path, size, version, encrypted: true, name?…}`, or 422 for a
+bad header; CSVmax doesn't use it.

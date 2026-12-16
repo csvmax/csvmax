@@ -121,7 +121,8 @@ anywhere.
 
 ## The `csvmax` object
 
-Defined before the app's first script; every method returns a Promise.
+Defined before the app's first script; every method but `on` and `off`
+returns a Promise.
 
 ```js
 csvmax.version      // 4, the protocol version
@@ -292,7 +293,7 @@ await csvmax.deleteRow(added)                        // true
   Chips value that isn't one of its options when the column doesn't
   allow new values, a URL that isn't a link, a column that doesn't exist, or a
   column CSVmax fills in itself (Formula, Lookup, Rollup, Auto-number, Button).
-  The error names the column and says why (`Hours is a Number column: “lots”
+  The error names the table and column and says why (`Tasks: Hours is a Number column: “lots”
   doesn't fit (Expected number like 1,234.5). Nothing was changed.`).
 - **Not here**: adding, deleting, renaming or retyping columns, a column's
   options, tables, or the base itself. Only cells and rows.

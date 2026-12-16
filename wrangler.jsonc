@@ -17,7 +17,7 @@
   "triggers": { "crons": ["17 3 * * *"] },
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "csvmax-files" }],
   "observability": { "enabled": true },
-  // Variables set in the dashboard (ACCESS_TEAM_DOMAIN, ACCESS_AUD, ACCESS_ADMINS, ACCESS_READ_ONLY: README) survive
+  // Variables set in the dashboard (ACCESS_TEAM_DOMAIN, ACCESS_AUD, ACCESS_ADMINS, ACCESS_READ_ONLY: docs/self-hosting.md) survive
   // each deploy.
   "keep_vars": true
 }

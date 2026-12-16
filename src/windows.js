@@ -1,4 +1,4 @@
-// A base's Desktop mode (BaseApp, README's Bases): the windows on its desktop, each a box { x, y, w, h, z } in the
+// A base's Desktop mode (BaseApp, docs/bases.md): the windows on its desktop, each a box { x, y, w, h, z } in the
 // desktop's pixels, with min (minimized: a bar on the desktop's dock, minAt its place in line there), max (maximized:
 // it fills the desktop above the dock, its box kept for Restore) and its bar's title and icon, by key ('t<id>' a table, 'r<key>' a row, 'sql' the base's SQL report, 'q:<path>' a table's own
 // report, 'b<n>' an app a Button field opened, 'files' Server files, 'n:<path>' a notepad, 'f<id>' a file Server files opened that
