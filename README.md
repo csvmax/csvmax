@@ -19,8 +19,8 @@
   <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/csvmax/csvmax"><img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare"></a>
 </p>
 
-<a href="https://csvmax.com/app/?open=eyJmaWxlIjoicmVhZGluZy1sb2cvUmVhZGluZyBsb2cuYmFzZS55YW1sIiwidmlldyI6InRhYmxlIn0#gh-light-mode-only"><img src="https://github.com/user-attachments/assets/42c06fd0-e1f3-453f-b1c4-e8ece13725bd" alt="The Reading log base in CSVmax: a Books table with linked authors, chips, dates and formula columns"></a>
-<a href="https://csvmax.com/app/?open=eyJmaWxlIjoicmVhZGluZy1sb2cvUmVhZGluZyBsb2cuYmFzZS55YW1sIiwidmlldyI6InRhYmxlIn0#gh-dark-mode-only"><img src="https://github.com/user-attachments/assets/8371292b-3f97-41f4-8067-63fba44d17d4" alt="The Reading log base in CSVmax: a Books table with linked authors, chips, dates and formula columns"></a>
+<a href="https://csvmax.com/app/?open=eyJmaWxlIjoicmVhZGluZy1sb2cvUmVhZGluZyBsb2cuYmFzZS55YW1sIiwidmlldyI6InRhYmxlIn0#gh-light-mode-only"><img src="docs/images/table-light.webp" alt="The Reading log base in CSVmax: a Books table with linked authors, chips, dates and formula columns"></a>
+<a href="https://csvmax.com/app/?open=eyJmaWxlIjoicmVhZGluZy1sb2cvUmVhZGluZyBsb2cuYmFzZS55YW1sIiwidmlldyI6InRhYmxlIn0#gh-dark-mode-only"><img src="docs/images/table-dark.webp" alt="The Reading log base in CSVmax: a Books table with linked authors, chips, dates and formula columns"></a>
 
 CSVmax opens a CSV file as a table and saves your edits back as plain text.
 There is no import step and no database: each table is one file that you can
