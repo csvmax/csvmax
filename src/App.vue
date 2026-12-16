@@ -1177,7 +1177,7 @@ function addCellFilters(list) {
 }
 let saving = null
 
-const openLabel = computed(() => (server.connection.value ? 'Open file…' : 'Open local file…'))
+const openLabel = computed(() => (server.connection.value ? 'Open…' : 'Open local file…'))
 // The state the status bar shows: in an encrypted base, the base file's once this table's edits are in it.
 const shownState = computed(() => (props.baseSave && saveState.value === 'saved' ? props.baseSave.state : saveState.value))
 const saveLabel = computed(() => {

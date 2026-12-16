@@ -155,7 +155,7 @@ Remove an item when it is fixed; add new ones as they come up.
   Server files. A server that doesn't answer `GET /?whoami` (one with only
   SERVER-API.md's five file requests) gets no Server files, so its files
   open only by link (`/app/f/<path>`), from a base, or by uploading them
-  again. Server files there would need a list without whoami's modules.
+  again. The owner chose to leave it so (2026-12-16): links and bases are enough.
 - A base card shows its file's path only as a tooltip: on a touch screen two
   bases with the same name in different folders look the same.
 - The Open file dialog's demo states (New file ▾ and New base… disabled) are

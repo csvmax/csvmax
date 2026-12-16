@@ -9,7 +9,7 @@ const props = defineProps({
   // The CSVY front matter (csvy.js toMeta) when the file is CSVY, else null: then the tab has CSV and YAML sub-tabs.
   meta: { type: Object, default: null },
   // The Open file button's text: Open local file… while not connected to a server.
-  openLabel: { type: String, default: 'Open file…' },
+  openLabel: { type: String, default: 'Open…' },
   // True while the text is a server file's, which saves there.
   server: Boolean,
   // Clear shows (disconnected, with something in the local table); App asks first, then empties it.

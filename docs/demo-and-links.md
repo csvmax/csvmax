@@ -20,7 +20,7 @@ standard intro, then a card for each base in the demo space (its icon on its
 color, its name, and the first paragraph of its `welcome:` as plain text).
 A card opens its base; the × at the top right (or Esc) closes the picker.
 The demo is for its bases, so the picker doesn't lead to the Open file
-dialog. About this demo and Open file… bring the picker back while no base is
+dialog. About this demo and Open… bring the picker back while no base is
 open, and closing it with no file open leaves the demo, as Exit demo does.
 From a base, Open another base… (in the base's menu, or on its page when it
 has no tables or couldn't be read) shows the same picker in place of the Open

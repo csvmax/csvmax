@@ -909,7 +909,7 @@ types, formulas, SQL reports, files and servers.
   and the host; both are kept in this browser's `localStorage` until you click
   it and Disconnect, which forgets them and closes a file open from the server.
   While connected you work on server files only (see **The local table**
-  below). "Open file…" opens the Open file dialog, which is about the server's
+  below). "Open…" opens the Open a base dialog, which is about the server's
   bases: a grid of cards, by name, each with its icon, name and table count
   (or "encrypted" with a lock), the file's path in its tooltip and the open
   one marked (see [Bases](bases.md)). One column on a phone; only the cards
