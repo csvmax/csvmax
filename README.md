@@ -107,6 +107,11 @@ the bucket, asks for an admin key, and deploys. Your CSVmax is then at
 `https://csvmax.<you>.workers.dev/app/` on every device. The free tiers of
 Workers and R2 cover personal use.
 
+Your copy doesn't update by itself, so you choose when to update and which
+version runs, and changes you make to it stay yours. To update, pull this
+repository's `main` into a clone of your copy and push: see
+[Updates](docs/self-hosting.md#updates).
+
 Your own server adds keys per person or device, file history, public links, an
 MCP endpoint for AI agents, and optional sign-in with Cloudflare Access. See
 [Self-hosting](docs/self-hosting.md).

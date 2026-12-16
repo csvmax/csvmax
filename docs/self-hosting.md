@@ -188,3 +188,35 @@ deploy; then `npx wrangler@4 secret put ADMIN_TOKEN`). `npm run cf:dev` runs
 it locally, with the bucket in `.wrangler/` and the key in `.dev.vars` (see
 `.dev.vars.example`).
 
+## Updates
+
+Your copy doesn't update by itself: changes to this repository reach your
+CSVmax only when you bring them in. So you choose when to update and which
+version runs, and changes you make to your copy stay yours. Your files, keys
+and history live in R2 and in the Worker's settings, so an update leaves them
+alone.
+
+Cloudflare makes your copy from a snapshot that shares no git history with
+this repository, so the first update needs a few extra options. From a clone
+of your copy:
+
+```sh
+git remote add upstream https://github.com/csvmax/csvmax.git
+git pull upstream main --no-rebase --no-edit \
+  --allow-unrelated-histories -X theirs
+git checkout ORIG_HEAD -- wrangler.jsonc
+git commit --amend --no-edit
+git push
+```
+
+`-X theirs` takes this repository's version of every file that differs. If you
+changed CSVmax's code, leave it out and settle the conflicts yourself. The
+`git checkout` line keeps your own `wrangler.jsonc`, which names your Worker
+and your bucket. After the first time, `git pull upstream main` and `git push`
+are enough. The push deploys, as any push to your copy does.
+
+Cloudflare leaves `.github/` out of the copy, so the first update brings in
+`.github/workflows/deploy.yml`, csvmax.com's own deploy, which runs only in
+this repository. If GitHub refuses the push because it changes a workflow
+file, give your credential the `workflow` scope (with the GitHub CLI,
+`gh auth refresh -s workflow`).

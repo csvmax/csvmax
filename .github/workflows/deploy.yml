@@ -11,6 +11,8 @@ concurrency:
 
 jobs:
   deploy:
+    # A manual update brings this file into copies of this repository (docs/self-hosting.md#updates).
+    if: github.repository == 'csvmax/csvmax'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
