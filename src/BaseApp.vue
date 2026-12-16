@@ -34,6 +34,7 @@ import { createDesk, escCloses, followIndex } from './windows.js'
 import AppFrame from './components/AppFrame.vue'
 import DeskScope from './components/DeskScope.vue'
 import AppButtons from './components/AppButtons.vue'
+import AboutMarks from './components/AboutMarks.vue'
 import { createBridge } from './appbridge.js'
 import { themeNow } from './apps.js'
 import { listDrag } from './drag.js'
@@ -1697,7 +1698,7 @@ watch(tables, (list) => {
         >
           <span class="bullet" />{{ theme === 'dark' ? 'Dark' : 'Light' }}
         </button>
-        <div class="marks"><span class="sq" /><span class="ci" /><span class="tri" /></div>
+        <AboutMarks />
       </header>
       <!-- The tables: in tabs, the one picked fills the page; on a desktop, each open one is a window on it. -->
       <div
@@ -1918,7 +1919,7 @@ watch(tables, (list) => {
             <button class="theme" role="switch" :aria-checked="theme === 'dark'" aria-label="Dark theme" @click="toggleTheme">
               <span class="bullet" />{{ theme === 'dark' ? 'Dark' : 'Light' }}
             </button>
-            <div class="marks"><span class="sq" /><span class="ci" /><span class="tri" /></div>
+            <AboutMarks />
           </header>
           <div class="app-body">
             <AppFrame
@@ -2267,10 +2268,6 @@ watch(tables, (list) => {
   border-bottom: 2px solid var(--edge);
 }
 .desk-head .theme { margin-right: 12px; }
-.marks { display: flex; gap: 6px; align-items: center; padding-bottom: 12px; }
-.sq { width: 12px; height: 12px; background: var(--red); }
-.ci { width: 12px; height: 12px; background: var(--blue); border-radius: 50%; }
-.tri { width: 12px; height: 12px; background: var(--yellow); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 /* The desktop: its windows' z-indexes stay inside it (isolation), and nothing of them outside it (overflow). */
 .tables-host.desk { flex: 1; min-height: 0; height: auto; overflow: hidden; isolation: isolate; background: var(--bg); outline: none; }
 .icons {

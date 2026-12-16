@@ -906,3 +906,10 @@ Remove an item when it is fixed; add new ones as they come up.
   brings it back without a reload, the strip was removed or hidden, or something
   above it was at the top edge at the first tap (style.css's comment). Never
   replace the strip: a copy is another element, and WebKit drops the old one.
+
+## About popup (the header's shapes)
+
+- Tried in headless Chromium only (light, dark, 375 px wide, connected, disconnected, the demo, a base in tabs and as
+  a desktop, a base-level app, Server files), not on a real phone, Safari or Firefox.
+- The version is package.json's, read at build time: a deploy without a version bump shows the same number.
+- Keys pressed while it is open stay in it (`@keydown.stop`), so the page's shortcuts are off until it closes.

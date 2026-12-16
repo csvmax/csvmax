@@ -3,6 +3,7 @@ import { ref, computed, watch, reactive, onMounted, onUnmounted, defineAsyncComp
 import * as server from '../server.js'
 import { theme, toggleTheme } from '../theme.js'
 import { Icon } from '../icons.js'
+import AboutMarks from './AboutMarks.vue'
 import {
   ask, notify, status, formatSize, formatDate, isImagePath, isTextPath, opensInCsvmax, fileIcon, baseName, parentOf, pathProblem,
   useListing, searchWords, uploadFiles, entryFiles, optimizeOn, setOptimize,
@@ -446,7 +447,7 @@ function disconnect() {
       >
         <span class="bullet" /><span class="theme-label">{{ theme === 'dark' ? 'Dark' : 'Light' }}</span>
       </button>
-      <div class="marks"><span class="sq" /><span class="ci" /><span class="tri" /></div>
+      <AboutMarks />
     </header>
 
     <main v-if="remote === false" class="list-pane">
@@ -650,10 +651,6 @@ header { display: flex; align-items: flex-end; gap: 4px; min-height: 56px; paddi
 .theme { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 5px 10px; margin: 0 12px 8px 0; border: 1px solid var(--edge); background: transparent; color: var(--ink); }
 .theme:hover { background: var(--hover); }
 .bullet { width: 10px; height: 10px; border-radius: 50%; background: var(--ink); }
-.marks { display: flex; gap: 6px; align-items: center; padding-bottom: 12px; }
-.sq { width: 12px; height: 12px; background: var(--red); }
-.ci { width: 12px; height: 12px; background: var(--blue); border-radius: 50%; }
-.tri { width: 12px; height: 12px; background: var(--yellow); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 49px; padding: 8px 20px; border-bottom: 1px solid var(--line); background: var(--bg); }
 button { font: inherit; color: var(--ink); }
@@ -739,7 +736,7 @@ tr:hover .act-wrap, .act-wrap:focus-within, .act-wrap:has(.panel) { opacity: 1; 
 @media (max-width: 760px) {
   header { padding: 12px 12px 0; }
   .theme { margin-right: 0; }
-  .theme-label, .marks, .hint, .date, .div { display: none; }
+  .theme-label, .hint, .date, .div { display: none; }
   .bar, .status { padding-left: 12px; padding-right: 12px; }
 }
 </style>

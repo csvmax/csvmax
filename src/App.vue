@@ -12,6 +12,7 @@ import OpenDialog from './components/OpenDialog.vue'
 import ServerPathDialog from './components/ServerPathDialog.vue'
 import DeleteDialog from './components/DeleteDialog.vue'
 import GoneDialog from './components/GoneDialog.vue'
+import AboutMarks from './components/AboutMarks.vue'
 import StoppedDialog from './components/StoppedDialog.vue'
 import ConflictDialog from './components/ConflictDialog.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
@@ -2077,9 +2078,7 @@ const openLink = (other, value, onTop) => props.links?.open(other, value, onTop)
       >
         <span class="bullet" /><span class="theme-label">{{ theme === 'dark' ? 'Dark' : 'Light' }}</span>
       </button>
-      <div class="marks">
-        <span class="sq" /><span class="ci" /><span class="tri" />
-      </div>
+      <AboutMarks />
     </header>
 
     <TextPane
