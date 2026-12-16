@@ -42,9 +42,9 @@ async function refresh() {
 const serverFiles = ref(false)
 filesOffered().then((yes) => (serverFiles.value = yes))
 
-// New file ▾: a blank file, Upload… or Paste.
+// New file ▾: a blank file, Upload… or Paste. At the row's end, so its menu opens under its right edge.
 const newMenu = ref(null)
-const { open: menuOpen, alignEnd, toggle, close: closeMenu, onKeydown, onFocusout } = useDropdown(newMenu)
+const { open: menuOpen, toggle, close: closeMenu, onKeydown, onFocusout } = useDropdown(newMenu)
 
 // Locked, it stays up behind whatever a pick opens (App closes it once a file is open).
 function pick(event, ...args) {
@@ -83,12 +83,16 @@ onMounted(() => {
     <div class="inner">
       <!-- Only the bases scroll: the buttons above and the footer stay in sight on a short screen. -->
       <div class="head">
-        <h2 id="open-title">{{ inBase ? 'Open another base' : 'Open file' }}</h2>
+        <h2 id="open-title">{{ inBase ? 'Open another base' : 'Open a base' }}</h2>
         <p v-if="note" class="error" role="alert"><span class="dot" />{{ note }}</p>
+        <!-- Bases come first: New base… is the main button; New file ▾ is a quiet one at the row's end. -->
         <div class="tools">
+          <button class="primary" :disabled="demo" :title="demo ? DEMO_OFF : 'A base opens several tables together; it can be encrypted'" @click="pick('new-base')">
+            New base…
+          </button>
           <div v-if="!inBase" ref="newMenu" class="new-menu" @keydown="onKeydown" @focusout="onFocusout">
             <button
-              class="trigger primary"
+              class="trigger quiet"
               :class="{ open: menuOpen }"
               aria-haspopup="menu"
               :aria-expanded="menuOpen"
@@ -98,7 +102,7 @@ onMounted(() => {
             >
               New file<span class="caret" />
             </button>
-            <div v-if="menuOpen" class="panel" :class="{ end: alignEnd }" role="menu" aria-label="New file">
+            <div v-if="menuOpen" class="panel" role="menu" aria-label="New file">
               <button class="item" role="menuitem" @click="pick('new')"><Icon name="file-plus" />Start with a blank file</button>
               <!-- A file from this computer goes to the server first (App's upload), as does one dropped on the page. -->
               <button class="item" role="menuitem" title="Upload a CSV or CSVY file from this computer to the server, then open it. You can also drop one here." @click="pick('upload')">
@@ -109,9 +113,6 @@ onMounted(() => {
               </button>
             </div>
           </div>
-          <button :class="inBase ? 'primary' : 'second'" :disabled="demo" :title="demo ? DEMO_OFF : 'A base opens several tables together; it can be encrypted'" @click="pick('new-base')">
-            New base…
-          </button>
         </div>
       </div>
 
@@ -121,7 +122,7 @@ onMounted(() => {
         <div v-else-if="!bases.length" class="empty">
           <p class="lead">No bases on {{ host }} yet</p>
           <p class="muted">
-            <template v-if="!demo">Make one with <strong>New base…</strong> above: a base opens several tables together.</template>
+            <template v-if="!demo">A base opens several tables together: make one with <strong>New base…</strong> above.</template>
             <template v-if="serverFiles"> To open a CSV or CSVY file, or any other file, use <strong>Server files</strong> below.</template>
           </p>
         </div>
@@ -164,20 +165,22 @@ onMounted(() => {
 h2 { margin: 0; font-size: 16px; font-weight: 600; }
 button { border: none; background: transparent; color: var(--ink); font: inherit; }
 .tools { display: flex; flex-wrap: wrap; gap: 8px; }
-.primary, .second, .foot button { padding: 6px 14px; border: 1px solid var(--edge); white-space: nowrap; }
+.primary, .foot button { padding: 6px 14px; border: 1px solid var(--edge); white-space: nowrap; }
 .primary { font-weight: 600; background: var(--fill); border-color: var(--fill); color: var(--fill-ink); }
-.primary:hover:not(:disabled), .primary.open { background: var(--red); border-color: var(--red); color: #fff; }
-.second:hover:not(:disabled), .foot button:hover:not(:disabled) { background: var(--hover); }
+.primary:hover:not(:disabled) { background: var(--red); border-color: var(--red); color: #fff; }
+.foot button:hover:not(:disabled) { background: var(--hover); }
 /* Not available in the demo. */
 .tools button:disabled, .foot button:disabled { opacity: 0.45; cursor: default; }
 /* New file ▾ and its menu. */
-.new-menu { position: relative; display: flex; }
+.new-menu { position: relative; display: flex; margin-left: auto; }
+.quiet { padding: 6px 10px; border: 1px solid transparent; color: var(--muted-2); white-space: nowrap; }
+.quiet:hover:not(:disabled), .quiet.open { background: var(--hover); color: var(--ink); }
 .trigger { display: inline-flex; align-items: center; gap: 9px; }
 .caret { flex: none; width: 9px; height: 6px; background: currentColor; clip-path: polygon(0 0, 100% 0, 50% 100%); }
 .panel {
   position: absolute;
   top: calc(100% + 6px);
-  left: 0;
+  right: 0;
   z-index: 5;
   display: flex;
   flex-direction: column;
@@ -187,7 +190,6 @@ button { border: none; background: transparent; color: var(--ink); font: inherit
   background: var(--surface);
   font-size: 13.5px;
 }
-.panel.end { left: auto; right: 0; }
 .item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 14px; text-align: left; white-space: nowrap; }
 .item :deep(svg) { flex: none; font-size: 16px; color: var(--muted-2); }
 .item:hover, .item:focus-visible { background: var(--hover); outline: none; }

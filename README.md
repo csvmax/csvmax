@@ -935,9 +935,10 @@ is used or a base names an icon that isn't one of the 44 suggested ones.
   (or "encrypted" with a lock), the file's path in its tooltip and the open
   one marked (see [Bases](#bases)). One column on a phone; only the cards
   scroll, so the buttons and the footer stay in sight on a short screen.
-  Its top row has **New file ▾** (Start with a blank file, **Upload…**, which
+  Titled **Open a base**, its top row has **New base…** first and, quieter at
+  its end, **New file ▾** (Start with a blank file, **Upload…**, which
   takes a file from this computer to the server as a dropped file does, and
-  **Paste**, CSV text from the clipboard) and **New base…**; its footer has
+  **Paste**, CSV text from the clipboard); its footer has
   **Server files**, where CSV and CSVY files (and every other file) are
   found, opened, renamed, moved and deleted. With no bases it says so and
   points to both. At `/app/` with no file open it can't be closed (no
@@ -2112,7 +2113,7 @@ src/
     AccessDialog.vue        the Cloudflare Access sign-in ended: locks the page; Sign in again (another tab) or Log out
     HistoryDialog.vue       History… on CSVmax's own server (lazy): a file's kept versions, a preview, Restore
     KeysDialog.vue          Manage keys… on CSVmax's own server (lazy): its named keys, Make key (the token shown once), Revoke
-    OpenDialog.vue          the Open file dialog while connected: the server's bases as cards; New file ▾ (blank, Upload…, Paste); New base…; Server files; Disconnect while nothing is open
+    OpenDialog.vue          the Open file dialog while connected: the server's bases as cards; New base…; New file ▾ (blank, Upload…, Paste); Server files; Disconnect while nothing is open
     ConfirmDialog.vue       every question about the local table and uploads (Continue where you left off?, Clear, Discard, Open for editing?), with a table preview; an encrypted base's questions
     PassphraseDialog.vue    an encrypted base's passphrase: asked to open one, chosen for a new one or for Encrypt this base…
     ServerPathDialog.vue    New file, Save to server (an upload), Save a copy and Rename / Move…: folder, name, CSV or CSVY, overwrite check
