@@ -175,8 +175,36 @@ Remove an item when it is fixed; add new ones as they come up.
   `uploaded` time, and a failure between the two leaves both.
 - `GET /` lists the whole bucket (a thousand objects a request), and
   `GET /?bases` reads every base file, on each call.
-- Cloudflare Access login was tried against a stand-in team (its own keys
-  and JWTs, `wrangler dev` on 127.0.0.1), not against Access itself.
+- docs/self-hosting.md's "Sign in with Cloudflare Access" and "Keys behind
+  Access" don't match today's Cloudflare dashboard (found testing a real
+  deploy, csvmax.turan.workers.dev, 2026-12-17; full steps and results:
+  https://ampcode.com/artifacts/access-sign-in-test-2110b3a6-6475-4e41-9200-5ab4ff46a509;
+  the website's own-server guide already has the corrected steps,
+  csvmax-website 9322389). Rewrite them:
+  - Access policies have no paths, and a Bypass policy opens the whole
+    application. For `/p/*`, `/p-md/*` and `/p-assets/*`: add the Worker's
+    hostname as a public hostname of the Access application (Destinations →
+    Add public hostname), add the three paths in **Manage public paths**,
+    Apply, then Save. It takes about a minute to apply.
+  - Turning on Access for the Worker makes an application named
+    "<worker> - Cloudflare Workers" covering every hostname and its preview
+    URLs; Cloudflare creates a Zero Trust team with a generated name if there
+    isn't one.
+  - The AUD tag is on the application's **Additional settings** tab, not
+    Overview; a secret works for it. The dashboard's "Update your Wrangler
+    configuration" banner can be ignored (keep_vars keeps the variables).
+  - Menus are now **Zero Trust → Access controls → …**.
+  - Agents behind Access: describe only the service token (tested: whoami,
+    read, save, MCP, sql_query). Drop the untested `/api/*` Bypass option.
+    The token needs a policy with action **Service Auth**; new Client Secrets
+    look like `cfast_…` (54 characters), and a wrong secret gets the same 302
+    as no token.
+- Cloudflare Access on a real deploy works: sign-in by email code, public
+  paths, ACCESS_ADMINS and ACCESS_READ_ONLY, Log out, the lock and unlock when
+  a sign-in ends, a service token plus a key. Still untested: whether a
+  shorter session duration ends the sign-in, saving edits that waited during
+  a lock, `/api/*` as a public path, and preview URLs (they have their own
+  variables).
 - When the Access sign-in runs out, the page locks (AccessDialog) on the first
   request that gets Access's redirect, a 401, or no answer while online; only
   the 401 was tried (an expired token), not Access's real redirect. Sign in
@@ -212,8 +240,8 @@ Remove an item when it is fixed; add new ones as they come up.
   stripped; changes to Highland's module need copying over by hand. Its
   csv/types/formula files duplicate `src/`'s.
 - MCP (`/api/mcp`, Highland's tools): tried with JSON-RPC requests (initialize,
-  tools/list, every tool) against the mock and `wrangler dev`, not with a real
-  MCP client. Stateless and JSON only: no sessions, no server-sent events, no
+  tools/list, every tool) against the mock and `wrangler dev`, and by the owner
+  in Claude Code and other clients on a real deploy. Stateless and JSON only: no sessions, no server-sent events, no
   notifications from the server. As on Highland, R2 has no transactions:
   folder renames and deletes (MCP, and REST's bulk `POST /`, `PATCH` and
   `DELETE`, which run the same code) go file by file, and a storage failure
